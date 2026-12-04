@@ -39,6 +39,11 @@ export interface EntryKinematics {
   pos: THREE.Vector3;
   linVel: THREE.Vector3;
   angVel: THREE.Vector3;
+  /**
+   * Seconds after the batch starts before this die enters the sim (default 0). Until then it is
+   * held at `pos` and does not collide; its symmetry blend is timed from its own entry.
+   */
+  entryDelaySec?: number;
 }
 
 export interface StagePhysics {
@@ -54,8 +59,8 @@ export interface StagePhysics {
   /** Final clamp after overlapping start positions were pushed apart. */
   clampStartPosition(pos: THREE.Vector3): void;
   classifySurface(x: number, y: number, z: number): CollisionImpactEvent['surface'];
-  /** Whether a settled die counts as a valid (not cocked, not escaped) rest. */
-  isValidRest(y: number, alignmentDot: number): boolean;
+  /** Whether a settled die counts as a valid (not cocked, not escaped, inside the rest region) rest. */
+  isValidRest(pos: { x: number; y: number; z: number }, alignmentDot: number): boolean;
 }
 
 export interface StageRestRegion {
@@ -72,8 +77,8 @@ export interface StagingArea {
   balticName: string;
   /** Must be ≥ MAX_PHYSICAL_DICE. */
   capacity: number;
-  /** Floor height under staged dice (for contact shadows). */
-  restFloorY: number;
+  /** Floor height under the die staged in slot `i` of `n` (for contact shadows). */
+  slotFloorY(i: number, n: number): number;
   /** World position of slot `i` when `n` dice are staged (zero allocation). */
   slotPositionInto(i: number, n: number, out: THREE.Vector3): THREE.Vector3;
   /** Animation the staging container plays when dice leave it (cast or pour). */
@@ -84,6 +89,8 @@ export interface StagingArea {
 
 export interface StagingReleaseAnimation {
   durationSec: number;
+  /** Also played on "Cast Selected" (not only when pouring from Shake Mode). */
+  playOnCast: boolean;
   /** Pose of the staging container with `remainingSec` of the animation left. */
   poseInto(
     remainingSec: number,
@@ -94,6 +101,8 @@ export interface StagingReleaseAnimation {
 }
 
 export interface StagingShaker {
+  /** Shown in the Shake Mode banner ("rattle dice in the …"). */
+  balticName: string;
   gravityY: number;
   /** World position of the container's floor centre at rest. */
   restPos: THREE.Vector3;
@@ -101,6 +110,8 @@ export interface StagingShaker {
   holdLift: number;
   maxOffsetX: number;
   maxOffsetZ: number;
+  /** Most dice the container holds; larger selections can only be cast. Defaults to no limit. */
+  maxDice?: number;
   /** Colliders attached to the kinematic container body, in its local frame. */
   buildContainerColliders(world: RAPIER.World, body: RAPIER.RigidBody): void;
   /** Starting position of the `i`-th die relative to the lifted container's floor centre. */
@@ -138,6 +149,11 @@ export interface StageCameraRig {
     lookAtY: number;
     defaultFocus: { x: number; z: number };
   };
+  /**
+   * Follow camera during playback: the angled/overhead view's height tracks the falling dice by
+   * this weight (0..1), then stays on the settled dice. Omit for a fixed camera.
+   */
+  follow?: { weight: number };
 }
 
 export interface StagingVisuals {

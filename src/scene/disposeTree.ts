@@ -8,6 +8,7 @@ export function disposeObjectTree(root: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   root.traverse((obj) => {
+    if ((obj as THREE.InstancedMesh).isInstancedMesh) (obj as THREE.InstancedMesh).dispose();
     const mesh = obj as THREE.Mesh;
     if (mesh.geometry) geometries.add(mesh.geometry);
     const mat = mesh.material;

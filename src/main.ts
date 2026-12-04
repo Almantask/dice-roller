@@ -64,6 +64,8 @@ interface RuntimeDie {
   settledHullQuat: THREE.Quaternion; // Used for locked anti-snookering obstacle collider
   lastShakeVel: THREE.Vector3;
   lastShakeSpin: THREE.Vector3;
+  /** Where the die was when its roll began (start of a delayed entry's hop). */
+  rollOrigin: THREE.Vector3;
   isTemporaryAdvantageExtra?: boolean;
   critStatus: 'none' | 'nat20' | 'nat1';
 }
@@ -79,6 +81,12 @@ const MIXED_SKIN_BY_POOL_TYPE: Record<PoolDieType, DiceMaterialSkin> = {
 };
 
 const IDENTITY_QUAT = new THREE.Quaternion();
+/**
+ * A die whose entry into the sim is delayed (the tower's staggered cascade) waits where it was
+ * and spends this long hopping from there to its entry point.
+ */
+const ENTRY_HOP_SEC = 0.4;
+const HOP_SPIN_AXIS = new THREE.Vector3(0.8, 0.25, 0.55).normalize();
 
 class SamogitianDiceApp {
   private sceneManager!: SceneManager;
@@ -108,6 +116,8 @@ class SamogitianDiceApp {
   private readonly tempEuler = new THREE.Euler();
   private readonly tempSlotPos = new THREE.Vector3();
   private readonly tempGrabQuat = new THREE.Quaternion();
+  private readonly tempHopStart = new THREE.Vector3();
+  private readonly tempHopQuat = new THREE.Quaternion();
 
   // Active roll playback state
   private activeRoll: {
@@ -276,6 +286,7 @@ class SamogitianDiceApp {
       settledHullQuat: quat.clone(),
       lastShakeVel: new THREE.Vector3(),
       lastShakeSpin: new THREE.Vector3(),
+      rollOrigin: new THREE.Vector3(),
       isTemporaryAdvantageExtra,
       critStatus: 'none',
     };
@@ -495,6 +506,7 @@ class SamogitianDiceApp {
       d.location = 'tray';
       d.critStatus = 'none';
     }
+    this.sceneManager.setFollowFocusY(null);
     this.hud.hideRollResult();
     this.relayoutTraySlots();
     this.syncHud();
@@ -690,6 +702,10 @@ class SamogitianDiceApp {
     this.cleanupTemporaryAdvantageDice();
     const selected = this.prepareRollParticipants();
     if (selected.length === 0) return;
+    if (shaker.maxDice !== undefined && selected.length > shaker.maxDice) {
+      this.cleanupTemporaryAdvantageDice(); // Too many for this shaker: Cast instead
+      return;
+    }
 
     this.shakeModeActive = true;
     this.hud.hideRollResult();
@@ -855,7 +871,7 @@ class SamogitianDiceApp {
       };
     });
 
-    this.beginRollExecution(participants, specs, method, true);
+    this.beginRollExecution(participants, specs, method, this.stage.staging.releaseAnimation.playOnCast);
   }
 
   private beginRollExecution(
@@ -885,6 +901,7 @@ class SamogitianDiceApp {
     for (const p of participants) {
       p.location = 'rolling';
       p.critStatus = 'none';
+      p.rollOrigin.copy(p.pos);
     }
 
     const batch = simulateFairRollBatch(specs, obstacles, this.stage.physics);
@@ -967,6 +984,23 @@ class SamogitianDiceApp {
     this.syncHud();
   }
 
+  /**
+   * Before a delayed die enters the sim it waits at its roll origin (e.g. its shelf slot), then hops
+   * in a spinning arc to its entry point. The spin is a whole turn, so the die lands in exactly the
+   * pose the sim starts from; its symmetry blend only begins after entry.
+   */
+  private applyEntryHop(die: RuntimeDie, entryDelaySec: number, t: number): void {
+    // die.pos currently holds the held entry pose (the track's first frame)
+    this.tempHopStart.copy(die.pos);
+    const hop = Math.min(ENTRY_HOP_SEC, entryDelaySec);
+    const s = THREE.MathUtils.clamp((t - (entryDelaySec - hop)) / hop, 0, 1);
+    const arcHeight = 1.0 + die.rollOrigin.distanceTo(this.tempHopStart) * 0.08;
+    die.pos.lerpVectors(die.rollOrigin, this.tempHopStart, s);
+    die.pos.y += arcHeight * 4 * s * (1 - s);
+    this.tempHopQuat.setFromAxisAngle(HOP_SPIN_AXIS, s * Math.PI * 2);
+    die.visualQuat.premultiply(this.tempHopQuat);
+  }
+
   private syncHud(): void {
     const totalPoolCounts = this.computeTotalPoolCounts();
     const selectedPoolCounts = this.computeSelectedPoolCounts();
@@ -998,6 +1032,7 @@ class SamogitianDiceApp {
       isRolling: Boolean(this.activeRoll),
       stageId: this.stage.id,
       stageHasShaker: Boolean(this.stage.staging.shaker),
+      shakeCapacity: this.stage.staging.shaker?.maxDice ?? null,
       canSwitchStage: !this.activeRoll,
       cameraPreset: this.sceneManager.getCameraPreset(),
     });
@@ -1090,12 +1125,22 @@ class SamogitianDiceApp {
         this.activeRoll.nextImpactIndex += 1;
       }
 
+      let followY = 0;
+      let followCount = 0;
       for (let i = 0; i < batch.tracks.length; i++) {
         const track = batch.tracks[i]!;
         const die = this.diceById.get(track.id);
-        if (die) {
-          sampleTrackPoseAtTime(track, t, die.pos, die.visualQuat);
+        if (!die) continue;
+        sampleTrackPoseAtTime(track, t, die.pos, die.visualQuat);
+        if (t < track.entryDelaySec) {
+          this.applyEntryHop(die, track.entryDelaySec, t);
+        } else {
+          followY += die.pos.y;
+          followCount += 1;
         }
+      }
+      if (followCount > 0) {
+        this.sceneManager.setFollowFocusY(followY / followCount);
       }
 
       if (t >= batch.durationSec) {
@@ -1143,7 +1188,10 @@ class SamogitianDiceApp {
       if (d.location === 'shaking' || !d.visual.root.visible) {
         d.visual.contactShadow.visible = false;
       } else {
-        const floorY = d.location === 'tray' ? this.stage.staging.restFloorY : this.stage.restRegion.floorY;
+        const floorY =
+          d.location === 'tray'
+            ? this.stage.staging.slotFloorY(d.traySlotIndex, permanentCount)
+            : this.stage.restRegion.floorY;
         const clearance = Math.max(0, d.pos.y - floorY - 0.36);
         const baseStrength =
           d.skin === 'amber' ? 0.52 : d.skin === 'white_amber' ? 0.68 : 0.82;

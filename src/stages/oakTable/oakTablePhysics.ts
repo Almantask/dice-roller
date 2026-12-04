@@ -163,7 +163,7 @@ export const OAK_TABLE_PHYSICS: StagePhysics = {
     return y < 0.78 ? 'wood' : 'die';
   },
 
-  isValidRest(y, alignmentDot) {
-    return alignmentDot >= 0.97 && y >= 0.08 && y <= 1.35;
+  isValidRest(pos, alignmentDot) {
+    return alignmentDot >= 0.97 && pos.y >= 0.08 && pos.y <= 1.35;
   },
 };

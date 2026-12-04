@@ -1,6 +1,6 @@
 # Plan: Selectable Rolling Stages (dice tower, bowl, horn cup …)
 
-Status: agreed · 2026-12-04 · Phases 0–2 done on `feat/rolling-stages`
+Status: agreed · 2026-12-04 · Phases 0–3 done on `feat/rolling-stages`
 
 ## Goal
 
@@ -184,6 +184,20 @@ Commit the uncommitted graphics-mode changes (`proceduralTextures.ts`, `sceneMan
     shaker's colliders are a shallow rounded box plus a handle that doesn't collide. Pour = the kaušas tips over the hopper.
   - *Grab & flick:* releasing a die over the hopper drops it in. Releasing it anywhere else returns it to its shelf.
 - Audio: hollow wooden “tok-tok” impacts inside the shaft. Add a `surface: 'tower'` impact type to `balticAudio.ts`.
+
+**Phase 3 as built (deviations found while tuning, so every pool of 1–30 dice settles on its first tries):**
+- Entry delay is a new optional `EntryKinematics.entryDelaySec`: the die is held (disabled) until then and its symmetry
+  blend is timed from its own entry. A test checks the blend ends above the lattice (invariant 3).
+- Stagger is a fixed 0.3 s, so a 30-die cascade takes about 9 s to enter (`maxSimSteps` 1920 = 16 s). Shorter gaps jammed the
+  baffles. Every die first waits at its origin, then makes a 0.4 s spinning hop into the hopper (playback only).
+- Shaft is 4.0 × 2.35 inside with 2-unit baffle gaps. The bottom is a 32° exit chute out through the gate plus a 10° apron
+  into the yard; chute, apron and baffles are slick (min-combined friction); the yard floor is smooth (0.2).
+- The yard is 11 × 7.8. `isValidRest` now gets the full position, so a die left in the shaft counts as a failed rest.
+- The kaušas hangs on the key-lit (left) flank at mid-height and holds 12 dice (`StagingShaker.maxDice`); larger
+  selections can only be cast. `StagingArea.restFloorY` became `slotFloorY(i, n)` for the stepped shelves.
+- Picking needed no change: raycasts only ever test dice meshes.
+- The oak table still cannot reliably settle 30 dice (pre-existing), so the shared contract test uses 1, 6 and 20 dice,
+  and the tower has its own 30-die jam test.
 
 ### Phase 4: Rolling Bowl
 - Polygonal ring colliders, flat-base rest check, a rim-flung entry, and the overhead camera.

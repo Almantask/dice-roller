@@ -60,6 +60,8 @@ export interface HudViewModel {
   stageId: string;
   /** False when the stage's staging area has no Shake Mode container. */
   stageHasShaker: boolean;
+  /** Most dice the stage's shaker holds, or null for no limit. */
+  shakeCapacity: number | null;
   canSwitchStage: boolean;
   cameraPreset: 'angled' | 'closeup' | 'overhead';
 }
@@ -508,7 +510,7 @@ export class SamogitianHud {
       this.shownStageId = vm.stageId;
       const stage = getStage(vm.stageId);
       this.shakeBannerEl.textContent =
-        `Shake Mode Active — Move mouse vigorously to rattle dice in the ${stage.staging.balticName} · ` +
+        `Shake Mode Active — Move mouse vigorously to rattle dice in the ${stage.staging.shaker?.balticName ?? stage.staging.name} · ` +
         `Click the ${stage.name} or press Space to Drop!`;
     }
     this.setCameraLabel(vm.cameraPreset);
@@ -563,7 +565,11 @@ export class SamogitianHud {
       this.castBtnEl.disabled = !canAct;
       this.castBtnEl.firstChild!.textContent = vm.isRolling ? 'CASTING... ' : 'CAST SELECTED ';
       this.castBtnSubEl.textContent = vm.selectedPhysicalCount > 0 ? expr : 'Select or add dice';
-      this.shakeBtnEl.disabled = !canAct;
+      const overCapacity = vm.shakeCapacity !== null && vm.selectedPhysicalCount > vm.shakeCapacity;
+      this.shakeBtnEl.disabled = !canAct || overCapacity;
+      this.shakeBtnEl.title = overCapacity
+        ? `This shaker holds up to ${vm.shakeCapacity} dice — Cast larger pools instead`
+        : 'Toggle Shake Mode (Shortcut: S)';
       this.shakeBtnEl.classList.remove('active');
       this.shakeBtnEl.textContent = 'SHAKE IN TRAY';
       this.shakeBannerEl.style.display = 'none';

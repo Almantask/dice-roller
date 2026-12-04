@@ -4,10 +4,13 @@ import { evaluateTopReadingIndex } from '../src/math/polyhedra';
 import { type DieThrowSpec, simulateFairRollBatch } from '../src/physics/fairPhysicsEngine';
 import { initRapier } from '../src/physics/rapierWorld';
 import { MAX_PHYSICAL_DICE } from '../src/rules/dndEvaluator';
+import { TOWER_LAYOUT } from '../src/stages/diceTower/layout';
+import { DICE_TOWER_STAGE } from '../src/stages/diceTower';
 import { DEFAULT_STAGE, STAGES, getStage } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
 
 const KINDS: PhysicalDieKind[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20'];
+const TOWER_LATTICE_TOP_Y = TOWER_LAYOUT.latticeTopY;
 
 describe('Stage registry', () => {
   it('has unique ids and falls back to the default stage for unknown ids', () => {
@@ -45,8 +48,7 @@ describe.each(STAGES.map((s) => [s.id, s] as const))('Rolling stage contract: %s
     }
   });
 
-  it('settles a cast batch flat inside the rest region with the committed faces on top', () => {
-    const n = 6;
+  it.each([1, 6, 20])('settles a %i-die cast flat inside the rest region with the committed faces on top', (n) => {
     const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
       id: `${stage.id}-${i}`,
       kind: KINDS[i % KINDS.length]!,
@@ -63,11 +65,56 @@ describe.each(STAGES.map((s) => [s.id, s] as const))('Rolling stage contract: %s
       expect(Math.abs(p.z - centerZ)).toBeLessThanOrEqual(halfDepth);
 
       const hull = evaluateTopReadingIndex(track.kind, track.finalHullQuat);
-      expect(stage.physics.isValidRest(p.y, hull.alignmentDot)).toBe(true);
+      expect(stage.physics.isValidRest(p, hull.alignmentDot)).toBe(true);
 
       const visual = evaluateTopReadingIndex(track.kind, track.finalVisualQuat);
       expect(visual.topIndex).toBe(track.proof.faceIndex);
     }
     expect(batch.durationSec).toBeLessThanOrEqual(stage.physics.maxSimSteps / 120);
+  });
+});
+
+describe('Dice tower', () => {
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  // Jam test: a full 30-die pool must cascade through the shaft and settle in the yard, never
+  // staying stuck on a baffle or the chute (dice still in the tower fail isValidRest).
+  it('passes a full 30-die pool through the shaft without jamming', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `jam-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: DICE_TOWER_STAGE.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    const batch = simulateFairRollBatch(specs, [], DICE_TOWER_STAGE.physics);
+    for (const track of batch.tracks) {
+      const hull = evaluateTopReadingIndex(track.kind, track.finalHullQuat);
+      expect(DICE_TOWER_STAGE.physics.isValidRest(track.finalPosition, hull.alignmentDot)).toBe(true);
+      expect(evaluateTopReadingIndex(track.kind, track.finalVisualQuat).topIndex).toBe(track.proof.faceIndex);
+    }
+  }, 60_000);
+
+  it('staggers entries and keeps each symmetry blend after its own entry', () => {
+    const n = 4;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `st-${i}`,
+      kind: KINDS[i]!,
+      startPos: DICE_TOWER_STAGE.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    const batch = simulateFairRollBatch(specs, [], DICE_TOWER_STAGE.physics);
+    const delays = batch.tracks.map((t) => t.entryDelaySec);
+    for (let i = 1; i < n; i++) expect(delays[i]! - delays[i - 1]!).toBeCloseTo(0.3, 2);
+    for (const track of batch.tracks) {
+      // Held still before entry, and the blend ends while still in the solid upper shaft
+      const p0 = track.positions;
+      const f = Math.floor(track.entryDelaySec * 120) - 1;
+      expect(p0[f * 3 + 1]).toBeCloseTo(p0[1]!, 5);
+      const blendEndFrame = Math.ceil((track.entryDelaySec + track.blendDurationSec) * 120);
+      expect(p0[blendEndFrame * 3 + 1]!).toBeGreaterThan(TOWER_LATTICE_TOP_Y);
+    }
   });
 });

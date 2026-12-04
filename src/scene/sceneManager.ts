@@ -24,6 +24,7 @@ export class SceneManager {
   private currentLookAt = new THREE.Vector3();
   private zoomFactor = 1.0;
   private focusOverride: THREE.Vector3 | null = null;
+  private followFocusY: number | null = null;
   private preset: CameraPreset = 'angled';
   private themeMode: ThemeMode = 'dark';
   private graphicsMode: GraphicsMode = 'visuals';
@@ -332,6 +333,7 @@ export class SceneManager {
     this.flashLight.position.set(stage.restRegion.centerX, 4.2, stage.restRegion.centerZ);
 
     this.focusOverride = null;
+    this.followFocusY = null;
     this.setCameraPreset('angled');
     this.markShadowsDirty();
   }
@@ -376,6 +378,17 @@ export class SceneManager {
 
   public setDiceFocusTarget(worldTarget: THREE.Vector3 | null): void {
     this.focusOverride = worldTarget ? worldTarget.clone() : null;
+    this.markSceneDirty();
+  }
+
+  /**
+   * Height the follow camera tracks (the falling or settled dice), or null for the stage's fixed
+   * framing. Ignored by stages without a follow rig and by the close-up view.
+   */
+  public setFollowFocusY(y: number | null): void {
+    if (!this.stage.camera.follow) return;
+    if (this.followFocusY === y) return;
+    this.followFocusY = y;
     this.markSceneDirty();
   }
 
@@ -454,6 +467,14 @@ export class SceneManager {
       .sub(this.cameraTargetLookAt)
       .multiplyScalar(this.zoomFactor);
     this.tempDesiredCamPos.copy(this.tempLookAt).add(this.tempOffset);
+
+    const follow = this.stage.camera.follow;
+    if (follow && this.followFocusY !== null && this.preset !== 'closeup') {
+      // Raise or lower the whole view towards the dice, keeping its angle
+      const dy = (this.followFocusY - this.cameraTargetLookAt.y) * follow.weight;
+      this.tempLookAt.y += dy;
+      this.tempDesiredCamPos.y += dy;
+    }
     if (this.tempDesiredCamPos.y < 1.85) this.tempDesiredCamPos.y = 1.85;
 
     const camDistSq = this.camera.position.distanceToSquared(this.tempDesiredCamPos);

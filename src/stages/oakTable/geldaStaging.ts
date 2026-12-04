@@ -50,6 +50,7 @@ export function getTraySlotWorldPosition(slotIndex: number, totalStaged: number)
 
 /** The Gelda trough as a live Shake Mode container. */
 export const GELDA_SHAKER: StagingShaker = {
+  balticName: 'Gelda',
   gravityY: -26.0,
   restPos: new THREE.Vector3(TX, TFY, TZ),
   holdLift: 0.72,
@@ -130,11 +131,12 @@ export const GELDA_STAGING: StagingArea = {
   name: 'Gelda Trough',
   balticName: 'Gelda',
   capacity: 30,
-  restFloorY: TFY,
+  slotFloorY: () => TFY,
   slotPositionInto: getTraySlotWorldPositionInto,
 
   releaseAnimation: {
     durationSec: RELEASE_DURATION_SEC,
+    playOnCast: true,
     // Lifts and tips the trough towards the table, peaking mid-animation.
     poseInto(remainingSec, restPos, outPos, outQuat) {
       const p = Math.sin((remainingSec / RELEASE_DURATION_SEC) * Math.PI);

@@ -36,6 +36,7 @@ export interface SimulatedDieTrack {
   startVisualQuat: THREE.Quaternion;
   targetSymmetryQuat: THREE.Quaternion;
   blendDurationSec: number;      // Airborne conjugation window (~0.18s) before lock
+  entryDelaySec: number;         // Held at its start pose until then; the blend starts at entry
   finalPosition: THREE.Vector3;
   finalHullQuat: THREE.Quaternion;
   finalVisualQuat: THREE.Quaternion;
@@ -91,6 +92,7 @@ export function simulateFairRollBatch(
   const hasImpacted = new Uint8Array(dieCount);
   const angularTravel = new Float32Array(dieCount);
   const lastImpactStep = new Int32Array(dieCount);
+  const entryStep = new Int32Array(dieCount);
 
   let chosenImpacts: CollisionImpactEvent[] = [];
   let chosenSteps = 0;
@@ -107,15 +109,20 @@ export function simulateFairRollBatch(
     lastImpactStep.fill(-10);
     const impacts: CollisionImpactEvent[] = [];
     const placedStarts: THREE.Vector3[] = [];
+    const placedDelays: number[] = [];
 
     for (let i = 0; i < dieCount; i++) {
       const spec = specs[i]!;
       const kin = physics.entryKinematics(spec, i, dieCount, attempt);
+      const delaySec = Math.max(0, kin.entryDelaySec ?? 0);
+      entryStep[i] = Math.round(delaySec * PHYSICS_HZ);
 
       // Separate overlapping start spheres so multi-die bursts never interpenetrate at t=0
       for (let relax = 0; relax < 16; relax++) {
         let moved = false;
         for (let j = 0; j < placedStarts.length; j++) {
+          // Dice entering well apart in time never coexist at their start positions
+          if (Math.abs(placedDelays[j]! - delaySec) > 0.2) continue;
           const other = placedStarts[j]!;
           const dx = kin.pos.x - other.x;
           const dy = kin.pos.y - other.y;
@@ -153,6 +160,7 @@ export function simulateFairRollBatch(
 
       physics.clampStartPosition(kin.pos);
       placedStarts.push(kin.pos.clone());
+      placedDelays.push(delaySec);
 
       // Note: At 120Hz with max speed 15.5, max displacement is 0.129 units/step vs 0.84+ wall thickness.
       // Discrete collision avoids expensive multi-body CCD sweeps (2-4x faster with zero tunneling!).
@@ -167,7 +175,8 @@ export function simulateFairRollBatch(
         .setLinvel(kin.linVel.x, kin.linVel.y, kin.linVel.z)
         .setAngvel({ x: kin.angVel.x, y: kin.angVel.y, z: kin.angVel.z })
         .setLinearDamping(0.14)
-        .setAngularDamping(0.38);
+        .setAngularDamping(0.38)
+        .setEnabled(entryStep[i]! === 0);
 
       const body = world.createRigidBody(bodyDesc);
       world.createCollider(createDieColliderDesc(spec.kind), body);
@@ -202,6 +211,20 @@ export function simulateFairRollBatch(
         const b = bodies[i]!;
         const pb = posBuffers[i]!;
         const qb = quatBuffers[i]!;
+
+        if (step <= entryStep[i]!) {
+          // Not entered yet: hold the start pose, keep the batch "busy", enable on the entry step
+          if (step === entryStep[i]!) b.setEnabled(true);
+          pb[pOff] = pb[pOff - 3]!;
+          pb[pOff + 1] = pb[pOff - 2]!;
+          pb[pOff + 2] = pb[pOff - 1]!;
+          qb[qOff] = qb[qOff - 4]!;
+          qb[qOff + 1] = qb[qOff - 3]!;
+          qb[qOff + 2] = qb[qOff - 2]!;
+          qb[qOff + 3] = qb[qOff - 1]!;
+          allQuiet = false;
+          continue;
+        }
 
         // Skip 4 WASM-JS calls per sleeping die!
         if (b.isSleeping()) {
@@ -288,11 +311,12 @@ export function simulateFairRollBatch(
     const endPOff = totalSteps * 3;
     const endQOff = totalSteps * 4;
     for (let i = 0; i < dieCount; i++) {
-      const py = posBuffers[i]![endPOff + 1]!;
+      const pb = posBuffers[i]!;
+      TEMP_POS.set(pb[endPOff]!, pb[endPOff + 1]!, pb[endPOff + 2]!);
       const qb = quatBuffers[i]!;
       TEMP_QUAT_A.set(qb[endQOff]!, qb[endQOff + 1]!, qb[endQOff + 2]!, qb[endQOff + 3]!);
       const { alignmentDot } = evaluateTopReadingIndex(specs[i]!.kind, TEMP_QUAT_A);
-      if (!physics.isValidRest(py, alignmentDot)) {
+      if (!physics.isValidRest(TEMP_POS, alignmentDot)) {
         allFlatAndValid = false;
         break;
       }
@@ -337,7 +361,9 @@ export function simulateFairRollBatch(
 
     const finalVisualQuat = finalHullQuat.clone().multiply(targetSymmetryQuat).normalize();
     const { label } = faceIndexToValue(spec.kind, proof.faceIndex);
-    const blendDurationSec = THREE.MathUtils.clamp(firstImpactSec[i]! * 0.9, 0.14, 0.24);
+    const entryDelaySec = entryStep[i]! * PHYSICS_DT;
+    const airborneSec = hasImpacted[i] ? firstImpactSec[i]! - entryDelaySec : 0.24;
+    const blendDurationSec = THREE.MathUtils.clamp(airborneSec * 0.9, 0.14, 0.24);
 
     return {
       id: spec.id,
@@ -350,6 +376,7 @@ export function simulateFairRollBatch(
       startVisualQuat: spec.startVisualQuat.clone(),
       targetSymmetryQuat,
       blendDurationSec,
+      entryDelaySec,
       finalPosition,
       finalHullQuat,
       finalVisualQuat,
@@ -407,13 +434,15 @@ export function sampleTrackPoseAtTime(
   }
   TEMP_QUAT_A.slerp(TEMP_QUAT_B, alpha);
 
-  // Smooth C1 airborne symmetry conjugation over [0, blendDurationSec], then strictly locked!
-  if (tSec <= 0) {
+  // Smooth C1 airborne symmetry conjugation over the first blendDurationSec after the die
+  // enters the sim, then strictly locked!
+  const tLocal = tSec - track.entryDelaySec;
+  if (tLocal <= 0) {
     TEMP_QUAT_OFFSET.copy(IDENTITY_QUAT);
-  } else if (tSec >= track.blendDurationSec) {
+  } else if (tLocal >= track.blendDurationSec) {
     TEMP_QUAT_OFFSET.copy(track.targetSymmetryQuat);
   } else {
-    const u = tSec / track.blendDurationSec;
+    const u = tLocal / track.blendDurationSec;
     const smooth = u * u * (3 - 2 * u);
     TEMP_QUAT_OFFSET.slerpQuaternions(IDENTITY_QUAT, track.targetSymmetryQuat, smooth);
   }
