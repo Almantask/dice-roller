@@ -17,8 +17,6 @@ export class SceneManager {
   private mistRim: THREE.DirectionalLight;
   private hearthLight: THREE.PointLight;
   private candleFillLight: THREE.PointLight;
-  private emberParticles: THREE.Points;
-  private emberArray: Float32Array;
   private baseTargetPos = new THREE.Vector3(); // Set from the stage camera rig
   private cameraTargetLookAt = new THREE.Vector3();
   private currentLookAt = new THREE.Vector3();
@@ -123,10 +121,6 @@ export class SceneManager {
     this.scene.add(this.stageVisuals.staging.group);
     this.scene.add(this.diceLayer);
 
-    const { points, positions } = this.createEmberMotes();
-    this.emberParticles = points;
-    this.emberArray = positions;
-    this.scene.add(this.emberParticles);
 
     // Apply initial theme & graphics mode lighting/environment
     this.applyLightingAndEnvironment();
@@ -204,9 +198,6 @@ export class SceneManager {
   private applyLightingAndEnvironment(): void {
     const mode = this.themeMode;
     const isPerf = this.graphicsMode === 'performance';
-    const pMat = this.emberParticles.material as THREE.PointsMaterial;
-
-    this.emberParticles.visible = !isPerf;
     // In Performance mode, disable auxiliary point/rim lights and fold their fill into hemi + key!
     this.hearthLight.visible = !isPerf;
     this.candleFillLight.visible = !isPerf;
@@ -231,10 +222,6 @@ export class SceneManager {
 
       this.mistRim.color.setHex(0xd6e6f5);
       this.mistRim.intensity = 0.9;
-
-      pMat.color.setHex(0xfff3c4);
-      pMat.opacity = 0.28;
-      pMat.blending = THREE.NormalBlending;
     } else {
       if (!this.envRTDark) {
         this.envRTDark = this.buildHdrEnvironment('dark');
@@ -254,12 +241,7 @@ export class SceneManager {
 
       this.mistRim.color.setHex(0x88b0d8);
       this.mistRim.intensity = 0.78;
-
-      pMat.color.setHex(0xf4a442);
-      pMat.opacity = 0.36;
-      pMat.blending = THREE.AdditiveBlending;
     }
-    pMat.needsUpdate = true;
     this.markSceneDirty();
     this.markShadowsDirty();
   }
@@ -346,27 +328,6 @@ export class SceneManager {
 
   public markSceneDirty(): void {
     this.sceneDirty = true;
-  }
-
-  private createEmberMotes(): { points: THREE.Points; positions: Float32Array } {
-    const count = 48;
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      pos[i * 3] = (Math.random() - 0.4) * 16;
-      pos[i * 3 + 1] = 0.4 + Math.random() * 5.5;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 10;
-    }
-    const geom = new THREE.BufferGeometry();
-    geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({
-      color: 0xf4a442,
-      size: 0.05,
-      transparent: true,
-      opacity: 0.36,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    return { points: new THREE.Points(geom, mat), positions: pos };
   }
 
   public setDiceFocusTarget(worldTarget: THREE.Vector3 | null): void {
@@ -495,7 +456,7 @@ export class SceneManager {
     const isPerf = this.graphicsMode === 'performance';
 
     if (!isPerf) {
-      // Best Visuals: cozy hearth flicker & rising golden ember motes
+      // Best Visuals: cozy hearth flicker
       if (this.themeMode === 'dark') {
         const flicker =
           Math.sin(this.elapsed * 5.7) * 1.1 +
@@ -507,18 +468,6 @@ export class SceneManager {
         this.hearthLight.intensity = 4.5;
         this.candleFillLight.intensity = 3.5;
       }
-
-      const arr = this.emberArray;
-      const dy = dtSec * 0.2;
-      const dxScale = dtSec * 0.07;
-      const t = this.elapsed * 0.9;
-      for (let i = 0, idx = 0; idx < arr.length; i++, idx += 3) {
-        let y = arr[idx + 1]! + dy;
-        if (y > 6.0) y = 0.35;
-        arr[idx] = arr[idx]! + Math.sin(t + i) * dxScale;
-        arr[idx + 1] = y;
-      }
-      (this.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     } else {
       // Performance Mode: true on-demand rendering (0% GPU usage when idle!)
       if (!hasExternalMotion && !cameraMoving && !flashActive && !this.sceneDirty && !this.shadowsDirty) {
