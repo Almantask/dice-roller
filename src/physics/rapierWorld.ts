@@ -45,5 +45,7 @@ export function createDieColliderDesc(kind: PhysicalDieKind): RAPIER.ColliderDes
   if (!desc) {
     throw new Error(`Rapier failed to compute convex hull for ${kind}`);
   }
-  return desc.setFriction(0.48).setRestitution(0.42).setDensity(1.6);
+  // 0.3 (with the oak floor's 0.25) keeps dice from coming to rest leaning on a neighbour under
+  // Rapier 0.21's solver, which otherwise held them there in ~90% of 20-die oak trials
+  return desc.setFriction(0.3).setRestitution(0.42).setDensity(1.6);
 }

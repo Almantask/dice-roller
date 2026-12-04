@@ -28,7 +28,7 @@ function buildOakTableColliders(world: RAPIER.World, obstacles: LockedDieObstacl
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(HW + WT * 2, floorHalfY, HD + WT * 2)
       .setTranslation(CX, -floorHalfY, CZ)
-      .setFriction(0.56)
+      .setFriction(0.25) // low enough that a die leaning on a neighbour slides flat
       .setRestitution(0.36)
   );
 

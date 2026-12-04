@@ -12,9 +12,11 @@ export default defineConfig(({ mode }) => {
       target: 'es2022',
       rollupOptions: {
         output: {
-          manualChunks: {
-            three: ['three'],
-            rapier: ['@dimforge/rapier3d-compat'],
+          // Rolldown (Vite 8) takes only the function form
+          manualChunks(id: string) {
+            if (id.includes('node_modules/three/')) return 'three';
+            if (id.includes('node_modules/@dimforge/rapier3d-compat/')) return 'rapier';
+            return undefined;
           },
         },
       },
