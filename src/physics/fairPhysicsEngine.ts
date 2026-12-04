@@ -16,6 +16,16 @@ const ANG_QUIET_SQ = 0.07 * 0.07;
 const IMPACT_DV_SQ = 0.65 * 0.65;
 const SHAKE_IMPACT_DV_SQ = 1.25 * 1.25;
 
+/**
+ * Every die in an accepted trial must have rotated through at least one full turn.
+ * Entry spin (24-36.5 rad/s) normally gives 2-4 turns, but in a packed multi-die burst
+ * mid-air die-die contacts can bleed most of that spin within the first ~0.1 s. A trial
+ * where any die tumbled less than this is rejected and re-thrown with fresh CSPRNG
+ * kinematics, exactly like a cocked trial, so no visibly "placed" roll is ever shown.
+ * Outcomes are committed before any trial runs, so re-throwing cannot bias results.
+ */
+export const MIN_TUMBLE_TRAVEL_RAD = Math.PI * 2;
+
 export interface DieThrowSpec {
   id: string;
   kind: PhysicalDieKind;
@@ -112,7 +122,9 @@ export function simulateFairRollBatch(
       const spec = specs[i]!;
       const kin = physics.entryKinematics(spec, i, dieCount, attempt);
 
-      // Separate overlapping start spheres so multi-die bursts never interpenetrate at t=0
+      // Separate overlapping start spheres so multi-die bursts never interpenetrate at t=0.
+      // Pushes are sideways or upward only: pushing a die down could release it below the
+      // stage's minimum drop height (e.g. a row of dice sharing one x was pushed to y≈0.7).
       for (let relax = 0; relax < 16; relax++) {
         let moved = false;
         for (let j = 0; j < placedStarts.length; j++) {
@@ -124,23 +136,19 @@ export function simulateFairRollBatch(
           const minSep = 1.32;
           if (distSq < minSep * minSep) {
             const dist = Math.sqrt(distSq);
-            let nx: number;
-            let ny: number;
-            let nz: number;
-            if (dist < 1e-4) {
+            let nx = dx;
+            let ny = Math.max(dy, 0);
+            let nz = dz;
+            if (Math.hypot(nx, ny, nz) < 1e-4) {
+              // Coincident, or directly below another die: pick a random sideways-up direction
               nx = drawCryptoRange(-1, 1);
               ny = 0.35;
               nz = drawCryptoRange(-1, 1);
-              const inv = 1 / (Math.hypot(nx, ny, nz) || 1);
-              nx *= inv;
-              ny *= inv;
-              nz *= inv;
-            } else {
-              const inv = 1 / dist;
-              nx = dx * inv;
-              ny = dy * inv;
-              nz = dz * inv;
             }
+            const inv = 1 / (Math.hypot(nx, ny, nz) || 1);
+            nx *= inv;
+            ny *= inv;
+            nz *= inv;
             const push = minSep - dist + 0.05;
             kin.pos.x += nx * push;
             kin.pos.y += ny * push;
@@ -283,11 +291,15 @@ export function simulateFairRollBatch(
       }
     }
 
-    // Check whether all dice settled flat inside bounds without cocking
+    // Check whether all dice genuinely tumbled and settled flat inside bounds without cocking
     let allFlatAndValid = true;
     const endPOff = totalSteps * 3;
     const endQOff = totalSteps * 4;
     for (let i = 0; i < dieCount; i++) {
+      if (angularTravel[i]! <= MIN_TUMBLE_TRAVEL_RAD) {
+        allFlatAndValid = false;
+        break;
+      }
       const py = posBuffers[i]![endPOff + 1]!;
       const qb = quatBuffers[i]!;
       TEMP_QUAT_A.set(qb[endQOff]!, qb[endQOff + 1]!, qb[endQOff + 2]!, qb[endQOff + 3]!);
