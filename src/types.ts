@@ -143,6 +143,8 @@ export interface RollRecord {
   hasNat1: boolean;
   fairnessProofs: CsprngDrawProof[];
   batchDigestHex: string;
+  /** Rolling stage the roll was cast on. Display only; absent on records from before stages. */
+  stageId?: string;
 }
 
 export interface CollisionImpactEvent {

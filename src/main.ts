@@ -26,7 +26,7 @@ import {
   updateDieVisualSkin,
 } from './scene/diceMeshes';
 import { SceneManager } from './scene/sceneManager';
-import { DEFAULT_STAGE } from './stages/registry';
+import { DEFAULT_STAGE, STAGES, getStage } from './stages/registry';
 import type { RollingStage } from './stages/stageTypes';
 import { RollHistoryStore } from './state/rollHistory';
 import type {
@@ -44,6 +44,8 @@ import { SamogitianHud } from './ui/hud';
 
 const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
 const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
+const STAGE_STORAGE_KEY = 'zemaiciu_kauliukai_stage_v1';
+const STAGE_URL_PARAM = 'stage';
 
 type DieLocation = 'tray' | 'shaking' | 'rolling' | 'table' | 'grabbed';
 
@@ -129,6 +131,7 @@ class SamogitianDiceApp {
     // Restore saved Theme & Graphics preferences BEFORE building SceneManager (zero wasted builds!)
     this.themeMode = this.readSavedTheme();
     this.graphicsMode = this.readSavedGraphicsMode();
+    this.stage = this.readInitialStage();
     document.documentElement.dataset.theme = this.themeMode;
     document.documentElement.dataset.graphics = this.graphicsMode;
 
@@ -161,6 +164,7 @@ class SamogitianDiceApp {
       onToggleThemeMode: () => this.toggleThemeMode(),
       onToggleGraphicsMode: () => this.toggleGraphicsMode(),
       onToggleCamera: () => this.sceneManager.cycleCameraPreset(),
+      onSelectStage: (id) => this.switchStage(id),
       onToggleMute: () => this.audio.toggleMute(),
       onReplayHistoryPool: (rec, autoCast) => this.replayFromHistory(rec, autoCast),
       onClearHistory: () => this.historyStore.clear(),
@@ -177,6 +181,7 @@ class SamogitianDiceApp {
         onQuickCastSelected: () => this.castSelectedDice('cast'),
         onToggleShakeMode: () => this.toggleShakeMode(),
         onPourFromShakeMode: () => this.pourFromShakeMode(),
+        onCycleStage: () => this.cycleStage(),
         canGrabDie: (dieId) => {
           if (this.activeRoll || this.shakeModeActive) return false;
           const d = this.diceById.get(dieId);
@@ -605,6 +610,63 @@ class SamogitianDiceApp {
     return next;
   }
 
+  // --- Rolling stages ---
+
+  /** `?stage=<id>` wins over the saved choice; unknown ids fall back to the default stage. */
+  private readInitialStage(): RollingStage {
+    const fromUrl = new URLSearchParams(window.location.search).get(STAGE_URL_PARAM);
+    if (fromUrl && STAGES.some((s) => s.id === fromUrl)) return getStage(fromUrl);
+    try {
+      return getStage(window.localStorage.getItem(STAGE_STORAGE_KEY));
+    } catch {
+      return DEFAULT_STAGE;
+    }
+  }
+
+  private canSwitchStage(): boolean {
+    return !this.activeRoll && !this.dice.some((d) => d.location === 'grabbed');
+  }
+
+  private cycleStage(): void {
+    if (STAGES.length < 2) return;
+    const idx = STAGES.indexOf(this.stage);
+    this.switchStage(STAGES[(idx + 1) % STAGES.length]!.id);
+  }
+
+  /**
+   * Switches to another rolling stage. Only allowed between rolls: leaves Shake Mode, rebuilds the
+   * scene, returns every die to the new staging area (selection and skins kept) and resets the camera.
+   */
+  private switchStage(id: string): void {
+    const next = getStage(id);
+    if (next === this.stage || !this.canSwitchStage()) return;
+    if (this.shakeModeActive) this.stopShakeModeToTray();
+
+    this.stage = next;
+    this.sceneManager.setStage(next);
+    this.interaction.setStageZones(next.input);
+
+    this.cleanupTemporaryAdvantageDice();
+    for (const d of this.dice) {
+      d.location = 'tray';
+      d.critStatus = 'none';
+    }
+    this.relayoutTraySlots(); // Snaps every die straight into its new slot
+    this.hud.hideRollResult();
+
+    try {
+      window.localStorage.setItem(STAGE_STORAGE_KEY, next.id);
+    } catch {
+      // Ignore storage restrictions
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has(STAGE_URL_PARAM)) {
+      url.searchParams.set(STAGE_URL_PARAM, next.id);
+      window.history.replaceState(window.history.state, '', url);
+    }
+    this.syncHud();
+  }
+
   private replayFromHistory(record: RollRecord, autoCast: boolean): void {
     if (this.activeRoll) return;
     this.applyFullPool(record.poolCounts, record.modifier, record.advantageMode);
@@ -869,6 +931,7 @@ class SamogitianDiceApp {
       modifier: this.modifier,
       timestamp: batch.timestamp,
       batchDigestHex: batch.batchDigestHex,
+      stageId: this.stage.id,
       entries,
     });
 
@@ -933,6 +996,10 @@ class SamogitianDiceApp {
       graphicsMode: this.graphicsMode,
       shakeModeActive: this.shakeModeActive,
       isRolling: Boolean(this.activeRoll),
+      stageId: this.stage.id,
+      stageHasShaker: Boolean(this.stage.staging.shaker),
+      canSwitchStage: !this.activeRoll,
+      cameraPreset: this.sceneManager.getCameraPreset(),
     });
   }
 

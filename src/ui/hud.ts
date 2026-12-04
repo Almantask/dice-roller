@@ -5,6 +5,8 @@ import {
   formatPoolFormula,
   parseDiceFormula,
 } from '../rules/dndEvaluator';
+import { STAGES, getStage } from '../stages/registry';
+import type { RollingStage } from '../stages/stageTypes';
 import type { RollHistoryStore } from '../state/rollHistory';
 import {
   DICE_SKIN_CATALOG,
@@ -36,6 +38,7 @@ export interface HudCallbacks {
   onToggleThemeMode: () => ThemeMode;
   onToggleGraphicsMode: () => GraphicsMode;
   onToggleCamera: () => 'angled' | 'closeup' | 'overhead';
+  onSelectStage: (stageId: string) => void;
   onToggleMute: () => boolean;
   onReplayHistoryPool: (record: RollRecord, autoCast: boolean) => void;
   onClearHistory: () => void;
@@ -54,6 +57,19 @@ export interface HudViewModel {
   graphicsMode: GraphicsMode;
   shakeModeActive: boolean;
   isRolling: boolean;
+  stageId: string;
+  /** False when the stage's staging area has no Shake Mode container. */
+  stageHasShaker: boolean;
+  canSwitchStage: boolean;
+  cameraPreset: 'angled' | 'closeup' | 'overhead';
+}
+
+function stageIconSvg(stage: RollingStage, cls: string): string {
+  return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${stage.iconSvg}</svg>`;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 interface DieTileRefs {
@@ -104,6 +120,9 @@ export class SamogitianHud {
   private mixedSkinBtnEl!: HTMLButtonElement;
   private themeBtnEl!: HTMLButtonElement;
   private graphicsBtnEl!: HTMLButtonElement;
+  private cameraBtnEl!: HTMLButtonElement;
+  private stageBtns = new Map<string, HTMLButtonElement>();
+  private shownStageId: string | null = null;
   private fairnessModalEl!: HTMLElement;
   private auditOutputEl!: HTMLElement;
 
@@ -135,6 +154,15 @@ export class SamogitianHud {
         </div>
 
         <div class="top-controls">
+          <div class="skin-group stage-group" id="stage-group" role="group" aria-label="Rolling stage (T cycles)">
+            ${STAGES.map(
+              (s) => `
+              <button class="skin-btn stage-btn" data-stage="${s.id}" title="${escapeHtml(`${s.name} (${s.balticName}) — ${s.description} · T: next stage`)}">
+                ${stageIconSvg(s, 'stage-icon')}
+                <span>${escapeHtml(s.name)}</span>
+              </button>`
+            ).join('')}
+          </div>
           <div class="skin-group" id="skin-group" title="Click a skin to apply to selected dice (Shift+Click to apply to all)">
             ${DICE_SKIN_CATALOG.map(
               (s) => `
@@ -234,7 +262,7 @@ export class SamogitianHud {
         </div>
 
         <div class="hint-strip">
-          Choose counts per die above · <kbd>Click</kbd> select · <kbd>Ctrl+Click</kbd> multi-select · <kbd>Drag &amp; Flick</kbd> mouse throw · <kbd>S</kbd> Shake Mode · <kbd>Wheel</kbd> Macro Zoom
+          Choose counts per die above · <kbd>Click</kbd> select · <kbd>Ctrl+Click</kbd> multi-select · <kbd>Drag &amp; Flick</kbd> mouse throw · <kbd>S</kbd> Shake Mode · <kbd>T</kbd> Next Stage · <kbd>Wheel</kbd> Macro Zoom
         </div>
       </footer>
 
@@ -326,6 +354,13 @@ export class SamogitianHud {
       this.diceRackEl.appendChild(tile);
     }
 
+    // Stage picker
+    this.root.querySelectorAll<HTMLButtonElement>('.stage-btn[data-stage]').forEach((btn) => {
+      const id = btn.dataset.stage!;
+      this.stageBtns.set(id, btn);
+      btn.addEventListener('click', () => this.callbacks.onSelectStage(id));
+    });
+
     // Skin buttons
     this.root.querySelectorAll<HTMLButtonElement>('.skin-btn[data-skin]').forEach((btn) => {
       const skin = btn.dataset.skin as DiceMaterialSkin;
@@ -399,11 +434,9 @@ export class SamogitianHud {
       this.callbacks.onToggleThemeMode();
     });
 
-    const camBtn = this.root.querySelector<HTMLButtonElement>('#btn-camera')!;
-    camBtn.addEventListener('click', () => {
-      const mode = this.callbacks.onToggleCamera();
-      const label = mode === 'angled' ? 'Angled' : mode === 'closeup' ? 'Close-Up' : 'Overhead';
-      camBtn.textContent = `View: ${label}`;
+    this.cameraBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-camera')!;
+    this.cameraBtnEl.addEventListener('click', () => {
+      this.setCameraLabel(this.callbacks.onToggleCamera());
     });
 
     const muteBtn = this.root.querySelector<HTMLButtonElement>('#btn-mute')!;
@@ -458,8 +491,28 @@ export class SamogitianHud {
     this.root.querySelector('#btn-run-selftest')!.addEventListener('click', () => this.runLiveFairnessSelfTest());
   }
 
+  private setCameraLabel(mode: HudViewModel['cameraPreset']): void {
+    const label = mode === 'angled' ? 'Angled' : mode === 'closeup' ? 'Close-Up' : 'Overhead';
+    this.cameraBtnEl.textContent = `View: ${label}`;
+  }
+
   public updateState(vm: HudViewModel): void {
     this.latestState = vm;
+
+    // Rolling stage picker & stage-specific wording
+    for (const [id, btn] of this.stageBtns.entries()) {
+      btn.classList.toggle('active', id === vm.stageId);
+      btn.disabled = !vm.canSwitchStage && id !== vm.stageId;
+    }
+    if (this.shownStageId !== vm.stageId) {
+      this.shownStageId = vm.stageId;
+      const stage = getStage(vm.stageId);
+      this.shakeBannerEl.textContent =
+        `Shake Mode Active — Move mouse vigorously to rattle dice in the ${stage.staging.balticName} · ` +
+        `Click the ${stage.name} or press Space to Drop!`;
+    }
+    this.setCameraLabel(vm.cameraPreset);
+    this.shakeBtnEl.style.display = vm.stageHasShaker ? '' : 'none';
 
     // Update each die tile using cached DOM refs (zero querySelector calls)
     for (const dt of POOL_DIE_TYPES) {
@@ -615,6 +668,11 @@ export class SamogitianHud {
         })
         .join(' ');
 
+      const recStage = rec.stageId ? STAGES.find((s) => s.id === rec.stageId) : undefined;
+      const stageTag = recStage
+        ? `<span class="stage-pill" title="${escapeHtml(`Cast on the ${recStage.name} (${recStage.balticName})`)}">${stageIconSvg(recStage, 'stage-icon')}</span>`
+        : '';
+
       const proofLines = rec.fairnessProofs
         .map((p) => `${p.kind}: ${p.rawUint32Hex} -> ${p.faceValue}`)
         .join('\n');
@@ -622,7 +680,7 @@ export class SamogitianHud {
       card.innerHTML = `
         <div class="history-card-top">
           <span>#${rec.rollNumber} · ${timeStr}</span>
-          <span class="method-pill">${rec.castMethod}</span>
+          <span class="history-card-tags">${stageTag}<span class="method-pill">${rec.castMethod}</span></span>
         </div>
         <div class="history-card-main">
           <span class="history-formula">${rec.formula}</span>

@@ -156,6 +156,38 @@ body {
   color: #f3d28d;
 }
 
+.stage-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.stage-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.history-card-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.stage-pill {
+  display: inline-flex;
+  color: var(--crit-gold);
+  opacity: 0.85;
+}
+
+.stage-pill .stage-icon {
+  width: 13px;
+  height: 13px;
+}
+
 .icon-btn {
   background: var(--bg-bog-oak);
   border: 1px solid var(--border-bronze);

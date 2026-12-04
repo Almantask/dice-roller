@@ -1,6 +1,6 @@
 # Plan: Selectable Rolling Stages (dice tower, bowl, horn cup …)
 
-Status: agreed · 2026-12-04 · Phases 0–1 done on `feat/rolling-stages`
+Status: agreed · 2026-12-04 · Phases 0–2 done on `feat/rolling-stages`
 
 ## Goal
 

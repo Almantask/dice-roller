@@ -10,6 +10,7 @@ export interface InteractionCallbacks {
   onQuickCastSelected: () => void;
   onToggleShakeMode: () => void;
   onPourFromShakeMode: () => void;
+  onCycleStage: () => void;
   canGrabDie: (dieId: string) => boolean;
   onSingleDieGrabStart: (dieId: string) => void;
   onSingleDieGrabMove: (dieId: string, hoverPos: THREE.Vector3, dtSec: number) => void;
@@ -339,6 +340,12 @@ export class InteractionController {
     if (ev.key.toLowerCase() === 's' && !ev.ctrlKey && !ev.metaKey) {
       ev.preventDefault();
       this.callbacks.onToggleShakeMode();
+      return;
+    }
+
+    if (ev.key.toLowerCase() === 't' && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.repeat) {
+      ev.preventDefault();
+      this.callbacks.onCycleStage();
     }
   };
 }

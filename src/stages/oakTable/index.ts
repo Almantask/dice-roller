@@ -16,6 +16,7 @@ export const OAK_TABLE_STAGE: RollingStage = {
   name: 'Oak Table',
   balticName: 'Alko Stalas',
   description: 'Cast the dice across the sacred bog-oak table from the carved Gelda trough.',
+  iconSvg: '<rect x="2" y="7" width="14" height="11" rx="1.5" /><rect x="18" y="8" width="4" height="9" rx="1" />',
 
   physics: OAK_TABLE_PHYSICS,
   staging: GELDA_STAGING,

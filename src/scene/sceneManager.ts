@@ -316,6 +316,30 @@ export class SceneManager {
     this.applyLightingAndEnvironment();
   }
 
+  /**
+   * Swaps in another rolling stage: disposes the old stage and staging visuals, builds the new
+   * ones in the current theme and graphics mode, and resets the camera to the stage's default view.
+   */
+  public setStage(stage: RollingStage): void {
+    if (stage === this.stage) return;
+    const old = this.stageVisuals;
+    this.scene.remove(old.arenaGroup, old.staging.group);
+    old.dispose();
+
+    this.stage = stage;
+    this.stageVisuals = stage.buildVisuals(this.themeMode, this.graphicsMode);
+    this.scene.add(this.stageVisuals.arenaGroup, this.stageVisuals.staging.group);
+    this.flashLight.position.set(stage.restRegion.centerX, 4.2, stage.restRegion.centerZ);
+
+    this.focusOverride = null;
+    this.setCameraPreset('angled');
+    this.markShadowsDirty();
+  }
+
+  public getCameraPreset(): CameraPreset {
+    return this.preset;
+  }
+
   public getGraphicsMode(): GraphicsMode {
     return this.graphicsMode;
   }

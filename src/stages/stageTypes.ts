@@ -16,6 +16,8 @@ export interface RollingStage {
   name: string;
   balticName: string;
   description: string;
+  /** Inner SVG markup for a 24×24 viewBox icon (stroke-drawn), used by the picker and history. */
+  iconSvg: string;
 
   /** Headless physics used by the fair pre-simulation. Must not import any rendering code. */
   physics: StagePhysics;
@@ -149,4 +151,9 @@ export interface StageVisuals {
   staging: StagingVisuals;
   setTheme(theme: ThemeMode): void;
   setGraphicsMode(mode: GraphicsMode): void;
+  /**
+   * Frees the stage's geometries and materials. The procedural textures are cached per module
+   * (shared by every build) and are not disposed here.
+   */
+  dispose(): void;
 }

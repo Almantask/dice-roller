@@ -4,6 +4,7 @@ import {
   createElkLeatherTextures,
   createSamogitianMatTextures,
 } from '../../scene/proceduralTextures';
+import { disposeObjectTree } from '../../scene/disposeTree';
 import type { GraphicsMode, ThemeMode } from '../../types';
 import type { StageVisuals } from '../stageTypes';
 import { TABLE_LAYOUT } from './layout';
@@ -240,5 +241,9 @@ export function createOakTableVisuals(
     staging: { group: trayGroup, restPos: trayRestPos },
     setTheme,
     setGraphicsMode,
+    dispose() {
+      disposeObjectTree(arenaGroup);
+      disposeObjectTree(trayGroup);
+    },
   };
 }

@@ -159,6 +159,8 @@ export interface EvaluateBatchInput {
   modifier: number;
   timestamp: number;
   batchDigestHex: string;
+  /** Rolling stage the batch was cast on (display only). */
+  stageId?: string;
   entries: {
     dieId: string;
     kind: PhysicalDieKind;
@@ -312,5 +314,6 @@ export function evaluateRollBatch(input: EvaluateBatchInput): RollRecord {
     hasNat1,
     fairnessProofs: entries.map((e) => e.proof),
     batchDigestHex,
+    ...(input.stageId ? { stageId: input.stageId } : {}),
   };
 }
