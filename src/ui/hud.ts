@@ -10,6 +10,7 @@ import {
   DICE_SKIN_CATALOG,
   type DiceMaterialSkin,
   type DicePoolCounts,
+  type GraphicsMode,
   type PoolDieType,
   type RollAdvantageMode,
   type RollRecord,
@@ -33,6 +34,7 @@ export interface HudCallbacks {
   onSetMaterialSkin: (skin: DiceMaterialSkin, applyToAll: boolean) => void;
   onApplyMixedSkins: () => void;
   onToggleThemeMode: () => ThemeMode;
+  onToggleGraphicsMode: () => GraphicsMode;
   onToggleCamera: () => 'angled' | 'closeup' | 'overhead';
   onToggleMute: () => boolean;
   onReplayHistoryPool: (record: RollRecord, autoCast: boolean) => void;
@@ -49,8 +51,17 @@ export interface HudViewModel {
   skin: DiceMaterialSkin;
   hasMixedSkins: boolean;
   themeMode: ThemeMode;
+  graphicsMode: GraphicsMode;
   shakeModeActive: boolean;
   isRolling: boolean;
+}
+
+interface DieTileRefs {
+  tile: HTMLElement;
+  countEl: HTMLElement;
+  selEl: HTMLElement;
+  decBtn: HTMLButtonElement;
+  incBtn: HTMLButtonElement;
 }
 
 function getDieSvgPath(dt: PoolDieType): string {
@@ -89,8 +100,10 @@ export class SamogitianHud {
   private formulaInputEl!: HTMLInputElement;
   private advBtns = new Map<RollAdvantageMode, HTMLButtonElement>();
   private skinBtns = new Map<DiceMaterialSkin, HTMLButtonElement>();
+  private dieTileRefs = new Map<PoolDieType, DieTileRefs>();
   private mixedSkinBtnEl!: HTMLButtonElement;
   private themeBtnEl!: HTMLButtonElement;
+  private graphicsBtnEl!: HTMLButtonElement;
   private fairnessModalEl!: HTMLElement;
   private auditOutputEl!: HTMLElement;
 
@@ -134,6 +147,7 @@ export class SamogitianHud {
               ✦ Mixed Set
             </button>
           </div>
+          <button class="icon-btn graphics-btn" id="btn-graphics" title="Switch between Best Visuals (refractive amber, soft shadows, hearth embers) and Performance Mode (single-pass shaders, lower poly/textures, zero idle GPU)">✦ Best Visuals</button>
           <button class="icon-btn" id="btn-theme" title="Toggle Light (Sunlit Grove) and Dark (Sacred Hearth) Mode">☀ Light</button>
           <button class="icon-btn" id="btn-camera" title="Switch Camera Angle">View: Angled</button>
           <button class="icon-btn" id="btn-mute" title="Toggle Procedural Foley Audio">Sound: On</button>
@@ -296,8 +310,18 @@ export class SamogitianHud {
         },
         { passive: false }
       );
-      tile.querySelector('.dec')!.addEventListener('click', () => this.callbacks.onAdjustDieCount(dt, -1));
-      tile.querySelector('.inc')!.addEventListener('click', () => this.callbacks.onAdjustDieCount(dt, 1));
+      const decBtn = tile.querySelector<HTMLButtonElement>('.dec')!;
+      const incBtn = tile.querySelector<HTMLButtonElement>('.inc')!;
+      decBtn.addEventListener('click', () => this.callbacks.onAdjustDieCount(dt, -1));
+      incBtn.addEventListener('click', () => this.callbacks.onAdjustDieCount(dt, 1));
+
+      this.dieTileRefs.set(dt, {
+        tile,
+        countEl: tile.querySelector<HTMLElement>(`#count-${dt}`)!,
+        selEl: tile.querySelector<HTMLElement>(`#sel-${dt}`)!,
+        decBtn,
+        incBtn,
+      });
 
       this.diceRackEl.appendChild(tile);
     }
@@ -365,6 +389,11 @@ export class SamogitianHud {
     this.root.querySelector('#btn-clear-pool')!.addEventListener('click', () => this.callbacks.onClearPool());
 
     // Top bar toggles
+    this.graphicsBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-graphics')!;
+    this.graphicsBtnEl.addEventListener('click', () => {
+      this.callbacks.onToggleGraphicsMode();
+    });
+
     this.themeBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-theme')!;
     this.themeBtnEl.addEventListener('click', () => {
       this.callbacks.onToggleThemeMode();
@@ -432,28 +461,24 @@ export class SamogitianHud {
   public updateState(vm: HudViewModel): void {
     this.latestState = vm;
 
-    // Update each die tile
+    // Update each die tile using cached DOM refs (zero querySelector calls)
     for (const dt of POOL_DIE_TYPES) {
       const total = vm.totalPoolCounts[dt];
       const sel = vm.selectedPoolCounts[dt];
-      const tile = this.diceRackEl.querySelector<HTMLElement>(`[data-dietype="${dt}"]`)!;
-      const countEl = this.diceRackEl.querySelector<HTMLElement>(`#count-${dt}`)!;
-      const selEl = this.diceRackEl.querySelector<HTMLElement>(`#sel-${dt}`)!;
+      const refs = this.dieTileRefs.get(dt)!;
 
-      countEl.textContent = String(total);
-      tile.classList.toggle('has-dice', total > 0);
+      refs.countEl.textContent = String(total);
+      refs.tile.classList.toggle('has-dice', total > 0);
       if (total > 0 && sel !== total) {
-        selEl.textContent = `${sel}/${total} sel`;
+        refs.selEl.textContent = `${sel}/${total} sel`;
       } else if (sel > 0) {
-        selEl.textContent = `selected`;
+        refs.selEl.textContent = `selected`;
       } else {
-        selEl.textContent = '';
+        refs.selEl.textContent = '';
       }
 
-      const decBtn = tile.querySelector<HTMLButtonElement>('.dec')!;
-      const incBtn = tile.querySelector<HTMLButtonElement>('.inc')!;
-      decBtn.disabled = total <= 0;
-      incBtn.disabled = total >= MAX_PER_DIE_TYPE;
+      refs.decBtn.disabled = total <= 0;
+      refs.incBtn.disabled = total >= MAX_PER_DIE_TYPE;
     }
 
     // Modifier & Advantage
@@ -466,6 +491,9 @@ export class SamogitianHud {
     }
     this.mixedSkinBtnEl.classList.toggle('active', vm.hasMixedSkins);
     this.themeBtnEl.textContent = vm.themeMode === 'dark' ? '☀ Light Mode' : '☾ Dark Mode';
+    const isPerf = vm.graphicsMode === 'performance';
+    this.graphicsBtnEl.textContent = isPerf ? '⚡ Performance' : '✦ Best Visuals';
+    this.graphicsBtnEl.classList.toggle('perf-active', isPerf);
 
     // Cast & Shake buttons
     const canAct = vm.selectedPhysicalCount > 0 && !vm.isRolling;
@@ -559,6 +587,7 @@ export class SamogitianHud {
     }
 
     this.historyListEl.innerHTML = '';
+    const fragment = document.createDocumentFragment();
     for (const rec of records) {
       const card = document.createElement('div');
       card.className = `history-card${rec.hasNat20 ? ' nat20' : rec.hasNat1 ? ' nat1' : ''}`;
@@ -619,8 +648,9 @@ export class SamogitianHud {
         .querySelector('.btn-reroll')!
         .addEventListener('click', () => this.callbacks.onReplayHistoryPool(rec, true));
 
-      this.historyListEl.appendChild(card);
+      fragment.appendChild(card);
     }
+    this.historyListEl.appendChild(fragment);
   }
 
   private runLiveFairnessSelfTest(): void {

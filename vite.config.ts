@@ -10,6 +10,14 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'es2022',
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            three: ['three'],
+            rapier: ['@dimforge/rapier3d-compat'],
+          },
+        },
+      },
     },
   };
 });

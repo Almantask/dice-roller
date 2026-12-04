@@ -21,15 +21,18 @@ import {
 import {
   type DieVisualInstance,
   createDieVisualInstance,
+  disposeDieVisualInstance,
+  updateDieVisualQuality,
   updateDieVisualSkin,
 } from './scene/diceMeshes';
 import { SceneManager } from './scene/sceneManager';
-import { getTraySlotWorldPosition } from './scene/tableAndTray';
+import { getTraySlotWorldPositionInto } from './scene/tableAndTray';
 import { RollHistoryStore } from './state/rollHistory';
 import type {
   CastMethod,
   DiceMaterialSkin,
   DicePoolCounts,
+  GraphicsMode,
   PhysicalDieKind,
   PoolDieType,
   RollAdvantageMode,
@@ -39,6 +42,7 @@ import type {
 import { SamogitianHud } from './ui/hud';
 
 const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
+const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
 
 type DieLocation = 'tray' | 'shaking' | 'rolling' | 'table' | 'grabbed';
 
@@ -71,6 +75,8 @@ const MIXED_SKIN_BY_POOL_TYPE: Record<PoolDieType, DiceMaterialSkin> = {
   d4: 'jade_stone',
 };
 
+const IDENTITY_QUAT = new THREE.Quaternion();
+
 class SamogitianDiceApp {
   private sceneManager!: SceneManager;
   private audio = new BalticAudioEngine();
@@ -80,15 +86,24 @@ class SamogitianDiceApp {
   private interaction!: InteractionController;
 
   private dice: RuntimeDie[] = [];
+  private diceById = new Map<string, RuntimeDie>();
+  private interactiveMeshesCache: THREE.Object3D[] = [];
+  private permanentDiceCount = 0;
   private idCounter = 1;
   private lastClickedTraySlot: number | null = null;
 
   private skin: DiceMaterialSkin = 'bone';
   private useMixedSkinsForNewDice = false;
   private themeMode: ThemeMode = 'dark';
+  private graphicsMode: GraphicsMode = 'visuals';
   private modifier = 0;
   private advantageMode: RollAdvantageMode = 'normal';
   private shakeModeActive = false;
+
+  // Scratch math objects to guarantee zero allocations inside animate()
+  private readonly tempEuler = new THREE.Euler();
+  private readonly tempSlotPos = new THREE.Vector3();
+  private readonly tempGrabQuat = new THREE.Quaternion();
 
   // Active roll playback state
   private activeRoll: {
@@ -100,6 +115,8 @@ class SamogitianDiceApp {
   } | null = null;
 
   private lastFrameTimeMs = performance.now();
+  private rafId: number | null = null;
+  private isPageHidden = false;
 
   public async init(): Promise<void> {
     await initRapier();
@@ -107,7 +124,13 @@ class SamogitianDiceApp {
     const canvasRoot = document.getElementById('canvas-container')!;
     const hudRoot = document.getElementById('hud-root')!;
 
-    this.sceneManager = new SceneManager(canvasRoot);
+    // Restore saved Theme & Graphics preferences BEFORE building SceneManager (zero wasted builds!)
+    this.themeMode = this.readSavedTheme();
+    this.graphicsMode = this.readSavedGraphicsMode();
+    document.documentElement.dataset.theme = this.themeMode;
+    document.documentElement.dataset.graphics = this.graphicsMode;
+
+    this.sceneManager = new SceneManager(canvasRoot, this.themeMode, this.graphicsMode);
 
     this.hud = new SamogitianHud(hudRoot, this.historyStore, {
       onAdjustDieCount: (dt, delta) => this.adjustDieCount(dt, delta),
@@ -134,6 +157,7 @@ class SamogitianDiceApp {
       onSetMaterialSkin: (skin, applyToAll) => this.setSkin(skin, applyToAll),
       onApplyMixedSkins: () => this.applyMixedArtisanSkins(),
       onToggleThemeMode: () => this.toggleThemeMode(),
+      onToggleGraphicsMode: () => this.toggleGraphicsMode(),
       onToggleCamera: () => this.sceneManager.cycleCameraPreset(),
       onToggleMute: () => this.audio.toggleMute(),
       onReplayHistoryPool: (rec, autoCast) => this.replayFromHistory(rec, autoCast),
@@ -143,7 +167,7 @@ class SamogitianDiceApp {
     this.interaction = new InteractionController(
       this.sceneManager.renderer.domElement,
       this.sceneManager.camera,
-      () => this.dice.filter((d) => d.location !== 'rolling').map((d) => d.visual.mesh),
+      () => this.getInteractiveMeshes(),
       {
         onAudioUnlock: () => this.audio.unlock(),
         onTrayDieClick: (dieId, mods) => this.handleDieClick(dieId, mods),
@@ -153,7 +177,7 @@ class SamogitianDiceApp {
         onPourFromShakeMode: () => this.pourFromShakeMode(),
         canGrabDie: (dieId) => {
           if (this.activeRoll || this.shakeModeActive) return false;
-          const d = this.dice.find((x) => x.id === dieId);
+          const d = this.diceById.get(dieId);
           return Boolean(d && (d.location === 'tray' || d.location === 'table'));
         },
         onSingleDieGrabStart: (dieId) => this.startSingleDieGrab(dieId),
@@ -164,10 +188,6 @@ class SamogitianDiceApp {
       }
     );
 
-    // Restore saved Light / Dark theme preference (or OS preference)
-    const savedTheme = this.readSavedTheme();
-    this.applyThemeMode(savedTheme);
-
     // Stage an inviting starter Samogitian D&D pool: 1d20 + 1d8 + 2d6 + 1d4 (all selected & ready)
     const starter = createEmptyPoolCounts();
     starter.d20 = 1;
@@ -176,7 +196,44 @@ class SamogitianDiceApp {
     starter.d4 = 1;
     this.applyFullPool(starter, 0, 'normal');
 
-    requestAnimationFrame(this.animate);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    this.isPageHidden = document.hidden;
+    if (!this.isPageHidden) {
+      this.startLoop();
+    }
+  }
+
+  private handleVisibilityChange = (): void => {
+    this.isPageHidden = document.hidden;
+    if (this.isPageHidden) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    } else {
+      this.lastFrameTimeMs = performance.now();
+      this.sceneManager.markSceneDirty();
+      this.startLoop();
+    }
+  };
+
+  private startLoop(): void {
+    if (this.rafId === null) {
+      this.lastFrameTimeMs = performance.now();
+      this.rafId = requestAnimationFrame(this.animate);
+    }
+  }
+
+  private getInteractiveMeshes(): THREE.Object3D[] {
+    const out = this.interactiveMeshesCache;
+    out.length = 0;
+    for (let i = 0; i < this.dice.length; i++) {
+      const d = this.dice[i]!;
+      if (d.location !== 'rolling') {
+        out.push(d.visual.mesh);
+      }
+    }
+    return out;
   }
 
   private createRuntimeDie(
@@ -189,14 +246,14 @@ class SamogitianDiceApp {
     const id = `die-${this.idCounter++}`;
     const chosenSkin =
       explicitSkin ?? (this.useMixedSkinsForNewDice ? MIXED_SKIN_BY_POOL_TYPE[poolOrigin] : this.skin);
-    const visual = createDieVisualInstance(id, kind, chosenSkin);
+    const visual = createDieVisualInstance(id, kind, chosenSkin, this.graphicsMode);
     this.sceneManager.diceLayer.add(visual.root);
 
     const quat = new THREE.Quaternion().setFromEuler(
       new THREE.Euler(Math.random() * 0.5, Math.random() * Math.PI * 2, Math.random() * 0.5)
     );
 
-    return {
+    const die: RuntimeDie = {
       id,
       kind,
       poolOrigin,
@@ -214,29 +271,48 @@ class SamogitianDiceApp {
       isTemporaryAdvantageExtra,
       critStatus: 'none',
     };
+    this.diceById.set(id, die);
+    if (!isTemporaryAdvantageExtra) {
+      this.permanentDiceCount += 1;
+    }
+    this.sceneManager.markShadowsDirty();
+    return die;
   }
 
   private removeRuntimeDie(die: RuntimeDie): void {
     this.sceneManager.diceLayer.remove(die.visual.root);
+    disposeDieVisualInstance(die.visual);
+    this.diceById.delete(die.id);
     const idx = this.dice.indexOf(die);
     if (idx >= 0) this.dice.splice(idx, 1);
+    if (!die.isTemporaryAdvantageExtra) {
+      this.permanentDiceCount = Math.max(0, this.permanentDiceCount - 1);
+    }
+    this.sceneManager.markShadowsDirty();
   }
 
   private cleanupTemporaryAdvantageDice(): void {
-    const extras = this.dice.filter((d) => d.isTemporaryAdvantageExtra);
-    for (const ex of extras) {
-      this.removeRuntimeDie(ex);
+    for (let i = this.dice.length - 1; i >= 0; i--) {
+      const d = this.dice[i]!;
+      if (d.isTemporaryAdvantageExtra) {
+        this.removeRuntimeDie(d);
+      }
     }
   }
 
   private relayoutTraySlots(): void {
-    const permanentDice = this.dice.filter((d) => !d.isTemporaryAdvantageExtra);
-    permanentDice.forEach((d, idx) => {
-      d.traySlotIndex = idx;
+    let slot = 0;
+    const total = this.permanentDiceCount;
+    for (let i = 0; i < this.dice.length; i++) {
+      const d = this.dice[i]!;
+      if (d.isTemporaryAdvantageExtra) continue;
+      d.traySlotIndex = slot;
       if (d.location === 'tray') {
-        d.pos.copy(getTraySlotWorldPosition(idx, permanentDice.length));
+        getTraySlotWorldPositionInto(slot, total, d.pos);
       }
-    });
+      slot += 1;
+    }
+    this.sceneManager.markShadowsDirty();
   }
 
   private computeTotalPoolCounts(): DicePoolCounts {
@@ -295,7 +371,6 @@ class SamogitianDiceApp {
         this.dice.push(this.createRuntimeDie(dieType, dieType));
       }
     } else {
-      // Remove most recently added die (or d100 pair) of `dieType`, preferring unselected first
       const candidates = this.dice.filter((d) => !d.isTemporaryAdvantageExtra && d.poolOrigin === dieType);
       if (candidates.length > 0) {
         const victim =
@@ -350,8 +425,8 @@ class SamogitianDiceApp {
 
   private handleDieClick(dieId: string, mods: { ctrl: boolean; shift: boolean }): void {
     if (this.activeRoll || this.shakeModeActive) return;
-    const clicked = this.dice.find((d) => d.id === dieId && !d.isTemporaryAdvantageExtra);
-    if (!clicked) return;
+    const clicked = this.diceById.get(dieId);
+    if (!clicked || clicked.isTemporaryAdvantageExtra) return;
 
     if (mods.shift && this.lastClickedTraySlot !== null) {
       const lo = Math.min(this.lastClickedTraySlot, clicked.traySlotIndex);
@@ -361,7 +436,6 @@ class SamogitianDiceApp {
           d.selected = true;
         }
       }
-      // Keep d100 pairs coherent
       this.syncPairedSelection();
     } else if (mods.ctrl) {
       const nextState = !clicked.selected;
@@ -379,6 +453,7 @@ class SamogitianDiceApp {
       this.lastClickedTraySlot = clicked.traySlotIndex;
     }
 
+    this.sceneManager.markSceneDirty();
     this.syncHud();
   }
 
@@ -397,6 +472,7 @@ class SamogitianDiceApp {
     for (const d of this.dice) {
       if (!d.isTemporaryAdvantageExtra) d.selected = true;
     }
+    this.sceneManager.markSceneDirty();
     this.syncHud();
   }
 
@@ -425,8 +501,9 @@ class SamogitianDiceApp {
 
     for (const d of targets) {
       d.skin = skin;
-      updateDieVisualSkin(d.visual, skin);
+      updateDieVisualSkin(d.visual, skin, this.graphicsMode);
     }
+    this.sceneManager.markSceneDirty();
     this.syncHud();
   }
 
@@ -459,8 +536,9 @@ class SamogitianDiceApp {
             : altCycle[(countSoFar + d.traySlotIndex) % altCycle.length]!;
       }
       d.skin = chosen;
-      updateDieVisualSkin(d.visual, chosen);
+      updateDieVisualSkin(d.visual, chosen, this.graphicsMode);
     }
+    this.sceneManager.markSceneDirty();
     this.syncHud();
   }
 
@@ -492,6 +570,38 @@ class SamogitianDiceApp {
     return next;
   }
 
+  private readSavedGraphicsMode(): GraphicsMode {
+    try {
+      const val = window.localStorage.getItem(GRAPHICS_STORAGE_KEY);
+      if (val === 'visuals' || val === 'performance') return val;
+    } catch {
+      // Ignore storage restrictions
+    }
+    return 'visuals';
+  }
+
+  private applyGraphicsMode(mode: GraphicsMode): void {
+    this.graphicsMode = mode;
+    document.documentElement.dataset.graphics = mode;
+    this.sceneManager.setGraphicsMode(mode);
+    for (const d of this.dice) {
+      updateDieVisualQuality(d.visual, d.skin, mode);
+    }
+    this.sceneManager.markShadowsDirty();
+    try {
+      window.localStorage.setItem(GRAPHICS_STORAGE_KEY, mode);
+    } catch {
+      // Ignore
+    }
+    this.syncHud();
+  }
+
+  private toggleGraphicsMode(): GraphicsMode {
+    const next: GraphicsMode = this.graphicsMode === 'visuals' ? 'performance' : 'visuals';
+    this.applyGraphicsMode(next);
+    return next;
+  }
+
   private replayFromHistory(record: RollRecord, autoCast: boolean): void {
     if (this.activeRoll) return;
     this.applyFullPool(record.poolCounts, record.modifier, record.advantageMode);
@@ -517,7 +627,6 @@ class SamogitianDiceApp {
     this.hud.hideRollResult();
     this.interaction.setShakeMode(true);
 
-    // Unselected dice rest neatly in tray or stay on table; selected dice enter dynamic Gelda shaker
     for (const d of selected) {
       d.location = 'shaking';
       d.critStatus = 'none';
@@ -532,6 +641,7 @@ class SamogitianDiceApp {
       }))
     );
 
+    this.sceneManager.markShadowsDirty();
     this.syncHud();
   }
 
@@ -565,7 +675,6 @@ class SamogitianDiceApp {
       return;
     }
 
-    // Launch shaken dice leftward over the Gelda lip onto the Sacred Bog-Oak Arena
     const specs: DieThrowSpec[] = shakingDice.map((d, idx) => {
       const pourPos = new THREE.Vector3(
         TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth - 0.55 - (idx % 3) * 0.45,
@@ -594,27 +703,27 @@ class SamogitianDiceApp {
 
   private startSingleDieGrab(dieId: string): void {
     this.cleanupTemporaryAdvantageDice();
-    const die = this.dice.find((d) => d.id === dieId);
+    const die = this.diceById.get(dieId);
     if (!die) return;
     die.location = 'grabbed';
     die.critStatus = 'none';
     this.hud.hideRollResult();
+    this.sceneManager.markShadowsDirty();
     this.syncHud();
   }
 
   private moveSingleDieGrab(dieId: string, hoverPos: THREE.Vector3, dtSec: number): void {
-    const die = this.dice.find((d) => d.id === dieId);
+    const die = this.diceById.get(dieId);
     if (!die || die.location !== 'grabbed') return;
     die.pos.lerp(hoverPos, 0.55);
-    // Gentle tumble in fingers while held above the table
-    const spinDelta = new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(dtSec * 4.8, dtSec * 6.2, dtSec * 3.1)
-    );
-    die.visualQuat.premultiply(spinDelta).normalize();
+    this.tempEuler.set(dtSec * 4.8, dtSec * 6.2, dtSec * 3.1);
+    this.tempGrabQuat.setFromEuler(this.tempEuler);
+    die.visualQuat.premultiply(this.tempGrabQuat).normalize();
+    this.sceneManager.markShadowsDirty();
   }
 
   private cancelGrabToTray(dieId: string): void {
-    const die = this.dice.find((d) => d.id === dieId);
+    const die = this.diceById.get(dieId);
     if (!die) return;
     die.location = 'tray';
     this.relayoutTraySlots();
@@ -626,10 +735,9 @@ class SamogitianDiceApp {
     releasePos: THREE.Vector3,
     flickVelocity: THREE.Vector3
   ): void {
-    const die = this.dice.find((d) => d.id === dieId);
+    const die = this.diceById.get(dieId);
     if (!die) return;
 
-    // If Advantage/Disadvantage is active on a single d20 mouse throw, spawn its companion d20 alongside!
     const participants: RuntimeDie[] = [die];
     if (die.kind === 'd20' && this.advantageMode !== 'normal') {
       const extra = this.createRuntimeDie('d20', 'd20', undefined, true, die.skin);
@@ -658,8 +766,6 @@ class SamogitianDiceApp {
     const selected = this.dice.filter((d) => !d.isTemporaryAdvantageExtra && d.selected);
     if (selected.length === 0) return [];
 
-    // If Advantage or Disadvantage is toggled and only 1 d20 is in the selected pool,
-    // spawn a temporary companion d20 so 2d20 physically roll together!
     const selectedD20s = selected.filter((d) => d.kind === 'd20');
     if (this.advantageMode !== 'normal' && selectedD20s.length === 1) {
       const extra = this.createRuntimeDie('d20', 'd20', undefined, true, selectedD20s[0]!.skin);
@@ -675,8 +781,6 @@ class SamogitianDiceApp {
     if (this.activeRoll) return;
     this.cleanupTemporaryAdvantageDice();
 
-    // Return any unselected previously settled table dice to tray if we are doing a fresh multi-cast,
-    // OR keep unselected table dice as locked obstacles if only throwing a subset!
     const participants = this.prepareRollParticipants();
     if (participants.length === 0) return;
 
@@ -709,7 +813,6 @@ class SamogitianDiceApp {
 
     const participantIds = new Set(participants.map((p) => p.id));
 
-    // Locked anti-snookering obstacles: any OTHER dice currently resting on the table!
     const obstacles: LockedDieObstacle[] = this.dice
       .filter((d) => !participantIds.has(d.id) && d.location === 'table')
       .map((d) => ({
@@ -739,6 +842,7 @@ class SamogitianDiceApp {
       trayPourAnimSec: tiltTrayAnim ? 0.42 : 0,
     };
 
+    this.sceneManager.markShadowsDirty();
     this.syncHud();
   }
 
@@ -748,7 +852,7 @@ class SamogitianDiceApp {
     this.activeRoll = null;
 
     const entries = batch.tracks.map((track) => {
-      const die = this.dice.find((d) => d.id === track.id)!;
+      const die = this.diceById.get(track.id)!;
       die.location = 'table';
       die.pos.copy(track.finalPosition);
       die.settledHullQuat.copy(track.finalHullQuat);
@@ -774,9 +878,8 @@ class SamogitianDiceApp {
       entries,
     });
 
-    // Highlight critical d20s on the table
     for (const res of record.diceResults) {
-      const die = this.dice.find((d) => d.id === res.dieId);
+      const die = this.diceById.get(res.dieId);
       if (!die) continue;
       if (!res.dropped && res.isCritSuccess) {
         die.critStatus = 'nat20';
@@ -793,7 +896,6 @@ class SamogitianDiceApp {
       this.audio.playRagasCrit1();
     }
 
-    // Update macro zoom / close-up focus target to centroid of settled table dice
     const tableDice = this.dice.filter((d) => d.location === 'table');
     if (tableDice.length > 0) {
       const centroid = new THREE.Vector3();
@@ -802,6 +904,7 @@ class SamogitianDiceApp {
       this.sceneManager.setDiceFocusTarget(centroid);
     }
 
+    this.sceneManager.markShadowsDirty();
     this.historyStore.addRecord(record);
     this.hud.showRollResult(record);
     this.syncHud();
@@ -810,50 +913,69 @@ class SamogitianDiceApp {
   private syncHud(): void {
     const totalPoolCounts = this.computeTotalPoolCounts();
     const selectedPoolCounts = this.computeSelectedPoolCounts();
-    const selectedPhysicalCount = this.dice.filter(
-      (d) => !d.isTemporaryAdvantageExtra && d.selected
-    ).length;
-    const totalStagedPhysicalCount = this.dice.filter((d) => !d.isTemporaryAdvantageExtra).length;
+    let selectedPhysicalCount = 0;
+    const skinSet = new Set<DiceMaterialSkin>();
+    let activeDisplaySkin: DiceMaterialSkin | null = null;
 
-    const skinSet = new Set(this.dice.filter((d) => !d.isTemporaryAdvantageExtra).map((d) => d.skin));
-    const hasMixedSkins = skinSet.size > 1 || this.useMixedSkinsForNewDice;
-    const activeDisplaySkin =
-      this.dice.find((d) => d.selected)?.skin ?? this.skin;
+    for (const d of this.dice) {
+      if (d.isTemporaryAdvantageExtra) continue;
+      skinSet.add(d.skin);
+      if (d.selected) {
+        selectedPhysicalCount += 1;
+        if (!activeDisplaySkin) activeDisplaySkin = d.skin;
+      }
+    }
 
     this.hud.updateState({
       totalPoolCounts,
       selectedPoolCounts,
       selectedPhysicalCount,
-      totalStagedPhysicalCount,
+      totalStagedPhysicalCount: this.permanentDiceCount,
       modifier: this.modifier,
       advantageMode: this.advantageMode,
-      skin: activeDisplaySkin,
-      hasMixedSkins,
+      skin: activeDisplaySkin ?? this.skin,
+      hasMixedSkins: skinSet.size > 1 || this.useMixedSkinsForNewDice,
       themeMode: this.themeMode,
+      graphicsMode: this.graphicsMode,
       shakeModeActive: this.shakeModeActive,
       isRolling: Boolean(this.activeRoll),
     });
   }
 
   private animate = (nowMs: number): void => {
-    requestAnimationFrame(this.animate);
+    if (this.isPageHidden) {
+      this.rafId = null;
+      return;
+    }
+    this.rafId = requestAnimationFrame(this.animate);
     const dtSec = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameTimeMs) / 1000));
     this.lastFrameTimeMs = nowMs;
+
+    // 0. Run at most ONE hover raycast per frame (if pointer moved)
+    if (this.interaction.flushHoverRaycast()) {
+      this.sceneManager.markSceneDirty();
+    }
+
+    let hasMotion = false;
+    let shadowsMoved = false;
 
     const trayGroup = this.sceneManager.tableVisuals.trayGroup;
     const trayRest = this.sceneManager.tableVisuals.trayRestPos;
 
-    // 1. Update Shake Mode physics if active
+    // 1. Update Shake Mode physics or Gelda pour/rest animation
     if (this.shakeModeActive) {
+      hasMotion = true;
+      shadowsMoved = true;
       const offsets = this.interaction.getShakeOffsets();
       const shakeState = this.trayShaker.step(dtSec, offsets.x, offsets.z, (ev) => {
-        const hitSkin = ev.dieId ? (this.dice.find((d) => d.id === ev.dieId)?.skin ?? this.skin) : this.skin;
+        const hitSkin = ev.dieId ? (this.diceById.get(ev.dieId)?.skin ?? this.skin) : this.skin;
         this.audio.playImpact(ev, hitSkin);
       });
       trayGroup.position.copy(shakeState.trayWorldPos);
       trayGroup.quaternion.copy(shakeState.trayWorldQuat);
 
-      for (const d of this.dice) {
+      for (let i = 0; i < this.dice.length; i++) {
+        const d = this.dice[i]!;
         if (d.location === 'shaking') {
           const pose = shakeState.dicePoses.get(d.id);
           if (pose) {
@@ -865,18 +987,32 @@ class SamogitianDiceApp {
         }
       }
     } else if (this.activeRoll && this.activeRoll.trayPourAnimSec > 0) {
-      // Pouring tilt animation of the Gelda trough toward the Bog-Oak Arena
+      hasMotion = true;
+      shadowsMoved = true;
       this.activeRoll.trayPourAnimSec = Math.max(0, this.activeRoll.trayPourAnimSec - dtSec);
       const p = Math.sin((this.activeRoll.trayPourAnimSec / 0.42) * Math.PI);
       trayGroup.position.set(trayRest.x - p * 0.85, trayRest.y + p * 0.95, trayRest.z);
-      trayGroup.quaternion.setFromEuler(new THREE.Euler(0, 0, p * 0.58));
-    } else {
-      trayGroup.position.lerp(trayRest, Math.min(1, dtSec * 10));
-      trayGroup.quaternion.slerp(new THREE.Quaternion(), Math.min(1, dtSec * 10));
+      this.tempEuler.set(0, 0, p * 0.58);
+      trayGroup.quaternion.setFromEuler(this.tempEuler);
+    } else if (
+      trayGroup.position.distanceToSquared(trayRest) > 1e-6 ||
+      Math.abs(trayGroup.quaternion.w) < 0.999999
+    ) {
+      hasMotion = true;
+      shadowsMoved = true;
+      const alpha = Math.min(1, dtSec * 10);
+      trayGroup.position.lerp(trayRest, alpha);
+      trayGroup.quaternion.slerp(IDENTITY_QUAT, alpha);
+      if (trayGroup.position.distanceToSquared(trayRest) <= 1e-6) {
+        trayGroup.position.copy(trayRest);
+        trayGroup.quaternion.identity();
+      }
     }
 
     // 2. Update active pre-simulated roll playback & spatial foley impacts
     if (this.activeRoll) {
+      hasMotion = true;
+      shadowsMoved = true;
       this.activeRoll.elapsedSec += dtSec;
       const t = this.activeRoll.elapsedSec;
       const { batch } = this.activeRoll;
@@ -886,15 +1022,14 @@ class SamogitianDiceApp {
         batch.impacts[this.activeRoll.nextImpactIndex]!.time <= t
       ) {
         const imp = batch.impacts[this.activeRoll.nextImpactIndex]!;
-        const impSkin = imp.dieId
-          ? (this.dice.find((d) => d.id === imp.dieId)?.skin ?? this.skin)
-          : this.skin;
+        const impSkin = imp.dieId ? (this.diceById.get(imp.dieId)?.skin ?? this.skin) : this.skin;
         this.audio.playImpact(imp, impSkin);
         this.activeRoll.nextImpactIndex += 1;
       }
 
-      for (const track of batch.tracks) {
-        const die = this.dice.find((d) => d.id === track.id);
+      for (let i = 0; i < batch.tracks.length; i++) {
+        const track = batch.tracks[i]!;
+        const die = this.diceById.get(track.id);
         if (die) {
           sampleTrackPoseAtTime(track, t, die.pos, die.visualQuat);
         }
@@ -905,86 +1040,115 @@ class SamogitianDiceApp {
       }
     }
 
-    // 3. Sync 3D visual transforms, selection rings & critical pillars
-    const permanentCount = this.dice.filter((d) => !d.isTemporaryAdvantageExtra).length;
-    for (const d of this.dice) {
+    // 3. Sync 3D visual transforms, selection rings & critical pillars (zero allocations!)
+    const permanentCount = this.permanentDiceCount;
+    const hoveredId = this.interaction.hoveredDieId;
+    const isVisuals = this.graphicsMode === 'visuals';
+
+    for (let i = 0; i < this.dice.length; i++) {
+      const d = this.dice[i]!;
+
       if (d.location === 'tray') {
-        const targetSlot = getTraySlotWorldPosition(d.traySlotIndex, permanentCount);
-        // If Shake Mode is active, keep unselected tray dice riding with or tucked cleanly at rest
         if (this.shakeModeActive) {
           d.visual.root.visible = false;
         } else {
           d.visual.root.visible = true;
-          d.pos.lerp(targetSlot, Math.min(1, dtSec * 14));
+          getTraySlotWorldPositionInto(d.traySlotIndex, permanentCount, this.tempSlotPos);
+          const distSq = d.pos.distanceToSquared(this.tempSlotPos);
+          if (distSq > 1e-6) {
+            d.pos.lerp(this.tempSlotPos, Math.min(1, dtSec * 14));
+            if (d.pos.distanceToSquared(this.tempSlotPos) <= 1e-6) {
+              d.pos.copy(this.tempSlotPos);
+            }
+            hasMotion = true;
+            shadowsMoved = true;
+          }
         }
       } else {
         d.visual.root.visible = true;
+        if (d.location === 'grabbed') {
+          hasMotion = true;
+          shadowsMoved = true;
+        }
       }
 
       d.visual.root.position.copy(d.pos);
       d.visual.mesh.quaternion.copy(d.visualQuat);
 
-      // Grounding Contact Ambient-Occlusion Shadow beneath each die
+      // Grounding Contact Ambient-Occlusion Shadow beneath each die (culled when hidden!)
       const contactMat = d.visual.contactShadow.material as THREE.MeshBasicMaterial;
       if (d.location === 'shaking' || !d.visual.root.visible) {
-        contactMat.opacity = 0;
+        d.visual.contactShadow.visible = false;
       } else {
         const floorY = d.location === 'tray' ? TABLE_LAYOUT.trayFloorY : 0.0;
         const clearance = Math.max(0, d.pos.y - floorY - 0.36);
-        d.visual.contactShadow.position.y = floorY - d.pos.y + 0.005;
         const baseStrength =
           d.skin === 'amber' ? 0.52 : d.skin === 'white_amber' ? 0.68 : 0.82;
-        contactMat.opacity = baseStrength * Math.exp(-clearance * 1.15);
-        const s = 1.0 + Math.min(0.65, clearance * 0.28);
-        d.visual.contactShadow.scale.set(s, 1, s);
+        const op = baseStrength * Math.exp(-clearance * 1.15);
+        if (op > 0.01) {
+          d.visual.contactShadow.visible = true;
+          d.visual.contactShadow.position.y = floorY - d.pos.y + 0.005;
+          contactMat.opacity = op;
+          const s = 1.0 + Math.min(0.65, clearance * 0.28);
+          d.visual.contactShadow.scale.set(s, 1, s);
+        } else {
+          d.visual.contactShadow.visible = false;
+        }
       }
 
-      // Selection & hover ring beneath die (shown in Gelda tray for multi-select, and subtly on hover on table)
+      // Selection & hover ring beneath die (culled completely when opacity == 0!)
       const ringMat = d.visual.selectionRing.material as THREE.MeshBasicMaterial;
-      const isHovered = this.interaction.hoveredDieId === d.id;
+      const isHovered = hoveredId === d.id;
+      let ringOpacity = 0;
       if (d.location === 'tray') {
         if (d.selected) {
           ringMat.color.setHex(isHovered ? 0xffe082 : 0xf5a638);
-          ringMat.opacity = isHovered ? 0.85 : 0.56;
+          ringOpacity = isHovered ? 0.85 : 0.56;
           d.visual.selectionRing.position.y = -0.38;
         } else if (isHovered) {
           ringMat.color.setHex(0xd9c6a5);
-          ringMat.opacity = 0.42;
+          ringOpacity = 0.42;
           d.visual.selectionRing.position.y = -0.38;
-        } else {
-          ringMat.opacity = 0.0;
         }
       } else if (d.location === 'table') {
         if (isHovered) {
           ringMat.color.setHex(0xffe082);
-          ringMat.opacity = 0.45;
+          ringOpacity = 0.45;
           d.visual.selectionRing.position.y = -d.pos.y + 0.012;
-        } else {
-          ringMat.opacity = 0.0;
         }
       } else if (d.location === 'grabbed') {
-        // Drop-shadow aim ring projected onto the oak table (y = 0.02)!
         ringMat.color.setHex(0xffc14d);
-        ringMat.opacity = 0.65;
+        ringOpacity = 0.65;
         d.visual.selectionRing.position.y = -d.pos.y + 0.02;
-      } else {
-        ringMat.opacity = 0.0;
       }
 
-      // Critical light pillar
+      if (ringOpacity > 0.005) {
+        d.visual.selectionRing.visible = true;
+        ringMat.opacity = ringOpacity;
+      } else {
+        d.visual.selectionRing.visible = false;
+      }
+
+      // Critical light pillar (culled completely when critStatus === 'none'!)
       const pillarMat = d.visual.critPillar.material as THREE.MeshBasicMaterial;
       if (d.critStatus === 'nat20') {
+        d.visual.critPillar.visible = true;
         pillarMat.color.setHex(0xffb838);
-        pillarMat.opacity = 0.22 + Math.sin(nowMs * 0.006) * 0.06;
+        pillarMat.opacity = isVisuals ? 0.22 + Math.sin(nowMs * 0.006) * 0.06 : 0.22;
       } else if (d.critStatus === 'nat1') {
+        d.visual.critPillar.visible = true;
         pillarMat.color.setHex(0x5b82b8);
         pillarMat.opacity = 0.16;
       } else {
-        pillarMat.opacity = 0.0;
+        d.visual.critPillar.visible = false;
       }
     }
 
-    this.sceneManager.updateAndRender(dtSec);
+    if (shadowsMoved) {
+      this.sceneManager.markShadowsDirty();
+    }
+
+    this.sceneManager.updateAndRender(dtSec, hasMotion);
   };
 }
 

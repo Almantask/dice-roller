@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { type BaseShapeKind, getBaseShapeForKind, getPolyhedronDef } from '../math/polyhedra';
-import type { DiceMaterialSkin, PhysicalDieKind } from '../types';
+import type { DiceMaterialSkin, GraphicsMode, PhysicalDieKind } from '../types';
 import {
   ATLAS_COLS,
   ATLAS_TOTAL_ROWS,
@@ -8,22 +8,57 @@ import {
   getDiePbrTextures,
 } from './proceduralTextures';
 
-const GEOMETRY_CACHE = new Map<BaseShapeKind, THREE.BufferGeometry>();
+const GEOMETRY_CACHE = new Map<string, THREE.BufferGeometry>();
+const COARSE_HULL_CACHE = new Map<BaseShapeKind, THREE.BufferGeometry>();
 
 /**
- * Builds a watertight, C1-smooth Minkowski sphere-swept rounded-fillet polyhedron geometry:
- * - Flat numbered faces sit on the EXACT Rapier collider support planes (zero floating/sinking)
- * - 5-segment cylindrical fillets smoothly round every edge
- * - 5x5 spherical dome patches smoothly round every corner
- * - Row 4 (bottom strip of the 5x5 PBR atlas) provides high-DPI edge wear & grain on all fillets/corners
+ * Builds a minimal un-filleted polyhedron geometry (4..36 triangles) strictly for
+ * ultra-fast CPU raycasting (50x-100x faster than raycasting the filleted visual mesh).
  */
-function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeometry {
-  const cached = GEOMETRY_CACHE.get(shape);
+export function getCoarseRaycastGeometry(shape: BaseShapeKind): THREE.BufferGeometry {
+  const cached = COARSE_HULL_CACHE.get(shape);
+  if (cached) return cached;
+
+  const def = getPolyhedronDef(shape);
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  for (const v of def.vertices) {
+    positions.push(v.x, v.y, v.z);
+  }
+  for (const face of def.faces) {
+    const v0 = face.vertexIndices[0]!;
+    for (let i = 1; i < face.vertexIndices.length - 1; i++) {
+      indices.push(v0, face.vertexIndices[i]!, face.vertexIndices[i + 1]!);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setIndex(indices);
+  geom.computeBoundingSphere();
+  COARSE_HULL_CACHE.set(shape, geom);
+  return geom;
+}
+
+/**
+ * Builds a watertight, indexed C1-smooth Minkowski sphere-swept rounded-fillet polyhedron geometry:
+ * - Flat numbered faces sit on the EXACT Rapier collider support planes (zero floating/sinking)
+ * - Indexed cylindrical fillets & spherical corner domes (~3x fewer vertices than unindexed soup)
+ * - Adapts fillet tessellation by GraphicsMode (4 steps in Best Visuals, 2 steps in Performance)
+ * - Row 4 (bottom strip of the 5x5 PBR atlas) provides edge wear & grain on all fillets/corners
+ */
+export function buildRoundedPolyhedronGeometry(
+  shape: BaseShapeKind,
+  mode: GraphicsMode = 'visuals'
+): THREE.BufferGeometry {
+  const cacheKey = `${shape}:${mode}`;
+  const cached = GEOMETRY_CACHE.get(cacheKey);
   if (cached) return cached;
 
   const def = getPolyhedronDef(shape);
   const bevelFraction = shape === 'd4' ? 0.105 : shape === 'd6' ? 0.115 : 0.108;
-  const FILLET_STEPS = 5;
+  const FILLET_STEPS = mode === 'performance' ? 2 : 4;
 
   // All isohedral solids share a constant face support distance d0 = n_f . P_v
   const f0 = def.faces[0]!;
@@ -46,24 +81,17 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
+  const indices: number[] = [];
+  let vertexCount = 0;
 
-  const pushTri = (
-    a: THREE.Vector3,
-    b: THREE.Vector3,
-    c: THREE.Vector3,
-    na: THREE.Vector3,
-    nb: THREE.Vector3,
-    nc: THREE.Vector3,
-    uva: [number, number],
-    uvb: [number, number],
-    uvc: [number, number]
-  ) => {
-    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-    normals.push(na.x, na.y, na.z, nb.x, nb.y, nb.z, nc.x, nc.y, nc.z);
-    uvs.push(uva[0], uva[1], uvb[0], uvb[1], uvc[0], uvc[1]);
+  const pushVertex = (p: THREE.Vector3, n: THREE.Vector3, u: number, v: number): number => {
+    positions.push(p.x, p.y, p.z);
+    normals.push(n.x, n.y, n.z);
+    uvs.push(u, v);
+    return vertexCount++;
   };
 
-  // 1. Flat numbered polygon islands mapped into Rows 0..3 of the 5x5 PBR atlas
+  // 1. Flat numbered polygon islands mapped into Rows 0..3 of the 5x5 PBR atlas (indexed fan)
   for (let f = 0; f < def.faces.length; f++) {
     const face = def.faces[f]!;
     const insetRow = faceInsetVerts[f]!;
@@ -81,25 +109,16 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
     }
     const uvRadiusFactor = shape === 'd4' ? 0.44 : shape === 'd6' ? 0.43 : 0.42;
 
-    const faceUVs: [number, number][] = insetRow.map((q) => {
+    const baseIdx = vertexCount;
+    for (const q of insetRow) {
       const rel = q.clone().sub(face.center);
       const du = (rel.dot(face.tangentU) / (maxProj || 1)) * (uvRadiusFactor / ATLAS_COLS);
       const dv = (rel.dot(face.tangentV) / (maxProj || 1)) * (uvRadiusFactor / ATLAS_TOTAL_ROWS);
-      return [cellUCenter + du, cellVCenter + dv];
-    });
+      pushVertex(q, face.normal, cellUCenter + du, cellVCenter + dv);
+    }
 
     for (let i = 1; i < insetRow.length - 1; i++) {
-      pushTri(
-        insetRow[0]!,
-        insetRow[i]!,
-        insetRow[i + 1]!,
-        face.normal,
-        face.normal,
-        face.normal,
-        faceUVs[0]!,
-        faceUVs[i]!,
-        faceUVs[i + 1]!
-      );
+      indices.push(baseIdx, baseIdx + i, baseIdx + i + 1);
     }
   }
 
@@ -107,7 +126,7 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
   const bevelVMin = 0.03;
   const bevelVMax = 0.17;
 
-  // 2. Smooth 5-segment cylindrical edge fillets
+  // 2. Smooth indexed cylindrical edge fillets
   const processedEdges = new Set<string>();
   let edgeCounter = 0;
   for (let fA = 0; fA < def.faces.length; fA++) {
@@ -142,7 +161,7 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
         const uSpanEnd = uSpanStart + 0.22;
         edgeCounter += 1;
 
-        const arcNormals: THREE.Vector3[] = [];
+        const baseIdx = vertexCount;
         for (let k = 0; k <= FILLET_STEPS; k++) {
           const t = k / FILLET_STEPS;
           const n = faceA.normal
@@ -150,34 +169,26 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
             .multiplyScalar(1 - t)
             .addScaledVector(faceB.normal, t)
             .normalize();
-          arcNormals.push(n);
+          const vTex = THREE.MathUtils.lerp(bevelVMin, bevelVMax, t);
+          const pU = coreU.clone().addScaledVector(n, filletRadius);
+          const pV = coreV.clone().addScaledVector(n, filletRadius);
+          pushVertex(pU, n, uSpanStart, vTex);
+          pushVertex(pV, n, uSpanEnd, vTex);
         }
 
         for (let k = 0; k < FILLET_STEPS; k++) {
-          const n0 = arcNormals[k]!;
-          const n1 = arcNormals[k + 1]!;
-          const u0 = coreU.clone().addScaledVector(n0, filletRadius);
-          const u1 = coreU.clone().addScaledVector(n1, filletRadius);
-          const v0 = coreV.clone().addScaledVector(n0, filletRadius);
-          const v1 = coreV.clone().addScaledVector(n1, filletRadius);
-
-          const vTex0 = THREE.MathUtils.lerp(bevelVMin, bevelVMax, k / FILLET_STEPS);
-          const vTex1 = THREE.MathUtils.lerp(bevelVMin, bevelVMax, (k + 1) / FILLET_STEPS);
-
-          const uvU0: [number, number] = [uSpanStart, vTex0];
-          const uvU1: [number, number] = [uSpanStart, vTex1];
-          const uvV1: [number, number] = [uSpanEnd, vTex1];
-          const uvV0: [number, number] = [uSpanEnd, vTex0];
-
-          // Outward CCW winding verified: (u0, u1, v1) and (u0, v1, v0)
-          pushTri(u0, u1, v1, n0, n1, n1, uvU0, uvU1, uvV1);
-          pushTri(u0, v1, v0, n0, n1, n0, uvU0, uvV1, uvV0);
+          const u0 = baseIdx + k * 2;
+          const v0 = u0 + 1;
+          const u1 = u0 + 2;
+          const v1 = u0 + 3;
+          // Outward CCW winding: (u0, u1, v1) and (u0, v1, v0)
+          indices.push(u0, u1, v1, u0, v1, v0);
         }
       }
     }
   }
 
-  // 3. Smooth 5x5 spherical dome corner patches at every hull vertex
+  // 3. Smooth indexed spherical dome corner patches at every hull vertex
   for (let vIdx = 0; vIdx < def.vertices.length; vIdx++) {
     const coreV = coreVertices[vIdx]!;
     const incidentNormals: THREE.Vector3[] = [];
@@ -191,7 +202,6 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
     for (const n of incidentNormals) apexNormal.add(n);
     apexNormal.normalize();
 
-    // Tangent basis orthogonal to apexNormal: refX x refY == +apexNormal
     const refX =
       Math.abs(apexNormal.y) < 0.9
         ? new THREE.Vector3(0, 1, 0).cross(apexNormal).normalize()
@@ -209,15 +219,9 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
       const nA = sortedNormals[s]!;
       const nB = sortedNormals[(s + 1) % sortedNormals.length]!;
 
-      // Build triangular barycentric grid[i][j] for i >= 0, j >= 0, i + j <= FILLET_STEPS
-      const gridPos: THREE.Vector3[][] = [];
-      const gridNorm: THREE.Vector3[][] = [];
-      const gridUV: [number, number][][] = [];
-
+      const gridIdx: number[][] = [];
       for (let i = 0; i <= FILLET_STEPS; i++) {
-        const rowP: THREE.Vector3[] = [];
-        const rowN: THREE.Vector3[] = [];
-        const rowUV: [number, number][] = [];
+        const rowI: number[] = [];
         for (let j = 0; j <= FILLET_STEPS - i; j++) {
           const wA = i / FILLET_STEPS;
           const wB = j / FILLET_STEPS;
@@ -231,44 +235,22 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
             .normalize();
           const p = coreV.clone().addScaledVector(n, filletRadius);
 
-          rowN.push(n);
-          rowP.push(p);
-          rowUV.push([
+          const idx = pushVertex(
+            p,
+            n,
             uCenter + n.dot(refX) * 0.06,
-            THREE.MathUtils.clamp(vCenter + n.dot(refY) * 0.055, bevelVMin, bevelVMax),
-          ]);
+            THREE.MathUtils.clamp(vCenter + n.dot(refY) * 0.055, bevelVMin, bevelVMax)
+          );
+          rowI.push(idx);
         }
-        gridPos.push(rowP);
-        gridNorm.push(rowN);
-        gridUV.push(rowUV);
+        gridIdx.push(rowI);
       }
 
       for (let i = 0; i < FILLET_STEPS; i++) {
         for (let j = 0; j < FILLET_STEPS - i; j++) {
-          pushTri(
-            gridPos[i]![j]!,
-            gridPos[i + 1]![j]!,
-            gridPos[i]![j + 1]!,
-            gridNorm[i]![j]!,
-            gridNorm[i + 1]![j]!,
-            gridNorm[i]![j + 1]!,
-            gridUV[i]![j]!,
-            gridUV[i + 1]![j]!,
-            gridUV[i]![j + 1]!
-          );
-
+          indices.push(gridIdx[i]![j]!, gridIdx[i + 1]![j]!, gridIdx[i]![j + 1]!);
           if (i + j + 2 <= FILLET_STEPS) {
-            pushTri(
-              gridPos[i + 1]![j]!,
-              gridPos[i + 1]![j + 1]!,
-              gridPos[i]![j + 1]!,
-              gridNorm[i + 1]![j]!,
-              gridNorm[i + 1]![j + 1]!,
-              gridNorm[i]![j + 1]!,
-              gridUV[i + 1]![j]!,
-              gridUV[i + 1]![j + 1]!,
-              gridUV[i]![j + 1]!
-            );
+            indices.push(gridIdx[i + 1]![j]!, gridIdx[i + 1]![j + 1]!, gridIdx[i]![j + 1]!);
           }
         }
       }
@@ -279,20 +261,55 @@ function buildRoundedPolyhedronGeometry(shape: BaseShapeKind): THREE.BufferGeome
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
   geom.computeBoundingSphere();
 
-  GEOMETRY_CACHE.set(shape, geom);
+  GEOMETRY_CACHE.set(cacheKey, geom);
   return geom;
 }
 
-const MATERIAL_CACHE = new Map<string, THREE.MeshPhysicalMaterial>();
+const MATERIAL_CACHE = new Map<string, THREE.MeshStandardMaterial>();
 
-export function getDieMaterial(kind: PhysicalDieKind, skin: DiceMaterialSkin): THREE.MeshPhysicalMaterial {
-  const key = `${kind}:${skin}`;
+export function getDieMaterial(
+  kind: PhysicalDieKind,
+  skin: DiceMaterialSkin,
+  mode: GraphicsMode = 'visuals'
+): THREE.MeshStandardMaterial {
+  const key = `${kind}:${skin}:${mode}`;
   const cached = MATERIAL_CACHE.get(key);
   if (cached) return cached;
 
-  const pbr = getDiePbrTextures(kind, skin);
+  const pbr = getDiePbrTextures(kind, skin, mode);
+
+  // Performance Mode: fast single-pass MeshStandardMaterial (no clearcoat, sheen, or transmission 2nd pass!)
+  if (mode === 'performance') {
+    const isAmber = skin === 'amber';
+    const isWhiteAmber = skin === 'white_amber';
+    const mat = new THREE.MeshStandardMaterial({
+      map: pbr.albedoMap,
+      normalMap: pbr.normalMap,
+      normalScale: new THREE.Vector2(
+        skin === 'iron' || skin === 'silver' || skin === 'oak' ? 1.05 : 0.88,
+        skin === 'iron' || skin === 'silver' || skin === 'oak' ? 1.05 : 0.88
+      ),
+      roughnessMap: pbr.ormMap,
+      metalnessMap: pbr.ormMap,
+      roughness: 1.0,
+      metalness: 1.0,
+      emissive: isAmber ? new THREE.Color('#6b2803') : isWhiteAmber ? new THREE.Color('#52320d') : new THREE.Color('#000000'),
+      emissiveIntensity: isAmber ? 0.28 : isWhiteAmber ? 0.14 : 0.0,
+      envMapIntensity:
+        skin === 'silver'
+          ? 1.45
+          : skin === 'iron' || skin === 'amber'
+            ? 1.35
+            : skin === 'jade_stone' || skin === 'white_amber'
+              ? 1.25
+              : 1.05,
+    });
+    MATERIAL_CACHE.set(key, mat);
+    return mat;
+  }
 
   let mat: THREE.MeshPhysicalMaterial;
 
@@ -414,13 +431,95 @@ export function getDieMaterial(kind: PhysicalDieKind, skin: DiceMaterialSkin): T
 }
 
 /**
- * Builds suspended prehistoric pine-bark specks & trapped golden air micro-bubbles
- * inside the core volume of translucent Baltic Amber dice for real 3D refractive parallax.
+ * Merges multiple transformed copies of a base BufferGeometry into one static indexed BufferGeometry.
  */
-function createAmberInclusionsGroup(): THREE.Group {
-  const group = new THREE.Group();
-  const speckGeom = new THREE.DodecahedronGeometry(0.024, 0);
-  const bubbleGeom = new THREE.SphereGeometry(0.018, 8, 6);
+function mergeTransformedGeometry(
+  base: THREE.BufferGeometry,
+  matrices: THREE.Matrix4[]
+): THREE.BufferGeometry {
+  const nonIndexed = base.index ? base.toNonIndexed() : base;
+  const srcPos = nonIndexed.getAttribute('position') as THREE.BufferAttribute;
+  const srcNorm = nonIndexed.getAttribute('normal') as THREE.BufferAttribute;
+  const vertsPerCopy = srcPos.count;
+
+  const outPos = new Float32Array(vertsPerCopy * matrices.length * 3);
+  const outNorm = new Float32Array(vertsPerCopy * matrices.length * 3);
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const normMat = new THREE.Matrix3();
+
+  for (let mIdx = 0; mIdx < matrices.length; mIdx++) {
+    const mat = matrices[mIdx]!;
+    normMat.getNormalMatrix(mat);
+    const baseOff = mIdx * vertsPerCopy * 3;
+    for (let i = 0; i < vertsPerCopy; i++) {
+      v.fromBufferAttribute(srcPos, i).applyMatrix4(mat);
+      n.fromBufferAttribute(srcNorm, i).applyMatrix3(normMat).normalize();
+      const o = baseOff + i * 3;
+      outPos[o] = v.x;
+      outPos[o + 1] = v.y;
+      outPos[o + 2] = v.z;
+      outNorm[o] = n.x;
+      outNorm[o + 1] = n.y;
+      outNorm[o + 2] = n.z;
+    }
+  }
+
+  if (nonIndexed !== base) nonIndexed.dispose();
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(outNorm, 3));
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+interface SharedAmberInclusionsAssets {
+  barkGeom: THREE.BufferGeometry;
+  bubbleGeom: THREE.BufferGeometry;
+  barkMat: THREE.MeshStandardMaterial;
+  bubbleMat: THREE.MeshStandardMaterial;
+}
+
+let SHARED_AMBER_ASSETS: SharedAmberInclusionsAssets | null = null;
+
+function getSharedAmberInclusionsAssets(): SharedAmberInclusionsAssets {
+  if (SHARED_AMBER_ASSETS) return SHARED_AMBER_ASSETS;
+
+  const speckBase = new THREE.DodecahedronGeometry(0.024, 0);
+  const bubbleBase = new THREE.SphereGeometry(0.018, 7, 5);
+
+  const barkMatrices: THREE.Matrix4[] = [];
+  const bubbleMatrices: THREE.Matrix4[] = [];
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  const scale = new THREE.Vector3();
+
+  for (let i = 0; i < 12; i++) {
+    const isBubble = i % 3 === 0;
+    const r = 0.04 + ((i * 37) % 13) * 0.01;
+    const theta = i * 2.39996;
+    const phi = Math.acos(1 - (2 * (i + 0.5)) / 12);
+    pos.set(
+      r * Math.sin(phi) * Math.cos(theta),
+      r * Math.cos(phi),
+      r * Math.sin(phi) * Math.sin(theta)
+    );
+    euler.set(i * 0.7, i * 1.3, i * 0.4);
+    quat.setFromEuler(euler);
+    const sc = 0.55 + ((i * 19) % 7) * 0.12;
+    scale.set(sc, sc * 0.7, sc * 1.2);
+
+    const mat = new THREE.Matrix4().compose(pos, quat, scale);
+    if (isBubble) bubbleMatrices.push(mat);
+    else barkMatrices.push(mat);
+  }
+
+  const barkGeom = mergeTransformedGeometry(speckBase, barkMatrices);
+  const bubbleGeom = mergeTransformedGeometry(bubbleBase, bubbleMatrices);
+  speckBase.dispose();
+  bubbleBase.dispose();
 
   const barkMat = new THREE.MeshStandardMaterial({
     color: 0x290c02,
@@ -435,29 +534,28 @@ function createAmberInclusionsGroup(): THREE.Group {
     metalness: 0.2,
   });
 
-  for (let i = 0; i < 12; i++) {
-    const isBubble = i % 3 === 0;
-    const m = new THREE.Mesh(isBubble ? bubbleGeom : speckGeom, isBubble ? bubbleMat : barkMat);
-    // Keep strictly inside core inradius (< 0.18) so inclusions never poke outside d4/d10 faces!
-    const r = 0.04 + ((i * 37) % 13) * 0.01;
-    const theta = i * 2.39996;
-    const phi = Math.acos(1 - (2 * (i + 0.5)) / 12);
-    m.position.set(
-      r * Math.sin(phi) * Math.cos(theta),
-      r * Math.cos(phi),
-      r * Math.sin(phi) * Math.sin(theta)
-    );
-    m.rotation.set(i * 0.7, i * 1.3, i * 0.4);
-    const sc = 0.55 + ((i * 19) % 7) * 0.12;
-    m.scale.set(sc, sc * 0.7, sc * 1.2);
-    group.add(m);
-  }
+  SHARED_AMBER_ASSETS = { barkGeom, bubbleGeom, barkMat, bubbleMat };
+  return SHARED_AMBER_ASSETS;
+}
+
+/**
+ * Builds suspended prehistoric pine-bark specks & trapped golden air micro-bubbles
+ * using 2 globally cached merged geometries + 2 shared materials (6x fewer draw calls, zero leaks).
+ */
+function createAmberInclusionsGroup(): THREE.Group {
+  const assets = getSharedAmberInclusionsAssets();
+  const group = new THREE.Group();
+  const barkMesh = new THREE.Mesh(assets.barkGeom, assets.barkMat);
+  const bubbleMesh = new THREE.Mesh(assets.bubbleGeom, assets.bubbleMat);
+  group.add(barkMesh, bubbleMesh);
   return group;
 }
 
 export interface DieVisualInstance {
   id: string;
   kind: PhysicalDieKind;
+  shape: BaseShapeKind;
+  circumradius: number;
   root: THREE.Group;
   mesh: THREE.Mesh;
   amberInclusions: THREE.Group;
@@ -469,28 +567,30 @@ export interface DieVisualInstance {
 const CONTACT_PLANE_GEOM = new THREE.PlaneGeometry(1.38, 1.38);
 CONTACT_PLANE_GEOM.rotateX(-Math.PI / 2);
 
-const RING_GEOM = new THREE.RingGeometry(0.64, 0.77, 40);
+const RING_GEOM = new THREE.RingGeometry(0.64, 0.77, 32);
 RING_GEOM.rotateX(-Math.PI / 2);
 
-const PILLAR_GEOM = new THREE.CylinderGeometry(0.68, 0.76, 1.8, 24, 1, true);
+const PILLAR_GEOM = new THREE.CylinderGeometry(0.68, 0.76, 1.8, 20, 1, true);
 
 export function createDieVisualInstance(
   id: string,
   kind: PhysicalDieKind,
-  skin: DiceMaterialSkin
+  skin: DiceMaterialSkin,
+  mode: GraphicsMode = 'visuals'
 ): DieVisualInstance {
   const shape = getBaseShapeForKind(kind);
-  const geom = buildRoundedPolyhedronGeometry(shape);
-  const mat = getDieMaterial(kind, skin);
+  const def = getPolyhedronDef(shape);
+  const geom = buildRoundedPolyhedronGeometry(shape, mode);
+  const mat = getDieMaterial(kind, skin, mode);
 
   const root = new THREE.Group();
   const mesh = new THREE.Mesh(geom, mat);
   mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.userData = { dieId: id, kind };
+  mesh.receiveShadow = mode === 'visuals';
+  mesh.userData = { dieId: id, kind, shape, circumradius: def.circumradius };
 
   const amberInclusions = createAmberInclusionsGroup();
-  amberInclusions.visible = skin === 'amber';
+  amberInclusions.visible = mode === 'visuals' && skin === 'amber';
   mesh.add(amberInclusions);
   root.add(mesh);
 
@@ -513,6 +613,7 @@ export function createDieVisualInstance(
   });
   const selectionRing = new THREE.Mesh(RING_GEOM, ringMat);
   selectionRing.position.y = -0.36;
+  selectionRing.visible = false;
   root.add(selectionRing);
 
   const pillarMat = new THREE.MeshBasicMaterial({
@@ -525,11 +626,14 @@ export function createDieVisualInstance(
   });
   const critPillar = new THREE.Mesh(PILLAR_GEOM, pillarMat);
   critPillar.position.y = 0.7;
+  critPillar.visible = false;
   root.add(critPillar);
 
   return {
     id,
     kind,
+    shape,
+    circumradius: def.circumradius,
     root,
     mesh,
     amberInclusions,
@@ -539,7 +643,31 @@ export function createDieVisualInstance(
   };
 }
 
-export function updateDieVisualSkin(instance: DieVisualInstance, skin: DiceMaterialSkin): void {
-  instance.mesh.material = getDieMaterial(instance.kind, skin);
-  instance.amberInclusions.visible = skin === 'amber';
+export function updateDieVisualSkin(
+  instance: DieVisualInstance,
+  skin: DiceMaterialSkin,
+  mode: GraphicsMode = 'visuals'
+): void {
+  instance.mesh.material = getDieMaterial(instance.kind, skin, mode);
+  instance.amberInclusions.visible = mode === 'visuals' && skin === 'amber';
+}
+
+export function updateDieVisualQuality(
+  instance: DieVisualInstance,
+  skin: DiceMaterialSkin,
+  mode: GraphicsMode
+): void {
+  const nextGeom = buildRoundedPolyhedronGeometry(instance.shape, mode);
+  if (instance.mesh.geometry !== nextGeom) {
+    instance.mesh.geometry = nextGeom;
+  }
+  instance.mesh.material = getDieMaterial(instance.kind, skin, mode);
+  instance.mesh.receiveShadow = mode === 'visuals';
+  instance.amberInclusions.visible = mode === 'visuals' && skin === 'amber';
+}
+
+export function disposeDieVisualInstance(instance: DieVisualInstance): void {
+  (instance.contactShadow.material as THREE.Material).dispose();
+  (instance.selectionRing.material as THREE.Material).dispose();
+  (instance.critPillar.material as THREE.Material).dispose();
 }

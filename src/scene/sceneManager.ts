@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { ThemeMode } from '../types';
+import type { GraphicsMode, ThemeMode } from '../types';
+import { setMaxTextureAnisotropy } from './proceduralTextures';
 import { createTableAndTrayVisuals, type TableAndTrayVisuals } from './tableAndTray';
 
 export type CameraPreset = 'angled' | 'closeup' | 'overhead';
@@ -17,6 +18,7 @@ export class SceneManager {
   private hearthLight: THREE.PointLight;
   private candleFillLight: THREE.PointLight;
   private emberParticles: THREE.Points;
+  private emberArray: Float32Array;
   private baseTargetPos = new THREE.Vector3(1.1, 12.1, 8.2);
   private cameraTargetLookAt = new THREE.Vector3(1.1, 0.0, 0.35);
   private currentLookAt = new THREE.Vector3(1.1, 0.0, 0.35);
@@ -24,13 +26,30 @@ export class SceneManager {
   private focusOverride: THREE.Vector3 | null = null;
   private preset: CameraPreset = 'angled';
   private themeMode: ThemeMode = 'dark';
+  private graphicsMode: GraphicsMode = 'visuals';
   private elapsed = 0;
   private flashIntensity = 0;
   private flashLight: THREE.PointLight;
-  private envRTDark: THREE.WebGLRenderTarget;
+  private envRTDark: THREE.WebGLRenderTarget | null = null;
   private envRTLight: THREE.WebGLRenderTarget | null = null;
 
-  constructor(container: HTMLElement) {
+  // On-demand shadow & idle-frame dirty tracking
+  private shadowsDirty = true;
+  private sceneDirty = true;
+
+  // Scratch vectors to avoid per-frame GC allocations
+  private readonly tempLookAt = new THREE.Vector3();
+  private readonly tempOffset = new THREE.Vector3();
+  private readonly tempDesiredCamPos = new THREE.Vector3();
+
+  constructor(
+    container: HTMLElement,
+    initialTheme: ThemeMode = 'dark',
+    initialMode: GraphicsMode = 'visuals'
+  ) {
+    this.themeMode = initialTheme;
+    this.graphicsMode = initialMode;
+
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0c0907');
     this.scene.fog = new THREE.FogExp2('#0c0907', 0.018);
@@ -48,34 +67,33 @@ export class SceneManager {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    setMaxTextureAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
+    this.renderer.setPixelRatio(this.computeTargetPixelRatio(initialMode));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false; // On-demand shadow updates (0ms cost when settled!)
+    this.renderer.shadowMap.type =
+      initialMode === 'performance' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
 
-    // Build high-dynamic-range Samogitian candlelit hall IBL environment map
-    this.envRTDark = this.buildHdrEnvironment('dark');
-    this.scene.environment = this.envRTDark.texture;
-    this.scene.environmentIntensity = 1.15;
-
     this.hemiLight = new THREE.HemisphereLight(0xffe7c4, 0x1b222c, 0.42);
     this.scene.add(this.hemiLight);
 
+    const shadowRes = initialMode === 'performance' ? 1024 : 2048;
     this.keySpot = new THREE.DirectionalLight(0xffe2b8, 2.25);
     this.keySpot.position.set(-4.8, 11.8, 4.8);
     this.keySpot.castShadow = true;
-    this.keySpot.shadow.mapSize.set(4096, 4096);
+    this.keySpot.shadow.mapSize.set(shadowRes, shadowRes);
     this.keySpot.shadow.camera.near = 3.0;
     this.keySpot.shadow.camera.far = 24.0;
     this.keySpot.shadow.camera.left = -7.6;
     this.keySpot.shadow.camera.right = 8.8;
     this.keySpot.shadow.camera.top = 5.6;
     this.keySpot.shadow.camera.bottom = -5.6;
-    this.keySpot.shadow.bias = -0.00018;
-    this.keySpot.shadow.normalBias = 0.016;
+    this.keySpot.shadow.bias = -0.00022;
+    this.keySpot.shadow.normalBias = 0.018;
     this.scene.add(this.keySpot);
 
     this.hearthLight = new THREE.PointLight(0xff8c2b, 18, 22, 1.5);
@@ -94,17 +112,27 @@ export class SceneManager {
     this.flashLight.position.set(-1.15, 4.2, 0);
     this.scene.add(this.flashLight);
 
-    this.tableVisuals = createTableAndTrayVisuals();
+    this.tableVisuals = createTableAndTrayVisuals(initialTheme, initialMode);
     this.scene.add(this.tableVisuals.arenaGroup);
     this.scene.add(this.tableVisuals.trayGroup);
     this.scene.add(this.diceLayer);
 
-    this.emberParticles = this.createEmberMotes();
+    const { points, positions } = this.createEmberMotes();
+    this.emberParticles = points;
+    this.emberArray = positions;
     this.scene.add(this.emberParticles);
+
+    // Apply initial theme & graphics mode lighting/environment
+    this.applyLightingAndEnvironment();
 
     this.renderer.domElement.addEventListener('wheel', this.handleCanvasWheel, { passive: false });
     window.addEventListener('resize', this.handleResize);
     this.handleResize();
+  }
+
+  private computeTargetPixelRatio(mode: GraphicsMode): number {
+    const dpr = window.devicePixelRatio || 1;
+    return mode === 'performance' ? Math.min(dpr, 1) : Math.min(dpr, 2);
   }
 
   private buildHdrEnvironment(theme: ThemeMode): THREE.WebGLRenderTarget {
@@ -112,21 +140,21 @@ export class SceneManager {
     pmrem.compileEquirectangularShader();
 
     const envScene = new THREE.Scene();
+    const disposables: (THREE.BufferGeometry | THREE.Material)[] = [];
 
     const domeColor =
       theme === 'light'
-        ? new THREE.Color(0.62, 0.68, 0.74) // Sunlit Baltic morning sky dome
+        ? new THREE.Color(0.62, 0.68, 0.74)
         : new THREE.Color(0.035, 0.024, 0.018);
 
-    const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(20, 32, 24),
-      new THREE.MeshBasicMaterial({
-        color: domeColor,
-        side: THREE.BackSide,
-        toneMapped: false,
-      })
-    );
-    envScene.add(dome);
+    const domeGeom = new THREE.SphereGeometry(20, 24, 16);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: domeColor,
+      side: THREE.BackSide,
+      toneMapped: false,
+    });
+    disposables.push(domeGeom, domeMat);
+    envScene.add(new THREE.Mesh(domeGeom, domeMat));
 
     const addHdrPanel = (
       w: number,
@@ -134,21 +162,20 @@ export class SceneManager {
       pos: [number, number, number],
       rgb: [number, number, number]
     ) => {
-      const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(w, h),
-        new THREE.MeshBasicMaterial({
-          color: new THREE.Color(rgb[0], rgb[1], rgb[2]),
-          side: THREE.DoubleSide,
-          toneMapped: false,
-        })
-      );
+      const geom = new THREE.PlaneGeometry(w, h);
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color(rgb[0], rgb[1], rgb[2]),
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      });
+      disposables.push(geom, mat);
+      const mesh = new THREE.Mesh(geom, mat);
       mesh.position.set(pos[0], pos[1], pos[2]);
       mesh.lookAt(0, 0, 0);
       envScene.add(mesh);
     };
 
     if (theme === 'light') {
-      // Bright golden northern morning sun & oak-canopy sky bounce
       addHdrPanel(7.5, 5.5, [-6.5, 11.0, 5.0], [8.5, 7.8, 6.4]);
       addHdrPanel(12.0, 10.0, [1.5, 12.5, -2.0], [3.2, 3.5, 3.8]);
       addHdrPanel(8.0, 5.5, [9.5, 6.5, -5.5], [2.6, 3.1, 3.6]);
@@ -164,31 +191,37 @@ export class SceneManager {
 
     const rt = pmrem.fromScene(envScene, 0.032);
     pmrem.dispose();
+    for (const d of disposables) d.dispose();
     return rt;
   }
 
-  public setThemeMode(mode: ThemeMode): void {
-    this.themeMode = mode;
-    this.tableVisuals.setTheme(mode);
-
+  private applyLightingAndEnvironment(): void {
+    const mode = this.themeMode;
+    const isPerf = this.graphicsMode === 'performance';
     const pMat = this.emberParticles.material as THREE.PointsMaterial;
+
+    this.emberParticles.visible = !isPerf;
+    // In Performance mode, disable auxiliary point/rim lights and fold their fill into hemi + key!
+    this.hearthLight.visible = !isPerf;
+    this.candleFillLight.visible = !isPerf;
+    this.mistRim.visible = !isPerf;
 
     if (mode === 'light') {
       if (!this.envRTLight) {
         this.envRTLight = this.buildHdrEnvironment('light');
       }
       this.scene.background = new THREE.Color('#dbd0bc');
-      this.scene.fog = new THREE.FogExp2('#dbd0bc', 0.012);
+      this.scene.fog = isPerf ? null : new THREE.FogExp2('#dbd0bc', 0.012);
       this.scene.environment = this.envRTLight.texture;
-      this.scene.environmentIntensity = 0.95;
+      this.scene.environmentIntensity = isPerf ? 1.05 : 0.95;
       this.renderer.toneMappingExposure = 1.0;
 
       this.hemiLight.color.setHex(0xfffaf0);
       this.hemiLight.groundColor.setHex(0x8a7962);
-      this.hemiLight.intensity = 0.95;
+      this.hemiLight.intensity = isPerf ? 1.15 : 0.95;
 
       this.keySpot.color.setHex(0xfff4de);
-      this.keySpot.intensity = 2.65;
+      this.keySpot.intensity = isPerf ? 2.85 : 2.65;
 
       this.mistRim.color.setHex(0xd6e6f5);
       this.mistRim.intensity = 0.9;
@@ -197,18 +230,21 @@ export class SceneManager {
       pMat.opacity = 0.28;
       pMat.blending = THREE.NormalBlending;
     } else {
+      if (!this.envRTDark) {
+        this.envRTDark = this.buildHdrEnvironment('dark');
+      }
       this.scene.background = new THREE.Color('#0c0907');
-      this.scene.fog = new THREE.FogExp2('#0c0907', 0.018);
+      this.scene.fog = isPerf ? null : new THREE.FogExp2('#0c0907', 0.018);
       this.scene.environment = this.envRTDark.texture;
-      this.scene.environmentIntensity = 1.15;
+      this.scene.environmentIntensity = isPerf ? 1.25 : 1.15;
       this.renderer.toneMappingExposure = 1.08;
 
       this.hemiLight.color.setHex(0xffe7c4);
-      this.hemiLight.groundColor.setHex(0x1b222c);
-      this.hemiLight.intensity = 0.42;
+      this.hemiLight.groundColor.setHex(0x28211b);
+      this.hemiLight.intensity = isPerf ? 0.72 : 0.42;
 
-      this.keySpot.color.setHex(0xffe2b8);
-      this.keySpot.intensity = 2.25;
+      this.keySpot.color.setHex(0xffddb0);
+      this.keySpot.intensity = isPerf ? 2.65 : 2.25;
 
       this.mistRim.color.setHex(0x88b0d8);
       this.mistRim.intensity = 0.78;
@@ -218,14 +254,77 @@ export class SceneManager {
       pMat.blending = THREE.AdditiveBlending;
     }
     pMat.needsUpdate = true;
+    this.markSceneDirty();
+    this.markShadowsDirty();
+  }
+
+  public setThemeMode(mode: ThemeMode): void {
+    this.themeMode = mode;
+    this.tableVisuals.setTheme(mode);
+    this.applyLightingAndEnvironment();
   }
 
   public getThemeMode(): ThemeMode {
     return this.themeMode;
   }
 
-  private createEmberMotes(): THREE.Points {
-    const count = 55;
+  public setGraphicsMode(mode: GraphicsMode): void {
+    if (this.graphicsMode === mode) return;
+    this.graphicsMode = mode;
+
+    // 1. Update DPR & viewport size
+    this.renderer.setPixelRatio(this.computeTargetPixelRatio(mode));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+
+    // 2. Update shadow map resolution & filter type cleanly
+    const targetShadowRes = mode === 'performance' ? 1024 : 2048;
+    const targetShadowType = mode === 'performance' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    const shadowTypeChanged = this.renderer.shadowMap.type !== targetShadowType;
+
+    if (this.keySpot.shadow.mapSize.x !== targetShadowRes) {
+      if (this.keySpot.shadow.map) {
+        this.keySpot.shadow.map.dispose();
+        this.keySpot.shadow.map = null;
+      }
+      this.keySpot.shadow.mapSize.set(targetShadowRes, targetShadowRes);
+      this.keySpot.shadow.needsUpdate = true;
+    }
+
+    if (shadowTypeChanged) {
+      this.renderer.shadowMap.type = targetShadowType;
+      // Ensure existing scene materials recompile for the new shadow filter & light count
+      this.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            for (const m of mesh.material) m.needsUpdate = true;
+          } else {
+            mesh.material.needsUpdate = true;
+          }
+        }
+      });
+    }
+
+    // 3. Swap table/mat/leather textures & lighting rig
+    this.tableVisuals.setGraphicsMode(mode);
+    this.applyLightingAndEnvironment();
+  }
+
+  public getGraphicsMode(): GraphicsMode {
+    return this.graphicsMode;
+  }
+
+  public markShadowsDirty(): void {
+    this.shadowsDirty = true;
+    this.sceneDirty = true;
+  }
+
+  public markSceneDirty(): void {
+    this.sceneDirty = true;
+  }
+
+  private createEmberMotes(): { points: THREE.Points; positions: Float32Array } {
+    const count = 48;
     const pos = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       pos[i * 3] = (Math.random() - 0.4) * 16;
@@ -242,21 +341,19 @@ export class SceneManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    return new THREE.Points(geom, mat);
+    return { points: new THREE.Points(geom, mat), positions: pos };
   }
 
   public setDiceFocusTarget(worldTarget: THREE.Vector3 | null): void {
     this.focusOverride = worldTarget ? worldTarget.clone() : null;
+    this.markSceneDirty();
   }
 
   public setCameraPreset(preset: CameraPreset): void {
     this.preset = preset;
-    if (preset === 'closeup') {
-      this.zoomFactor = 0.48;
-    } else {
-      this.zoomFactor = 1.0;
-    }
+    this.zoomFactor = preset === 'closeup' ? 0.48 : 1.0;
     this.updateCameraFraming();
+    this.markSceneDirty();
   }
 
   public cycleCameraPreset(): CameraPreset {
@@ -270,6 +367,7 @@ export class SceneManager {
     ev.preventDefault();
     const delta = ev.deltaY > 0 ? 0.08 : -0.08;
     this.zoomFactor = THREE.MathUtils.clamp(this.zoomFactor + delta, 0.36, 1.22);
+    this.markSceneDirty();
   };
 
   private updateCameraFraming(): void {
@@ -298,58 +396,94 @@ export class SceneManager {
       this.flashLight.color.setHex(0x5b82b8);
       this.flashIntensity = 22;
     }
+    this.markSceneDirty();
   }
 
-  public updateAndRender(dtSec: number): void {
+  public updateAndRender(dtSec: number, hasExternalMotion = false): boolean {
     this.elapsed += dtSec;
 
     if (this.preset === 'closeup') {
       this.updateCameraFraming();
     }
 
-    const activeLookAt =
-      this.zoomFactor < 0.78 && this.focusOverride
-        ? this.cameraTargetLookAt.clone().lerp(this.focusOverride, 1 - this.zoomFactor / 0.78)
-        : this.cameraTargetLookAt;
-
-    const offset = this.baseTargetPos.clone().sub(this.cameraTargetLookAt).multiplyScalar(this.zoomFactor);
-    const desiredCamPos = activeLookAt.clone().add(offset);
-    desiredCamPos.y = Math.max(1.85, desiredCamPos.y);
-
-    this.camera.position.lerp(desiredCamPos, Math.min(1, dtSec * 7.5));
-    this.currentLookAt.lerp(activeLookAt, Math.min(1, dtSec * 7.5));
-    this.camera.lookAt(this.currentLookAt);
-
-    if (this.themeMode === 'dark') {
-      const flicker =
-        Math.sin(this.elapsed * 5.7) * 1.1 +
-        Math.sin(this.elapsed * 13.3) * 0.55 +
-        Math.cos(this.elapsed * 2.3) * 0.75;
-      this.hearthLight.intensity = 17.5 + flicker;
-      this.candleFillLight.intensity = 7.4 - flicker * 0.25;
+    if (this.zoomFactor < 0.78 && this.focusOverride) {
+      this.tempLookAt.copy(this.cameraTargetLookAt).lerp(this.focusOverride, 1 - this.zoomFactor / 0.78);
     } else {
-      // Gentle warm daylight bounce without torch flicker
-      this.hearthLight.intensity = 4.5;
-      this.candleFillLight.intensity = 3.5;
+      this.tempLookAt.copy(this.cameraTargetLookAt);
     }
 
+    this.tempOffset
+      .copy(this.baseTargetPos)
+      .sub(this.cameraTargetLookAt)
+      .multiplyScalar(this.zoomFactor);
+    this.tempDesiredCamPos.copy(this.tempLookAt).add(this.tempOffset);
+    if (this.tempDesiredCamPos.y < 1.85) this.tempDesiredCamPos.y = 1.85;
+
+    const camDistSq = this.camera.position.distanceToSquared(this.tempDesiredCamPos);
+    const lookDistSq = this.currentLookAt.distanceToSquared(this.tempLookAt);
+    const cameraMoving = camDistSq > 1e-6 || lookDistSq > 1e-6;
+
+    if (cameraMoving) {
+      const alpha = Math.min(1, dtSec * 7.5);
+      this.camera.position.lerp(this.tempDesiredCamPos, alpha);
+      this.currentLookAt.lerp(this.tempLookAt, alpha);
+      this.camera.lookAt(this.currentLookAt);
+    }
+
+    let flashActive = false;
     if (this.flashIntensity > 0.05) {
       this.flashIntensity *= Math.pow(0.08, dtSec);
       this.flashLight.intensity = this.flashIntensity;
-    } else {
+      flashActive = true;
+    } else if (this.flashLight.intensity !== 0) {
+      this.flashIntensity = 0;
       this.flashLight.intensity = 0;
+      this.sceneDirty = true;
     }
 
-    const posAttr = this.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < posAttr.count; i++) {
-      let y = posAttr.getY(i) + dtSec * 0.2;
-      const x = posAttr.getX(i) + Math.sin(this.elapsed * 0.9 + i) * dtSec * 0.07;
-      if (y > 6.0) y = 0.35;
-      posAttr.setXY(i, x, y);
-    }
-    posAttr.needsUpdate = true;
+    const isPerf = this.graphicsMode === 'performance';
 
+    if (!isPerf) {
+      // Best Visuals: cozy hearth flicker & rising golden ember motes
+      if (this.themeMode === 'dark') {
+        const flicker =
+          Math.sin(this.elapsed * 5.7) * 1.1 +
+          Math.sin(this.elapsed * 13.3) * 0.55 +
+          Math.cos(this.elapsed * 2.3) * 0.75;
+        this.hearthLight.intensity = 17.5 + flicker;
+        this.candleFillLight.intensity = 7.4 - flicker * 0.25;
+      } else {
+        this.hearthLight.intensity = 4.5;
+        this.candleFillLight.intensity = 3.5;
+      }
+
+      const arr = this.emberArray;
+      const dy = dtSec * 0.2;
+      const dxScale = dtSec * 0.07;
+      const t = this.elapsed * 0.9;
+      for (let i = 0, idx = 0; idx < arr.length; i++, idx += 3) {
+        let y = arr[idx + 1]! + dy;
+        if (y > 6.0) y = 0.35;
+        arr[idx] = arr[idx]! + Math.sin(t + i) * dxScale;
+        arr[idx + 1] = y;
+      }
+      (this.emberParticles.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    } else {
+      // Performance Mode: true on-demand rendering (0% GPU usage when idle!)
+      if (!hasExternalMotion && !cameraMoving && !flashActive && !this.sceneDirty && !this.shadowsDirty) {
+        return false;
+      }
+    }
+
+    // Only re-rasterize shadow map when scene geometry/transforms actually changed!
+    if (this.shadowsDirty) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.shadowsDirty = false;
+    }
+
+    this.sceneDirty = false;
     this.renderer.render(this.scene, this.camera);
+    return true;
   }
 
   private handleResize = (): void => {
@@ -359,5 +493,6 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.updateCameraFraming();
+    this.markSceneDirty();
   };
 }

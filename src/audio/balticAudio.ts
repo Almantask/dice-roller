@@ -65,9 +65,16 @@ export class BalticAudioEngine {
     if (this.muted || !this.ctx || !this.noiseBuffer || this.ctx.state !== 'running') return;
 
     const now = this.ctx.currentTime;
-    // Cap polyphony to 28 impacts per 120ms window so 25-die rolls stay clean
-    this.lastVoiceTimes = this.lastVoiceTimes.filter((t) => now - t < 0.12);
-    if (this.lastVoiceTimes.length >= 28) return;
+    // Cap polyphony to 28 impacts per 120ms window using in-place compaction (zero array alloc)
+    let writeIdx = 0;
+    for (let i = 0; i < this.lastVoiceTimes.length; i++) {
+      const t = this.lastVoiceTimes[i]!;
+      if (now - t < 0.12) {
+        this.lastVoiceTimes[writeIdx++] = t;
+      }
+    }
+    this.lastVoiceTimes.length = writeIdx;
+    if (writeIdx >= 28) return;
     this.lastVoiceTimes.push(now);
 
     const pitchScale = DIE_PITCH_SCALE[event.dieKind] * (0.94 + Math.random() * 0.12);
@@ -128,6 +135,9 @@ export class BalticAudioEngine {
 
     osc.connect(oscGain);
     oscGain.connect(panner);
+    osc.onended = () => {
+      panner.disconnect();
+    };
     osc.start(now);
     osc.stop(now + 0.06);
   }

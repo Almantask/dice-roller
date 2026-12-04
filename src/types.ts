@@ -2,6 +2,8 @@ export type PoolDieType = 'd4' | 'd6' | 'd8' | 'd10' | 'd100' | 'd12' | 'd20';
 
 export type ThemeMode = 'dark' | 'light';
 
+export type GraphicsMode = 'visuals' | 'performance';
+
 export type PhysicalDieKind = 'd4' | 'd6' | 'd8' | 'd10' | 'd10x' | 'd10u' | 'd12' | 'd20';
 
 export type DiceMaterialSkin =

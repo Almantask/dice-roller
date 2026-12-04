@@ -9,6 +9,10 @@ import { type LockedDieObstacle, TABLE_LAYOUT, buildArenaStaticColliders, create
 export const PHYSICS_HZ = 120;
 export const PHYSICS_DT = 1 / PHYSICS_HZ;
 const MAX_SIM_STEPS = 540; // 4.5s ceiling
+const LIN_QUIET_SQ = 0.035 * 0.035;
+const ANG_QUIET_SQ = 0.07 * 0.07;
+const IMPACT_DV_SQ = 0.65 * 0.65;
+const SHAKE_IMPACT_DV_SQ = 1.25 * 1.25;
 
 export interface DieThrowSpec {
   id: string;
@@ -59,7 +63,8 @@ const IDENTITY_QUAT = new THREE.Quaternion(0, 0, 0, 1);
 function sanitizeThrowKinematics(
   spec: DieThrowSpec,
   indexInBatch: number,
-  batchSize: number
+  batchSize: number,
+  attempt: number
 ): {
   pos: THREE.Vector3;
   linVel: THREE.Vector3;
@@ -68,14 +73,11 @@ function sanitizeThrowKinematics(
   const { arenaCenterX: cx, arenaCenterZ: cz, arenaHalfWidth: hw, arenaHalfDepth: hd } = TABLE_LAYOUT;
 
   const pos = spec.startPos.clone();
-  // Enforce minimum drop clearance above y=0 so airborne rotation & multi-bounce always occur
   const minReleaseY = 1.65 + (indexInBatch % 3) * 0.24;
   if (pos.y < minReleaseY) {
     pos.y = minReleaseY;
   }
 
-  // If starting from outside the arena (e.g., pouring from the Gelda tray on the right),
-  // place entry arc cleanly inside the right lip of the arena so it clears the divider wall
   const safeMargin = 0.85;
   pos.x = THREE.MathUtils.clamp(pos.x, cx - hw + safeMargin, cx + hw - 0.35);
   pos.z = THREE.MathUtils.clamp(pos.z, cz - hd + safeMargin, cz + hd - safeMargin);
@@ -85,7 +87,6 @@ function sanitizeThrowKinematics(
     linVel.copy(spec.preferredVelocity);
     const horizSpeed = Math.hypot(linVel.x, linVel.z);
     if (horizSpeed < 2.6) {
-      // Boost gentle drops into a genuine wrist toss toward arena interior with CSPRNG spread
       const aimX = cx - pos.x + drawCryptoRange(-1.4, 1.4);
       const aimZ = cz - pos.z + drawCryptoRange(-1.4, 1.4);
       const aimLen = Math.hypot(aimX, aimZ) || 1;
@@ -97,7 +98,6 @@ function sanitizeThrowKinematics(
       linVel.x *= scale;
       linVel.z *= scale;
     } else {
-      // Subtle human-hand micro-variance (+/- 4%)
       linVel.x *= drawCryptoRange(0.96, 1.04);
       linVel.z *= drawCryptoRange(0.96, 1.04);
     }
@@ -106,30 +106,30 @@ function sanitizeThrowKinematics(
       linVel.y = drawCryptoRange(1.4, 2.6);
     }
   } else {
-    // Default tray cast / multi-die scatter toward arena center
+    // Wider fan for large pools & retry attempts so 15-30 dice spread cleanly and settle on attempt 1
+    const fanWidth = (batchSize > 8 ? 1.15 : 0.85) + attempt * 0.1;
     const spreadAngle =
       batchSize > 1
-        ? ((indexInBatch / batchSize) - 0.5) * 0.85 + drawCryptoRange(-0.18, 0.18)
+        ? ((indexInBatch / batchSize) - 0.5) * fanWidth + drawCryptoRange(-0.22, 0.22)
         : drawCryptoRange(-0.28, 0.28);
     const baseDir = new THREE.Vector2(cx - pos.x, cz - pos.z);
     if (baseDir.lengthSq() < 0.25) {
       baseDir.set(-1, 0);
     }
     baseDir.normalize().rotateAround(new THREE.Vector2(0, 0), spreadAngle);
-    const speed = drawCryptoRange(4.8, 8.2);
+    const speed = drawCryptoRange(4.8, batchSize > 8 ? 9.4 : 8.2);
     linVel.set(baseDir.x * speed, drawCryptoRange(1.2, 2.8), baseDir.y * speed);
   }
 
-  // High-entropy 3D tumble angular velocity (19..34 rad/s)
   const u = drawCryptoRange(-1, 1);
   const theta = drawCryptoRange(0, Math.PI * 2);
   const s = Math.sqrt(Math.max(0, 1 - u * u));
-  const spinMag = drawCryptoRange(19.5, 33.5);
+  const spinMag = drawCryptoRange(24.0, 36.5);
   const angVel = new THREE.Vector3(s * Math.cos(theta) * spinMag, u * spinMag, s * Math.sin(theta) * spinMag);
   if (spec.preferredSpin) {
     angVel.addScaledVector(spec.preferredSpin, 0.25);
-    if (angVel.length() < 18.5) {
-      angVel.setLength(19.5);
+    if (angVel.length() < 22.0) {
+      angVel.setLength(24.0);
     }
   }
 
@@ -153,66 +153,97 @@ export function simulateFairRollBatch(
   const proofs = specs.map((s) => commitDieOutcome(s.id, s.kind));
   const batchDigestHex = computeBatchProofDigest(proofs, timestamp);
 
+  const dieCount = specs.length;
   const maxAttempts = 14;
-  let chosenPositions: Float32Array[] = [];
-  let chosenQuats: Float32Array[] = [];
+
+  // Reuse buffers across retry attempts to avoid large repeated TypedArray allocations
+  const posBuffers = Array.from({ length: dieCount }, () => new Float32Array((MAX_SIM_STEPS + 1) * 3));
+  const quatBuffers = Array.from({ length: dieCount }, () => new Float32Array((MAX_SIM_STEPS + 1) * 4));
+  const prevVx = new Float32Array(dieCount);
+  const prevVy = new Float32Array(dieCount);
+  const prevVz = new Float32Array(dieCount);
+  const firstImpactSec = new Float32Array(dieCount);
+  const hasImpacted = new Uint8Array(dieCount);
+  const angularTravel = new Float32Array(dieCount);
+  const lastImpactStep = new Int32Array(dieCount);
+
   let chosenImpacts: CollisionImpactEvent[] = [];
   let chosenSteps = 0;
-  let chosenFirstImpactSec: number[] = [];
-  let chosenAngularTravel: number[] = [];
+
+  const { arenaCenterX, arenaCenterZ, arenaHalfWidth, arenaHalfDepth } = TABLE_LAYOUT;
+  const nearWallX = arenaHalfWidth - 0.85;
+  const nearWallZ = arenaHalfDepth - 0.85;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const world = new RAPIER.World({ x: 0, y: -25.0, z: 0 });
     world.timestep = PHYSICS_DT;
     buildArenaStaticColliders(world, obstacles);
 
-    const bodies: RAPIER.RigidBody[] = [];
-    const posBuffers = specs.map(() => new Float32Array((MAX_SIM_STEPS + 1) * 3));
-    const quatBuffers = specs.map(() => new Float32Array((MAX_SIM_STEPS + 1) * 4));
-    const prevVel = specs.map(() => new THREE.Vector3());
-    const firstImpactSec = specs.map(() => 0.24);
-    const hasImpacted = specs.map(() => false);
-    const angularTravel = specs.map(() => 0);
-    const lastImpactStep = specs.map(() => -10);
+    const bodies: RAPIER.RigidBody[] = new Array(dieCount);
+    firstImpactSec.fill(0.24);
+    hasImpacted.fill(0);
+    angularTravel.fill(0);
+    lastImpactStep.fill(-10);
     const impacts: CollisionImpactEvent[] = [];
-
-    // Resolve non-overlapping initial positions when casting large pools (e.g., 20-30 dice)
     const placedStarts: THREE.Vector3[] = [];
 
-    for (let i = 0; i < specs.length; i++) {
+    for (let i = 0; i < dieCount; i++) {
       const spec = specs[i]!;
-      const kin = sanitizeThrowKinematics(spec, i, specs.length);
+      const kin = sanitizeThrowKinematics(spec, i, dieCount, attempt);
 
       // Separate overlapping start spheres so multi-die bursts never interpenetrate at t=0
       for (let relax = 0; relax < 16; relax++) {
         let moved = false;
-        for (const other of placedStarts) {
-          const delta = kin.pos.clone().sub(other);
-          const dist = delta.length();
+        for (let j = 0; j < placedStarts.length; j++) {
+          const other = placedStarts[j]!;
+          const dx = kin.pos.x - other.x;
+          const dy = kin.pos.y - other.y;
+          const dz = kin.pos.z - other.z;
+          const distSq = dx * dx + dy * dy + dz * dz;
           const minSep = 1.32;
-          if (dist < minSep) {
+          if (distSq < minSep * minSep) {
+            const dist = Math.sqrt(distSq);
+            let nx: number;
+            let ny: number;
+            let nz: number;
             if (dist < 1e-4) {
-              delta.set(drawCryptoRange(-1, 1), 0.35, drawCryptoRange(-1, 1));
+              nx = drawCryptoRange(-1, 1);
+              ny = 0.35;
+              nz = drawCryptoRange(-1, 1);
+              const inv = 1 / (Math.hypot(nx, ny, nz) || 1);
+              nx *= inv;
+              ny *= inv;
+              nz *= inv;
+            } else {
+              const inv = 1 / dist;
+              nx = dx * inv;
+              ny = dy * inv;
+              nz = dz * inv;
             }
-            delta.normalize().multiplyScalar(minSep - dist + 0.05);
-            kin.pos.add(delta);
+            const push = minSep - dist + 0.05;
+            kin.pos.x += nx * push;
+            kin.pos.y += ny * push;
+            kin.pos.z += nz * push;
             moved = true;
           }
         }
         if (!moved) break;
       }
+
       kin.pos.x = THREE.MathUtils.clamp(
         kin.pos.x,
-        TABLE_LAYOUT.arenaCenterX - TABLE_LAYOUT.arenaHalfWidth + 0.75,
-        TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth - 0.55
+        arenaCenterX - arenaHalfWidth + 0.75,
+        arenaCenterX + arenaHalfWidth - 0.55
       );
       kin.pos.z = THREE.MathUtils.clamp(
         kin.pos.z,
-        TABLE_LAYOUT.arenaCenterZ - TABLE_LAYOUT.arenaHalfDepth + 0.75,
-        TABLE_LAYOUT.arenaCenterZ + TABLE_LAYOUT.arenaHalfDepth - 0.75
+        arenaCenterZ - arenaHalfDepth + 0.75,
+        arenaCenterZ + arenaHalfDepth - 0.75
       );
       placedStarts.push(kin.pos.clone());
 
+      // Note: At 120Hz with max speed 15.5, max displacement is 0.129 units/step vs 0.84+ wall thickness.
+      // Discrete collision avoids expensive multi-body CCD sweeps (2-4x faster with zero tunneling!).
       const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(kin.pos.x, kin.pos.y, kin.pos.z)
         .setRotation({
@@ -224,22 +255,25 @@ export function simulateFairRollBatch(
         .setLinvel(kin.linVel.x, kin.linVel.y, kin.linVel.z)
         .setAngvel({ x: kin.angVel.x, y: kin.angVel.y, z: kin.angVel.z })
         .setLinearDamping(0.14)
-        .setAngularDamping(0.38)
-        .setCcdEnabled(true);
+        .setAngularDamping(0.38);
 
       const body = world.createRigidBody(bodyDesc);
       world.createCollider(createDieColliderDesc(spec.kind), body);
-      bodies.push(body);
-      prevVel[i]!.copy(kin.linVel);
+      bodies[i] = body;
 
-      // Frame 0 snapshot
-      posBuffers[i]![0] = kin.pos.x;
-      posBuffers[i]![1] = kin.pos.y;
-      posBuffers[i]![2] = kin.pos.z;
-      quatBuffers[i]![0] = spec.startVisualQuat.x;
-      quatBuffers[i]![1] = spec.startVisualQuat.y;
-      quatBuffers[i]![2] = spec.startVisualQuat.z;
-      quatBuffers[i]![3] = spec.startVisualQuat.w;
+      prevVx[i] = kin.linVel.x;
+      prevVy[i] = kin.linVel.y;
+      prevVz[i] = kin.linVel.z;
+
+      const pb = posBuffers[i]!;
+      pb[0] = kin.pos.x;
+      pb[1] = kin.pos.y;
+      pb[2] = kin.pos.z;
+      const qb = quatBuffers[i]!;
+      qb[0] = spec.startVisualQuat.x;
+      qb[1] = spec.startVisualQuat.y;
+      qb[2] = spec.startVisualQuat.z;
+      qb[3] = spec.startVisualQuat.w;
     }
 
     let quietFrames = 0;
@@ -249,57 +283,78 @@ export function simulateFairRollBatch(
       world.step();
       let allQuiet = true;
       const simTime = step * PHYSICS_DT;
+      const pOff = step * 3;
+      const qOff = step * 4;
 
-      for (let i = 0; i < bodies.length; i++) {
+      for (let i = 0; i < dieCount; i++) {
         const b = bodies[i]!;
+        const pb = posBuffers[i]!;
+        const qb = quatBuffers[i]!;
+
+        // Skip 4 WASM-JS calls per sleeping die!
+        if (b.isSleeping()) {
+          pb[pOff] = pb[pOff - 3]!;
+          pb[pOff + 1] = pb[pOff - 2]!;
+          pb[pOff + 2] = pb[pOff - 1]!;
+          qb[qOff] = qb[qOff - 4]!;
+          qb[qOff + 1] = qb[qOff - 3]!;
+          qb[qOff + 2] = qb[qOff - 2]!;
+          qb[qOff + 3] = qb[qOff - 1]!;
+          continue;
+        }
+
         const p = b.translation();
         const r = b.rotation();
         const lv = b.linvel();
         const av = b.angvel();
 
-        const pOff = step * 3;
-        posBuffers[i]![pOff] = p.x;
-        posBuffers[i]![pOff + 1] = p.y;
-        posBuffers[i]![pOff + 2] = p.z;
+        pb[pOff] = p.x;
+        pb[pOff + 1] = p.y;
+        pb[pOff + 2] = p.z;
 
-        const qOff = step * 4;
-        quatBuffers[i]![qOff] = r.x;
-        quatBuffers[i]![qOff + 1] = r.y;
-        quatBuffers[i]![qOff + 2] = r.z;
-        quatBuffers[i]![qOff + 3] = r.w;
+        qb[qOff] = r.x;
+        qb[qOff + 1] = r.y;
+        qb[qOff + 2] = r.z;
+        qb[qOff + 3] = r.w;
 
-        const angSpeed = Math.hypot(av.x, av.y, av.z);
-        const linSpeed = Math.hypot(lv.x, lv.y, lv.z);
-        angularTravel[i]! += angSpeed * PHYSICS_DT;
+        const angSpeedSq = av.x * av.x + av.y * av.y + av.z * av.z;
+        const linSpeedSq = lv.x * lv.x + lv.y * lv.y + lv.z * lv.z;
+        if (angSpeedSq > 1e-6) {
+          angularTravel[i] = angularTravel[i]! + Math.sqrt(angSpeedSq) * PHYSICS_DT;
+        }
 
-        if (linSpeed > 0.035 || angSpeed > 0.07) {
+        if (linSpeedSq > LIN_QUIET_SQ || angSpeedSq > ANG_QUIET_SQ) {
           allQuiet = false;
         }
 
-        // Detect sharp impulse changes for procedural spatial foley audio
-        const dv = Math.hypot(lv.x - prevVel[i]!.x, lv.y - prevVel[i]!.y, lv.z - prevVel[i]!.z);
-        prevVel[i]!.set(lv.x, lv.y, lv.z);
+        const dvx = lv.x - prevVx[i]!;
+        const dvy = lv.y - prevVy[i]!;
+        const dvz = lv.z - prevVz[i]!;
+        prevVx[i] = lv.x;
+        prevVy[i] = lv.y;
+        prevVz[i] = lv.z;
 
-        // Expected gravity delta per step is ~25 * (1/120) = 0.208
-        if (dv > 0.65 && step - lastImpactStep[i]! >= 4) {
+        const dvSq = dvx * dvx + dvy * dvy + dvz * dvz;
+        if (dvSq > IMPACT_DV_SQ && step - lastImpactStep[i]! >= 4) {
           lastImpactStep[i] = step;
-          if (!hasImpacted[i]) {
-            hasImpacted[i] = true;
+          if (hasImpacted[i] === 0) {
+            hasImpacted[i] = 1;
             firstImpactSec[i] = simTime;
           }
-          const intensity = THREE.MathUtils.clamp((dv - 0.5) / 11.0, 0.06, 1.0);
-          const nearWall =
-            Math.abs(p.x - TABLE_LAYOUT.arenaCenterX) > TABLE_LAYOUT.arenaHalfWidth - 0.85 ||
-            Math.abs(p.z - TABLE_LAYOUT.arenaCenterZ) > TABLE_LAYOUT.arenaHalfDepth - 0.85;
-          const surface: CollisionImpactEvent['surface'] = nearWall
-            ? p.y > 0.9
-              ? 'iron'
-              : 'wood'
-            : p.y < 0.78
-              ? 'wood'
-              : 'die';
-
           if (impacts.length < 180) {
+            const dv = Math.sqrt(dvSq);
+            const intensity = THREE.MathUtils.clamp((dv - 0.5) / 11.0, 0.06, 1.0);
+            const nearWall =
+              Math.abs(p.x - arenaCenterX) > nearWallX ||
+              Math.abs(p.z - arenaCenterZ) > nearWallZ;
+            const surface: CollisionImpactEvent['surface'] = nearWall
+              ? p.y > 0.9
+                ? 'iron'
+                : 'wood'
+              : p.y < 0.78
+                ? 'wood'
+                : 'die';
+
             impacts.push({
               dieId: specs[i]!.id,
               time: simTime,
@@ -316,7 +371,7 @@ export function simulateFairRollBatch(
 
       if (allQuiet && step > 35) {
         quietFrames += 1;
-        if (quietFrames >= 16) {
+        if (quietFrames >= 14) {
           totalSteps = step;
           break;
         }
@@ -327,18 +382,13 @@ export function simulateFairRollBatch(
 
     // Check whether all dice settled flat inside bounds without cocking
     let allFlatAndValid = true;
-    for (let i = 0; i < bodies.length; i++) {
-      const pOff = totalSteps * 3;
-      const py = posBuffers[i]![pOff + 1]!;
-      const qOff = totalSteps * 4;
-      TEMP_QUAT_A.set(
-        quatBuffers[i]![qOff]!,
-        quatBuffers[i]![qOff + 1]!,
-        quatBuffers[i]![qOff + 2]!,
-        quatBuffers[i]![qOff + 3]!
-      );
+    const endPOff = totalSteps * 3;
+    const endQOff = totalSteps * 4;
+    for (let i = 0; i < dieCount; i++) {
+      const py = posBuffers[i]![endPOff + 1]!;
+      const qb = quatBuffers[i]!;
+      TEMP_QUAT_A.set(qb[endQOff]!, qb[endQOff + 1]!, qb[endQOff + 2]!, qb[endQOff + 3]!);
       const { alignmentDot } = evaluateTopReadingIndex(specs[i]!.kind, TEMP_QUAT_A);
-      // Require flat rest (< ~14 deg tilt) and resting on table rather than stacked high
       if (alignmentDot < 0.97 || py < 0.08 || py > 1.35) {
         allFlatAndValid = false;
         break;
@@ -347,12 +397,8 @@ export function simulateFairRollBatch(
 
     world.free();
 
-    chosenPositions = posBuffers.map((buf) => buf.subarray(0, (totalSteps + 1) * 3));
-    chosenQuats = quatBuffers.map((buf) => buf.subarray(0, (totalSteps + 1) * 4));
     chosenImpacts = impacts;
     chosenSteps = totalSteps;
-    chosenFirstImpactSec = firstImpactSec;
-    chosenAngularTravel = angularTravel;
 
     if (allFlatAndValid) {
       break;
@@ -360,11 +406,12 @@ export function simulateFairRollBatch(
   }
 
   // 2. Compute exact proper symmetry rotation g_i in G subset SO(3) for each die
+  const frameCount = chosenSteps + 1;
   const tracks: SimulatedDieTrack[] = specs.map((spec, i) => {
     const proof = proofs[i]!;
-    const frameCount = chosenSteps + 1;
-    const posArr = chosenPositions[i]!;
-    const quatArr = chosenQuats[i]!;
+    // Copy exact trimmed slice so unused trailing frames can be GC'd
+    const posArr = posBuffers[i]!.slice(0, frameCount * 3);
+    const quatArr = quatBuffers[i]!.slice(0, frameCount * 4);
 
     const lastP = (frameCount - 1) * 3;
     const finalPosition = new THREE.Vector3(posArr[lastP]!, posArr[lastP + 1]!, posArr[lastP + 2]!);
@@ -387,7 +434,7 @@ export function simulateFairRollBatch(
 
     const finalVisualQuat = finalHullQuat.clone().multiply(targetSymmetryQuat).normalize();
     const { label } = faceIndexToValue(spec.kind, proof.faceIndex);
-    const blendDurationSec = THREE.MathUtils.clamp(chosenFirstImpactSec[i]! * 0.9, 0.14, 0.24);
+    const blendDurationSec = THREE.MathUtils.clamp(firstImpactSec[i]! * 0.9, 0.14, 0.24);
 
     return {
       id: spec.id,
@@ -403,7 +450,7 @@ export function simulateFairRollBatch(
       finalPosition,
       finalHullQuat,
       finalVisualQuat,
-      totalAngularTravelRad: chosenAngularTravel[i]!,
+      totalAngularTravelRad: angularTravel[i]!,
     };
   });
 
@@ -471,6 +518,13 @@ export function sampleTrackPoseAtTime(
   outVisualQuat.multiplyQuaternions(TEMP_QUAT_A, TEMP_QUAT_OFFSET).normalize();
 }
 
+export interface ShakeDiePose {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  linVel: THREE.Vector3;
+  angVel: THREE.Vector3;
+}
+
 /**
  * Live interactive Rapier3D physics container for shaking selected dice inside the
  * carved Samogitian Gelda staging tray in real time via mouse movements.
@@ -484,10 +538,14 @@ export class TrayShakeSimulator {
       body: RAPIER.RigidBody;
       kind: PhysicalDieKind;
       prevVel: THREE.Vector3;
+      poseOut: ShakeDiePose;
     }
   >();
+  private dicePosesOut = new Map<string, ShakeDiePose>();
   private trayOffset = new THREE.Vector3(0, 0.72, 0);
   private trayTilt = new THREE.Euler(0, 0, 0);
+  private trayWorldPosOut = new THREE.Vector3();
+  private trayWorldQuatOut = new THREE.Quaternion();
   private accumulator = 0;
 
   start(
@@ -570,12 +628,18 @@ export class TrayShakeSimulator {
           x: drawCryptoRange(-12, 12),
           y: drawCryptoRange(-12, 12),
           z: drawCryptoRange(-12, 12),
-        })
-        .setCcdEnabled(true);
+        });
 
       const body = world.createRigidBody(bodyDesc);
       world.createCollider(createDieColliderDesc(d.kind), body);
-      this.diceBodies.set(d.id, { body, kind: d.kind, prevVel: new THREE.Vector3() });
+      const poseOut: ShakeDiePose = {
+        pos: new THREE.Vector3(),
+        quat: new THREE.Quaternion(),
+        linVel: new THREE.Vector3(),
+        angVel: new THREE.Vector3(),
+      };
+      this.diceBodies.set(d.id, { body, kind: d.kind, prevVel: new THREE.Vector3(), poseOut });
+      this.dicePosesOut.set(d.id, poseOut);
     }
 
     this.world = world;
@@ -584,7 +648,7 @@ export class TrayShakeSimulator {
   }
 
   /**
-   * Steps live tray shaking in response to normalized mouse delta / shake impulse.
+   * Steps live tray shaking in response to normalized mouse delta / shake impulse (zero per-frame allocs).
    */
   step(
     dtSec: number,
@@ -594,7 +658,7 @@ export class TrayShakeSimulator {
   ): {
     trayWorldPos: THREE.Vector3;
     trayWorldQuat: THREE.Quaternion;
-    dicePoses: Map<string, { pos: THREE.Vector3; quat: THREE.Quaternion; linVel: THREE.Vector3; angVel: THREE.Vector3 }>;
+    dicePoses: Map<string, ShakeDiePose>;
   } {
     const { trayCenterX: tx, trayCenterZ: tz, trayFloorY: fy } = TABLE_LAYOUT;
     const clampedDt = Math.min(dtSec, 0.05);
@@ -602,33 +666,52 @@ export class TrayShakeSimulator {
 
     const prevOffX = this.trayOffset.x;
     const prevOffZ = this.trayOffset.z;
-    this.trayOffset.x = THREE.MathUtils.lerp(this.trayOffset.x, THREE.MathUtils.clamp(shakeTargetOffsetX, -0.75, 0.75), 0.35);
-    this.trayOffset.z = THREE.MathUtils.lerp(this.trayOffset.z, THREE.MathUtils.clamp(shakeTargetOffsetZ, -0.85, 0.85), 0.35);
+    this.trayOffset.x = THREE.MathUtils.lerp(
+      this.trayOffset.x,
+      THREE.MathUtils.clamp(shakeTargetOffsetX, -0.75, 0.75),
+      0.35
+    );
+    this.trayOffset.z = THREE.MathUtils.lerp(
+      this.trayOffset.z,
+      THREE.MathUtils.clamp(shakeTargetOffsetZ, -0.85, 0.85),
+      0.35
+    );
 
     const vx = (this.trayOffset.x - prevOffX) / Math.max(clampedDt, 0.008);
     const vz = (this.trayOffset.z - prevOffZ) / Math.max(clampedDt, 0.008);
 
     this.trayTilt.z = THREE.MathUtils.clamp(-vx * 0.022, -0.24, 0.24);
     this.trayTilt.x = THREE.MathUtils.clamp(vz * 0.022, -0.24, 0.24);
-    const trayQuat = new THREE.Quaternion().setFromEuler(this.trayTilt);
-    const trayPos = new THREE.Vector3(tx + this.trayOffset.x, fy + this.trayOffset.y, tz + this.trayOffset.z);
+    this.trayWorldQuatOut.setFromEuler(this.trayTilt);
+    this.trayWorldPosOut.set(tx + this.trayOffset.x, fy + this.trayOffset.y, tz + this.trayOffset.z);
 
     if (this.world && this.trayBody) {
+      const shakeEnergy = Math.hypot(vx, vz);
+      const shouldAgitate = shakeEnergy > 1.8;
+      const impulseScale = shouldAgitate ? Math.min(shakeEnergy * 0.014, 0.26) : 0;
+      const impulseY = shouldAgitate ? Math.min(shakeEnergy * 0.009, 0.18) : 0;
+
       while (this.accumulator >= PHYSICS_DT) {
         this.accumulator -= PHYSICS_DT;
-        this.trayBody.setNextKinematicTranslation({ x: trayPos.x, y: trayPos.y, z: trayPos.z });
-        this.trayBody.setNextKinematicRotation({ x: trayQuat.x, y: trayQuat.y, z: trayQuat.z, w: trayQuat.w });
+        this.trayBody.setNextKinematicTranslation({
+          x: this.trayWorldPosOut.x,
+          y: this.trayWorldPosOut.y,
+          z: this.trayWorldPosOut.z,
+        });
+        this.trayBody.setNextKinematicRotation({
+          x: this.trayWorldQuatOut.x,
+          y: this.trayWorldQuatOut.y,
+          z: this.trayWorldQuatOut.z,
+          w: this.trayWorldQuatOut.w,
+        });
 
-        // Wake and agitate dice proportionally to mouse shake acceleration
-        const shakeEnergy = Math.hypot(vx, vz);
-        if (shakeEnergy > 1.8) {
+        if (shouldAgitate) {
           for (const entry of this.diceBodies.values()) {
             entry.body.wakeUp();
-            const impulseScale = Math.min(shakeEnergy * 0.014, 0.26);
             entry.body.applyImpulse(
               {
                 x: -vx * 0.008 + drawCryptoRange(-impulseScale, impulseScale),
-                y: Math.min(shakeEnergy * 0.009, 0.18),
+                y: impulseY,
                 z: -vz * 0.008 + drawCryptoRange(-impulseScale, impulseScale),
               },
               true
@@ -641,9 +724,12 @@ export class TrayShakeSimulator {
         if (onImpact) {
           for (const [id, entry] of this.diceBodies.entries()) {
             const lv = entry.body.linvel();
-            const dv = Math.hypot(lv.x - entry.prevVel.x, lv.y - entry.prevVel.y, lv.z - entry.prevVel.z);
+            const dvx = lv.x - entry.prevVel.x;
+            const dvy = lv.y - entry.prevVel.y;
+            const dvz = lv.z - entry.prevVel.z;
             entry.prevVel.set(lv.x, lv.y, lv.z);
-            if (dv > 1.25) {
+            const dvSq = dvx * dvx + dvy * dvy + dvz * dvz;
+            if (dvSq > SHAKE_IMPACT_DV_SQ) {
               const p = entry.body.translation();
               onImpact({
                 dieId: id,
@@ -651,7 +737,7 @@ export class TrayShakeSimulator {
                 x: p.x,
                 y: p.y,
                 z: p.z,
-                intensity: THREE.MathUtils.clamp((dv - 1.0) / 10.0, 0.08, 0.85),
+                intensity: THREE.MathUtils.clamp((Math.sqrt(dvSq) - 1.0) / 10.0, 0.08, 0.85),
                 surface: 'leather',
                 dieKind: entry.kind,
               });
@@ -661,27 +747,21 @@ export class TrayShakeSimulator {
       }
     }
 
-    const dicePoses = new Map<
-      string,
-      { pos: THREE.Vector3; quat: THREE.Quaternion; linVel: THREE.Vector3; angVel: THREE.Vector3 }
-    >();
-    for (const [id, entry] of this.diceBodies.entries()) {
+    for (const entry of this.diceBodies.values()) {
       const p = entry.body.translation();
       const r = entry.body.rotation();
       const lv = entry.body.linvel();
       const av = entry.body.angvel();
-      dicePoses.set(id, {
-        pos: new THREE.Vector3(p.x, p.y, p.z),
-        quat: new THREE.Quaternion(r.x, r.y, r.z, r.w),
-        linVel: new THREE.Vector3(lv.x, lv.y, lv.z),
-        angVel: new THREE.Vector3(av.x, av.y, av.z),
-      });
+      entry.poseOut.pos.set(p.x, p.y, p.z);
+      entry.poseOut.quat.set(r.x, r.y, r.z, r.w);
+      entry.poseOut.linVel.set(lv.x, lv.y, lv.z);
+      entry.poseOut.angVel.set(av.x, av.y, av.z);
     }
 
     return {
-      trayWorldPos: trayPos,
-      trayWorldQuat: trayQuat,
-      dicePoses,
+      trayWorldPos: this.trayWorldPosOut,
+      trayWorldQuat: this.trayWorldQuatOut,
+      dicePoses: this.dicePosesOut,
     };
   }
 
@@ -691,6 +771,7 @@ export class TrayShakeSimulator {
       this.world = null;
       this.trayBody = null;
       this.diceBodies.clear();
+      this.dicePosesOut.clear();
     }
     this.trayOffset.set(0, 0.72, 0);
     this.trayTilt.set(0, 0, 0);

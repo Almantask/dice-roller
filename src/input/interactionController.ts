@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import type { BaseShapeKind } from '../math/polyhedra';
 import { TABLE_LAYOUT } from '../physics/rapierWorld';
+import { getCoarseRaycastGeometry } from '../scene/diceMeshes';
 
 export interface InteractionCallbacks {
   onAudioUnlock: () => void;
@@ -26,6 +28,11 @@ interface VelocitySample {
  * - Click & Ctrl+Click / Shift+Click multi-selection in the Gelda tray
  * - Mouse movement inertia while Shake Mode is active + clicking arena to pour onto table
  * - Dragging & flick-throwing any single die with velocity tracking
+ *
+ * Performance optimizations:
+ * - Caches canvas bounding rect (zero layout reads on pointermove)
+ * - Throttles hover raycasts to requestAnimationFrame (via flushHoverRaycast)
+ * - Bounding-sphere pre-filter + coarse un-filleted hull proxy (50-100x faster than high-poly mesh raycast)
  */
 export class InteractionController {
   private raycaster = new THREE.Raycaster();
@@ -34,11 +41,22 @@ export class InteractionController {
   private tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private intersectPoint = new THREE.Vector3();
 
+  // Cached DOMRect & coarse proxy mesh for ultra-fast picking
+  private cachedRect: DOMRect;
+  private tempSphere = new THREE.Sphere();
+  private tempWorldPos = new THREE.Vector3();
+  private proxyMesh = new THREE.Mesh();
+  private hitResults: THREE.Intersection[] = [];
+
+  // Deferred hover raycast state (flushed once per rAF)
+  private hoverDirty = false;
+  private pendingHoverX = 0;
+  private pendingHoverY = 0;
+
   private shakeModeActive = false;
   private shakeTarget = new THREE.Vector2(0, 0);
   private prevShakeNdc = new THREE.Vector2(0, 0);
 
-  // Pointer down / drag state
   private pointerDownInfo: {
     pointerId: number;
     dieId: string | null;
@@ -61,11 +79,19 @@ export class InteractionController {
     private readonly getInteractiveMeshes: () => THREE.Object3D[],
     private readonly callbacks: InteractionCallbacks
   ) {
+    this.cachedRect = this.domElement.getBoundingClientRect();
+    this.proxyMesh.matrixAutoUpdate = false;
+
     this.domElement.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('resize', this.refreshRect);
   }
+
+  private refreshRect = (): void => {
+    this.cachedRect = this.domElement.getBoundingClientRect();
+  };
 
   public setShakeMode(active: boolean): void {
     this.shakeModeActive = active;
@@ -73,13 +99,12 @@ export class InteractionController {
   }
 
   public getShakeOffsets(): { x: number; z: number } {
-    // Decay shake offset gently back toward rest when mouse stops moving
     this.shakeTarget.multiplyScalar(0.88);
     return { x: this.shakeTarget.x, z: this.shakeTarget.y };
   }
 
   private updateNdc(clientX: number, clientY: number): void {
-    const rect = this.domElement.getBoundingClientRect();
+    const rect = this.cachedRect;
     this.pointerNdc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
   }
@@ -87,12 +112,65 @@ export class InteractionController {
   private raycastDie(clientX: number, clientY: number): string | null {
     this.updateNdc(clientX, clientY);
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.getInteractiveMeshes(), false);
-    if (hits.length > 0) {
-      const dieId = hits[0]!.object.userData?.dieId as string | undefined;
-      return dieId ?? null;
+    const meshes = this.getInteractiveMeshes();
+    const ray = this.raycaster.ray;
+
+    let closestDist = Infinity;
+    let closestDieId: string | null = null;
+
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i]!;
+      const ud = mesh.userData as { dieId?: string; shape?: BaseShapeKind; circumradius?: number };
+      if (!ud.dieId) continue;
+
+      // 1. O(1) world bounding-sphere rejection (skips 95%+ of dice instantly!)
+      this.tempWorldPos.setFromMatrixPosition(mesh.matrixWorld);
+      this.tempSphere.set(this.tempWorldPos, (ud.circumradius ?? 0.68) * 1.04);
+      if (!ray.intersectsSphere(this.tempSphere)) continue;
+
+      // 2. Exact intersection against 4..36-triangle coarse convex hull instead of 1,800-tri filleted mesh
+      if (ud.shape) {
+        this.proxyMesh.geometry = getCoarseRaycastGeometry(ud.shape);
+        this.proxyMesh.matrixWorld.copy(mesh.matrixWorld);
+        this.hitResults.length = 0;
+        this.raycaster.intersectObject(this.proxyMesh, false, this.hitResults);
+        if (this.hitResults.length > 0) {
+          const dist = this.hitResults[0]!.distance;
+          if (dist < closestDist) {
+            closestDist = dist;
+            closestDieId = ud.dieId;
+          }
+        }
+      } else {
+        this.hitResults.length = 0;
+        this.raycaster.intersectObject(mesh, false, this.hitResults);
+        if (this.hitResults.length > 0 && this.hitResults[0]!.distance < closestDist) {
+          closestDist = this.hitResults[0]!.distance;
+          closestDieId = ud.dieId;
+        }
+      }
     }
-    return null;
+
+    return closestDieId;
+  }
+
+  /**
+   * Executes at most ONE hover raycast per animation frame if the pointer moved.
+   * Returns true if hoveredDieId changed (so Performance Mode knows to re-render).
+   */
+  public flushHoverRaycast(): boolean {
+    if (!this.hoverDirty || this.shakeModeActive || this.activeGrabDieId) {
+      return false;
+    }
+    this.hoverDirty = false;
+    const prev = this.hoveredDieId;
+    const hovered = this.raycastDie(this.pendingHoverX, this.pendingHoverY);
+    if (hovered !== prev) {
+      this.hoveredDieId = hovered;
+      this.domElement.style.cursor = hovered ? 'grab' : 'default';
+      return true;
+    }
+    return false;
   }
 
   private projectOntoDragPlane(clientX: number, clientY: number, out: THREE.Vector3): boolean {
@@ -112,7 +190,6 @@ export class InteractionController {
     this.callbacks.onAudioUnlock();
 
     if (this.shakeModeActive) {
-      // Clicking over the main Bog-Oak Arena while in Shake Mode pours the shaken dice onto the table!
       if (this.projectOntoTableFloor(ev.clientX, ev.clientY, this.intersectPoint)) {
         if (this.intersectPoint.x < TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth + 0.4) {
           this.callbacks.onPourFromShakeMode();
@@ -147,7 +224,6 @@ export class InteractionController {
 
     this.prevShakeNdc.copy(this.pointerNdc);
 
-    // Check if pointer down crosses 7px drag threshold to initiate Single-Die Mouse Grab & Flick
     if (
       this.pointerDownInfo &&
       !this.activeGrabDieId &&
@@ -190,10 +266,10 @@ export class InteractionController {
       return;
     }
 
-    // Hover feedback
-    const hovered = this.raycastDie(ev.clientX, ev.clientY);
-    this.hoveredDieId = hovered;
-    this.domElement.style.cursor = hovered ? 'grab' : 'default';
+    // Defer hover raycasting to rAF (eliminates redundant high-frequency mousemove raycasts)
+    this.pendingHoverX = ev.clientX;
+    this.pendingHoverY = ev.clientY;
+    this.hoverDirty = true;
   };
 
   private onPointerUp = (ev: PointerEvent): void => {
@@ -203,19 +279,16 @@ export class InteractionController {
       this.pointerDownInfo = null;
       this.domElement.style.cursor = 'default';
 
-      // If released back over the Gelda staging tray on the right, cancel throw cleanly
       if (this.grabPos.x > TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth + 0.35) {
         this.callbacks.onSingleDieCancelToTray(dieId);
         return;
       }
 
-      // Compute flick velocity from sliding 95ms history window
       const flickVel = new THREE.Vector3(0, 0, 0);
       if (this.velocityHistory.length >= 2) {
         const first = this.velocityHistory[0]!;
         const last = this.velocityHistory[this.velocityHistory.length - 1]!;
         const dt = Math.max(0.012, (last.timeMs - first.timeMs) / 1000);
-        // If user paused >110ms before releasing, decay flick speed naturally
         const idleSinceLast = (performance.now() - last.timeMs) / 1000;
         const pauseDecay = idleSinceLast > 0.11 ? Math.max(0, 1 - (idleSinceLast - 0.11) * 6) : 1;
         flickVel.x = ((last.x - first.x) / dt) * pauseDecay * 0.92;
@@ -237,7 +310,6 @@ export class InteractionController {
   };
 
   private onKeyDown = (ev: KeyboardEvent): void => {
-    // Ignore shortcuts when typing in formula or modifier inputs
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 

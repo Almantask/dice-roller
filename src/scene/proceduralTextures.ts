@@ -1,18 +1,29 @@
 import * as THREE from 'three';
 import { faceIndexToValue } from '../crypto/csprng';
 import { getPolyhedronDef } from '../math/polyhedra';
-import type { DiceMaterialSkin, PhysicalDieKind, ThemeMode } from '../types';
+import type { DiceMaterialSkin, GraphicsMode, PhysicalDieKind, ThemeMode } from '../types';
 
 export const ATLAS_COLS = 5;
 export const ATLAS_FACE_ROWS = 4; // Rows 0..3 hold up to 20 polyhedral faces
 export const ATLAS_TOTAL_ROWS = 5; // Row 4 is a dedicated full-width rounded bevel & edge-wear trim strip!
-const CELL_PX = 320; // 1600 x 1600 high-DPI PBR atlas
+const BASE_CELL_PX = 320; // Logical coordinate space for all face/ornament drawing
+
+let maxHardwareAnisotropy = 8;
+
+export function setMaxTextureAnisotropy(maxAniso: number): void {
+  maxHardwareAnisotropy = Math.max(1, Math.min(16, Math.floor(maxAniso)));
+}
+
+function getAnisotropyForMode(mode: GraphicsMode): number {
+  const desired = mode === 'performance' ? 2 : 8;
+  return Math.min(desired, maxHardwareAnisotropy);
+}
 
 export interface DiePbrTextureSet {
   albedoMap: THREE.CanvasTexture;
   normalMap: THREE.DataTexture;
-  ormMap: THREE.DataTexture; // G = Roughness, B = Metalness (Three.js glTF standard)
-  transmissionMap: THREE.DataTexture | null; // R = Transmission mask (used for Baltic Amber)
+  ormMap: THREE.CanvasTexture; // G = Roughness, B = Metalness (Three.js glTF standard)
+  transmissionMap: THREE.CanvasTexture | null; // R = Transmission mask (used for Baltic Amber in visuals mode)
 }
 
 /**
@@ -28,56 +39,104 @@ function makeSeededRand(seed: number): () => number {
 
 /**
  * Converts a single-channel grayscale height canvas (0..255) into a crisp tangent-space
- * THREE.DataTexture normal map via a 3x3 Sobel filter.
+ * THREE.DataTexture normal map via a fast 3x3 Sobel filter with flat-pixel early-out.
  */
-function heightCanvasToNormalTexture(
+export function heightCanvasToNormalTexture(
   heightCanvas: HTMLCanvasElement,
   strength: number,
-  wrapRepeat = false
+  wrapRepeat = false,
+  anisotropy = 8
 ): THREE.DataTexture {
   const w = heightCanvas.width;
   const h = heightCanvas.height;
   const ctx = heightCanvas.getContext('2d', { willReadFrequently: true })!;
   const src = ctx.getImageData(0, 0, w, h).data; // Read R channel
   const out = new Uint8Array(w * h * 4);
+  const scale = strength / 255;
 
-  const hAt = (x: number, y: number): number => {
-    const cx = wrapRepeat ? ((x % w) + w) % w : x < 0 ? 0 : x >= w ? w - 1 : x;
-    const cy = wrapRepeat ? ((y % h) + h) % h : y < 0 ? 0 : y >= h ? h - 1 : y;
-    return src[(cy * w + cx) * 4]! / 255;
+  // Fast interior loop: zero bounds checks, zero closures, flat-pixel early-out
+  const wMinus1 = w - 1;
+  const hMinus1 = h - 1;
+  for (let y = 1; y < hMinus1; y++) {
+    const rowAbove = (y - 1) * w;
+    const rowCurr = y * w;
+    const rowBelow = (y + 1) * w;
+
+    for (let x = 1; x < wMinus1; x++) {
+      const tl = src[(rowAbove + x - 1) << 2]!;
+      const tc = src[(rowAbove + x) << 2]!;
+      const tr = src[(rowAbove + x + 1) << 2]!;
+      const ml = src[(rowCurr + x - 1) << 2]!;
+      const mr = src[(rowCurr + x + 1) << 2]!;
+      const bl = src[(rowBelow + x - 1) << 2]!;
+      const bc = src[(rowBelow + x) << 2]!;
+      const br = src[(rowBelow + x + 1) << 2]!;
+
+      const idX = tr + (mr << 1) + br - tl - (ml << 1) - bl;
+      const idY = tl + (tc << 1) + tr - bl - (bc << 1) - br;
+      const dst = (rowCurr + x) << 2;
+
+      if (idX === 0 && idY === 0) {
+        out[dst] = 128;
+        out[dst + 1] = 128;
+        out[dst + 2] = 255;
+        out[dst + 3] = 255;
+      } else {
+        const nx = -idX * scale;
+        const ny = -idY * scale;
+        const invLen = 127.5 / Math.sqrt(nx * nx + ny * ny + 1.0);
+        out[dst] = (nx * invLen + 128) | 0;
+        out[dst + 1] = (ny * invLen + 128) | 0;
+        out[dst + 2] = (invLen + 128) | 0;
+        out[dst + 3] = 255;
+      }
+    }
+  }
+
+  // Border pixels (1px perimeter)
+  const sampleBorder = (x: number, y: number): number => {
+    const cx = wrapRepeat ? ((x % w) + w) % w : x < 0 ? 0 : x >= w ? wMinus1 : x;
+    const cy = wrapRepeat ? ((y % h) + h) % h : y < 0 ? 0 : y >= h ? hMinus1 : y;
+    return src[(cy * w + cx) << 2]!;
   };
 
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      // Note: Canvas Y increases downward, while Three.js UV V increases upward!
-      // Flipping dy sign ensures top-lit firelight illuminates bottom walls of carved grooves accurately!
-      const tl = hAt(x - 1, y - 1);
-      const tc = hAt(x, y - 1);
-      const tr = hAt(x + 1, y - 1);
-      const ml = hAt(x - 1, y);
-      const mr = hAt(x + 1, y);
-      const bl = hAt(x - 1, y + 1);
-      const bc = hAt(x, y + 1);
-      const br = hAt(x + 1, y + 1);
+  const writeBorderPixel = (x: number, y: number) => {
+    const tl = sampleBorder(x - 1, y - 1);
+    const tc = sampleBorder(x, y - 1);
+    const tr = sampleBorder(x + 1, y - 1);
+    const ml = sampleBorder(x - 1, y);
+    const mr = sampleBorder(x + 1, y);
+    const bl = sampleBorder(x - 1, y + 1);
+    const bc = sampleBorder(x, y + 1);
+    const br = sampleBorder(x + 1, y + 1);
 
-      const dX = (tr + 2 * mr + br - (tl + 2 * ml + bl)) * strength;
-      const dY = (tl + 2 * tc + tr - (bl + 2 * bc + br)) * strength;
+    const idX = tr + (mr << 1) + br - tl - (ml << 1) - bl;
+    const idY = tl + (tc << 1) + tr - bl - (bc << 1) - br;
+    const dst = (y * w + x) << 2;
 
-      let nx = -dX;
-      let ny = -dY;
-      let nz = 1.0;
-      const invLen = 1.0 / Math.hypot(nx, ny, nz);
-      nx *= invLen;
-      ny *= invLen;
-      nz *= invLen;
-
-      // Note DataTexture row 0 corresponds to bottom of UV (v=0) unless flipY=true
-      const dstIdx = (y * w + x) * 4;
-      out[dstIdx] = Math.round((nx * 0.5 + 0.5) * 255);
-      out[dstIdx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      out[dstIdx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      out[dstIdx + 3] = 255;
+    if (idX === 0 && idY === 0) {
+      out[dst] = 128;
+      out[dst + 1] = 128;
+      out[dst + 2] = 255;
+      out[dst + 3] = 255;
+    } else {
+      const nx = -idX * scale;
+      const ny = -idY * scale;
+      const invLen = 127.5 / Math.sqrt(nx * nx + ny * ny + 1.0);
+      out[dst] = (nx * invLen + 128) | 0;
+      out[dst + 1] = (ny * invLen + 128) | 0;
+      out[dst + 2] = (invLen + 128) | 0;
+      out[dst + 3] = 255;
     }
+  };
+
+  for (let x = 0; x < w; x++) {
+    writeBorderPixel(x, 0);
+    if (hMinus1 > 0) writeBorderPixel(x, hMinus1);
+  }
+  for (let y = 1; y < hMinus1; y++) {
+    writeBorderPixel(0, y);
+    if (wMinus1 > 0) writeBorderPixel(wMinus1, y);
   }
 
   const tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
@@ -87,7 +146,7 @@ function heightCanvasToNormalTexture(
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
   }
-  tex.anisotropy = 8;
+  tex.anisotropy = Math.min(anisotropy, maxHardwareAnisotropy);
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -724,15 +783,144 @@ function getEngraveStyle(skin: DiceMaterialSkin, variant: 'normal' | 'crit20' | 
   };
 }
 
+interface CachedSkinBaseSurfaces {
+  faceAlbedo: HTMLCanvasElement;
+  faceHeight: HTMLCanvasElement;
+  faceOrm: HTMLCanvasElement;
+  bevelAlbedo: HTMLCanvasElement;
+  bevelHeight: HTMLCanvasElement;
+  bevelOrm: HTMLCanvasElement;
+  flatAlbedo: string;
+  flatHeight: string;
+  flatOrm: string;
+}
+
+function getSkinFlatBaseColors(skin: DiceMaterialSkin): { albedo: string; height: string; orm: string } {
+  switch (skin) {
+    case 'bone':
+      return { albedo: '#dfd0b4', height: 'rgb(190,190,190)', orm: 'rgb(255,84,0)' };
+    case 'amber':
+      return { albedo: '#df831c', height: 'rgb(195,195,195)', orm: 'rgb(255,18,0)' };
+    case 'white_amber':
+      return { albedo: '#f0cb7d', height: 'rgb(194,194,194)', orm: 'rgb(255,24,0)' };
+    case 'iron':
+      return { albedo: '#2d3239', height: 'rgb(188,188,188)', orm: 'rgb(255,112,208)' };
+    case 'silver':
+      return { albedo: '#b8c2ce', height: 'rgb(192,192,192)', orm: 'rgb(255,54,244)' };
+    case 'jade_stone':
+      return { albedo: '#173022', height: 'rgb(192,192,192)', orm: 'rgb(255,38,0)' };
+    case 'crimson_horn':
+      return { albedo: '#3d0e0b', height: 'rgb(190,190,190)', orm: 'rgb(255,62,0)' };
+    case 'oak':
+      return { albedo: '#291b12', height: 'rgb(190,190,190)', orm: 'rgb(255,126,0)' };
+  }
+}
+
+const SKIN_SURFACE_CACHE = new Map<string, CachedSkinBaseSurfaces>();
+
+function getOrCreateSkinBaseSurfaces(skin: DiceMaterialSkin, mode: GraphicsMode): CachedSkinBaseSurfaces {
+  const key = `${skin}:${mode}`;
+  const cached = SKIN_SURFACE_CACHE.get(key);
+  if (cached) return cached;
+
+  const cellPx = mode === 'performance' ? 128 : 256;
+  const scale = cellPx / BASE_CELL_PX;
+  const bevelW = ATLAS_COLS * cellPx;
+
+  const makeCanvas = (w: number, h: number) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  };
+
+  const faceAlbedo = makeCanvas(cellPx, cellPx);
+  const faceHeight = makeCanvas(cellPx, cellPx);
+  const faceOrm = makeCanvas(cellPx, cellPx);
+  const faCtx = faceAlbedo.getContext('2d')!;
+  const fhCtx = faceHeight.getContext('2d')!;
+  const foCtx = faceOrm.getContext('2d')!;
+  faCtx.scale(scale, scale);
+  fhCtx.scale(scale, scale);
+  foCtx.scale(scale, scale);
+  paintBaseSurfaceMaterial(faCtx, fhCtx, foCtx, 0, 0, BASE_CELL_PX, BASE_CELL_PX, skin, 101, false);
+
+  const bevelAlbedo = makeCanvas(bevelW, cellPx);
+  const bevelHeight = makeCanvas(bevelW, cellPx);
+  const bevelOrm = makeCanvas(bevelW, cellPx);
+  const baCtx = bevelAlbedo.getContext('2d')!;
+  const bhCtx = bevelHeight.getContext('2d')!;
+  const boCtx = bevelOrm.getContext('2d')!;
+  baCtx.scale(scale, scale);
+  bhCtx.scale(scale, scale);
+  boCtx.scale(scale, scale);
+  paintBaseSurfaceMaterial(
+    baCtx,
+    bhCtx,
+    boCtx,
+    0,
+    0,
+    ATLAS_COLS * BASE_CELL_PX,
+    BASE_CELL_PX,
+    skin,
+    9001,
+    true
+  );
+
+  const flats = getSkinFlatBaseColors(skin);
+  const entry: CachedSkinBaseSurfaces = {
+    faceAlbedo,
+    faceHeight,
+    faceOrm,
+    bevelAlbedo,
+    bevelHeight,
+    bevelOrm,
+    flatAlbedo: flats.albedo,
+    flatHeight: flats.height,
+    flatOrm: flats.orm,
+  };
+  SKIN_SURFACE_CACHE.set(key, entry);
+  return entry;
+}
+
+function blitFlippedTile(
+  ctx: CanvasRenderingContext2D,
+  tile: HTMLCanvasElement,
+  dx: number,
+  dy: number,
+  size: number,
+  flipX: boolean,
+  flipY: boolean
+): void {
+  if (!flipX && !flipY) {
+    ctx.drawImage(tile, dx, dy);
+    return;
+  }
+  ctx.save();
+  ctx.translate(dx + (flipX ? size : 0), dy + (flipY ? size : 0));
+  ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
+  ctx.drawImage(tile, 0, 0);
+  ctx.restore();
+}
+
 const DIE_PBR_CACHE = new Map<string, DiePbrTextureSet>();
 
-export function getDiePbrTextures(kind: PhysicalDieKind, skin: DiceMaterialSkin): DiePbrTextureSet {
-  const key = `${kind}:${skin}`;
+export function getDiePbrTextures(
+  kind: PhysicalDieKind,
+  skin: DiceMaterialSkin,
+  mode: GraphicsMode = 'visuals'
+): DiePbrTextureSet {
+  const key = `${kind}:${skin}:${mode}`;
   const cached = DIE_PBR_CACHE.get(key);
   if (cached) return cached;
 
-  const W = ATLAS_COLS * CELL_PX;
-  const H = ATLAS_TOTAL_ROWS * CELL_PX;
+  const cellPx = mode === 'performance' ? 128 : 256;
+  const scale = cellPx / BASE_CELL_PX;
+  const W = ATLAS_COLS * cellPx;
+  const H = ATLAS_TOTAL_ROWS * cellPx;
+  const aniso = getAnisotropyForMode(mode);
+
+  const base = getOrCreateSkinBaseSurfaces(skin, mode);
 
   const albedoCanvas = document.createElement('canvas');
   albedoCanvas.width = W;
@@ -742,52 +930,72 @@ export function getDiePbrTextures(kind: PhysicalDieKind, skin: DiceMaterialSkin)
   const heightCanvas = document.createElement('canvas');
   heightCanvas.width = W;
   heightCanvas.height = H;
-  const heightCtx = heightCanvas.getContext('2d')!;
+  const heightCtx = heightCanvas.getContext('2d', { willReadFrequently: true })!;
 
   const ormCanvas = document.createElement('canvas');
   ormCanvas.width = W;
   ormCanvas.height = H;
-  const ormCtx = ormCanvas.getContext('2d', { willReadFrequently: true })!;
+  const ormCtx = ormCanvas.getContext('2d')!;
 
   let transCanvas: HTMLCanvasElement | null = null;
   let transCtx: CanvasRenderingContext2D | null = null;
-  if (skin === 'amber' || skin === 'white_amber') {
+  if (mode === 'visuals' && (skin === 'amber' || skin === 'white_amber')) {
     transCanvas = document.createElement('canvas');
     transCanvas.width = W;
     transCanvas.height = H;
-    transCtx = transCanvas.getContext('2d', { willReadFrequently: true })!;
+    transCtx = transCanvas.getContext('2d')!;
     transCtx.fillStyle = '#ffffff';
     transCtx.fillRect(0, 0, W, H);
   }
 
-  // Paint Row 4 (bottom strip: y = 4 * CELL_PX .. 5 * CELL_PX) as seamless Bevel & Corner Trim Strip!
-  paintBaseSurfaceMaterial(
-    albedoCtx,
-    heightCtx,
-    ormCtx,
-    0,
-    ATLAS_FACE_ROWS * CELL_PX,
-    W,
-    CELL_PX,
-    skin,
-    9001,
-    true
-  );
+  // Fast flat base fill so unused face cells never bleed black on mipmaps
+  albedoCtx.fillStyle = base.flatAlbedo;
+  albedoCtx.fillRect(0, 0, W, ATLAS_FACE_ROWS * cellPx);
+  heightCtx.fillStyle = base.flatHeight;
+  heightCtx.fillRect(0, 0, W, ATLAS_FACE_ROWS * cellPx);
+  ormCtx.fillStyle = base.flatOrm;
+  ormCtx.fillRect(0, 0, W, ATLAS_FACE_ROWS * cellPx);
 
-  // Also prefill unused face cells so mipmaps never bleed black
-  paintBaseSurfaceMaterial(albedoCtx, heightCtx, ormCtx, 0, 0, W, ATLAS_FACE_ROWS * CELL_PX, skin, 42, true);
+  // Blit cached Row 4 seamless Bevel & Corner Trim Strip (1 fast blit per map!)
+  const bevelY = ATLAS_FACE_ROWS * cellPx;
+  albedoCtx.drawImage(base.bevelAlbedo, 0, bevelY);
+  heightCtx.drawImage(base.bevelHeight, 0, bevelY);
+  ormCtx.drawImage(base.bevelOrm, 0, bevelY);
 
   const def = getPolyhedronDef(kind);
+
+  // Blit cached face surface tiles with deterministic flips for organic variation
+  for (let f = 0; f < def.sides; f++) {
+    const col = f % ATLAS_COLS;
+    const row = Math.floor(f / ATLAS_COLS);
+    const px = col * cellPx;
+    const py = row * cellPx;
+    const flipX = (f & 1) === 1;
+    const flipY = (f & 2) === 2;
+    blitFlippedTile(albedoCtx, base.faceAlbedo, px, py, cellPx, flipX, flipY);
+    blitFlippedTile(heightCtx, base.faceHeight, px, py, cellPx, flipX, flipY);
+    blitFlippedTile(ormCtx, base.faceOrm, px, py, cellPx, flipX, flipY);
+  }
+
+  // Apply logical-to-physical scale so all numerals, borders & rosettes match BASE_CELL_PX = 320
+  albedoCtx.save();
+  heightCtx.save();
+  ormCtx.save();
+  albedoCtx.scale(scale, scale);
+  heightCtx.scale(scale, scale);
+  ormCtx.scale(scale, scale);
+  if (transCtx) {
+    transCtx.save();
+    transCtx.scale(scale, scale);
+  }
 
   for (let f = 0; f < def.sides; f++) {
     const col = f % ATLAS_COLS;
     const row = Math.floor(f / ATLAS_COLS);
-    const ox = col * CELL_PX;
-    const oy = row * CELL_PX;
-    const cx = ox + CELL_PX * 0.5;
-    const cy = oy + CELL_PX * 0.5;
-
-    paintBaseSurfaceMaterial(albedoCtx, heightCtx, ormCtx, ox, oy, CELL_PX, CELL_PX, skin, f + 101, false);
+    const ox = col * BASE_CELL_PX;
+    const oy = row * BASE_CELL_PX;
+    const cx = ox + BASE_CELL_PX * 0.5;
+    const cy = oy + BASE_CELL_PX * 0.5;
 
     if (kind === 'd4') {
       const face = def.faces[f]!;
@@ -803,8 +1011,8 @@ export function getDiePbrTextures(kind: PhysicalDieKind, skin: DiceMaterialSkin)
         for (let vi = 0; vi < 3; vi++) {
           const vIdx = face.vertexIndices[vi]!;
           const rel = def.vertices[vIdx]!.clone().sub(face.center);
-          const px = cx + (rel.dot(face.tangentU) / def.circumradius) * (CELL_PX * 0.36);
-          const py = cy - (rel.dot(face.tangentV) / def.circumradius) * (CELL_PX * 0.36);
+          const px = cx + (rel.dot(face.tangentU) / def.circumradius) * (BASE_CELL_PX * 0.36);
+          const py = cy - (rel.dot(face.tangentV) / def.circumradius) * (BASE_CELL_PX * 0.36);
           if (vi === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         }
@@ -829,7 +1037,7 @@ export function getDiePbrTextures(kind: PhysicalDieKind, skin: DiceMaterialSkin)
         const len = Math.hypot(ux, uy) || 1;
         const nx = ux / len;
         const ny = uy / len;
-        const distPx = CELL_PX * 0.245;
+        const distPx = BASE_CELL_PX * 0.245;
         const tx = cx + nx * distPx;
         const ty = cy - ny * distPx;
         const angle = Math.atan2(nx, ny);
@@ -870,15 +1078,15 @@ export function getDiePbrTextures(kind: PhysicalDieKind, skin: DiceMaterialSkin)
 
       // Chiseled ornament ring or six-petalled Baltic sun-rosette
       if (isNat20) {
-        drawBalticSunRosette(heightCtx, cx, cy, CELL_PX * 0.345, style.chiselOuterDepth, 5.2);
-        drawBalticSunRosette(heightCtx, cx, cy, CELL_PX * 0.345, style.chiselInnerDepth, 2.4);
-        drawBalticSunRosette(albedoCtx, cx, cy, CELL_PX * 0.345, style.albedoFill, 2.6);
-        drawBalticSunRosette(ormCtx, cx, cy, CELL_PX * 0.345, style.ormFill, 2.8);
+        drawBalticSunRosette(heightCtx, cx, cy, BASE_CELL_PX * 0.345, style.chiselOuterDepth, 5.2);
+        drawBalticSunRosette(heightCtx, cx, cy, BASE_CELL_PX * 0.345, style.chiselInnerDepth, 2.4);
+        drawBalticSunRosette(albedoCtx, cx, cy, BASE_CELL_PX * 0.345, style.albedoFill, 2.6);
+        drawBalticSunRosette(ormCtx, cx, cy, BASE_CELL_PX * 0.345, style.ormFill, 2.8);
         if (transCtx && style.opaqueInlay) {
-          drawBalticSunRosette(transCtx, cx, cy, CELL_PX * 0.345, '#000000', 2.8);
+          drawBalticSunRosette(transCtx, cx, cy, BASE_CELL_PX * 0.345, '#000000', 2.8);
         }
       } else {
-        const ringR = CELL_PX * (kind === 'd6' ? 0.36 : 0.325);
+        const ringR = BASE_CELL_PX * (kind === 'd6' ? 0.36 : 0.325);
         const drawRing = (ctx: CanvasRenderingContext2D, stroke: string, lw: number, dashed: boolean) => {
           ctx.save();
           ctx.strokeStyle = stroke;
@@ -946,33 +1154,30 @@ export function getDiePbrTextures(kind: PhysicalDieKind, skin: DiceMaterialSkin)
     }
   }
 
+  albedoCtx.restore();
+  heightCtx.restore();
+  ormCtx.restore();
+  if (transCtx) transCtx.restore();
+
   const albedoMap = new THREE.CanvasTexture(albedoCanvas);
   albedoMap.colorSpace = THREE.SRGBColorSpace;
-  albedoMap.anisotropy = 8;
+  albedoMap.anisotropy = aniso;
   albedoMap.needsUpdate = true;
 
   const normalStrength = skin === 'iron' ? 2.4 : skin === 'oak' ? 2.2 : skin === 'bone' ? 2.1 : 1.8;
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, normalStrength, false);
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, normalStrength, false, aniso);
 
-  const ormRaw = new Uint8Array(ormCtx.getImageData(0, 0, W, H).data);
-  const ormMap = new THREE.DataTexture(ormRaw, W, H, THREE.RGBAFormat);
-  ormMap.flipY = true;
+  // Direct CanvasTexture avoids expensive GPU->CPU getImageData() stalls & Uint8Array copies
+  const ormMap = new THREE.CanvasTexture(ormCanvas);
   ormMap.colorSpace = THREE.NoColorSpace;
-  ormMap.anisotropy = 8;
-  ormMap.generateMipmaps = true;
-  ormMap.minFilter = THREE.LinearMipmapLinearFilter;
-  ormMap.magFilter = THREE.LinearFilter;
+  ormMap.anisotropy = aniso;
   ormMap.needsUpdate = true;
 
-  let transmissionMap: THREE.DataTexture | null = null;
-  if (transCtx) {
-    const transRaw = new Uint8Array(transCtx.getImageData(0, 0, W, H).data);
-    transmissionMap = new THREE.DataTexture(transRaw, W, H, THREE.RGBAFormat);
-    transmissionMap.flipY = true;
+  let transmissionMap: THREE.CanvasTexture | null = null;
+  if (transCanvas) {
+    transmissionMap = new THREE.CanvasTexture(transCanvas);
     transmissionMap.colorSpace = THREE.NoColorSpace;
-    transmissionMap.generateMipmaps = true;
-    transmissionMap.minFilter = THREE.LinearMipmapLinearFilter;
-    transmissionMap.magFilter = THREE.LinearFilter;
+    transmissionMap.anisotropy = aniso;
     transmissionMap.needsUpdate = true;
   }
 
@@ -986,22 +1191,37 @@ export function getDiePbrTextures(kind: PhysicalDieKind, skin: DiceMaterialSkin)
   return result;
 }
 
+const OAK_TEX_CACHE = new Map<string, { map: THREE.CanvasTexture; normalMap: THREE.DataTexture }>();
+
 /**
  * Generates procedural XIVth-century oak plank albedo + normal maps (dark peat bog-oak vs sunlit natural oak).
  */
-export function createBogOakPlankTextures(theme: ThemeMode = 'dark'): {
+export function createBogOakPlankTextures(
+  theme: ThemeMode = 'dark',
+  mode: GraphicsMode = 'visuals'
+): {
   map: THREE.CanvasTexture;
   normalMap: THREE.DataTexture;
 } {
+  const key = `${theme}:${mode}`;
+  const cached = OAK_TEX_CACHE.get(key);
+  if (cached) return cached;
+
+  const size = mode === 'performance' ? 512 : 1024;
+  const scale = size / 1024;
+  const aniso = getAnisotropyForMode(mode);
+
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1024;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
 
   const hCanvas = document.createElement('canvas');
-  hCanvas.width = 1024;
-  hCanvas.height = 1024;
-  const hCtx = hCanvas.getContext('2d')!;
+  hCanvas.width = size;
+  hCanvas.height = size;
+  const hCtx = hCanvas.getContext('2d', { willReadFrequently: true })!;
+  hCtx.scale(scale, scale);
 
   ctx.fillStyle = theme === 'light' ? '#7a583b' : '#201610';
   ctx.fillRect(0, 0, 1024, 1024);
@@ -1058,31 +1278,47 @@ export function createBogOakPlankTextures(theme: ThemeMode = 'dark'): {
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
+  map.anisotropy = aniso;
 
-  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.8, true);
-  return { map, normalMap };
+  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.8, true, aniso);
+  const res = { map, normalMap };
+  OAK_TEX_CACHE.set(key, res);
+  return res;
 }
+
+const MAT_TEX_CACHE = new Map<string, { map: THREE.CanvasTexture; normalMap: THREE.DataTexture }>();
 
 /**
  * Generates the Samogitian woven wool/flax throwing mat + fabric weave normal map
  * (charcoal wool in dark mode vs warm unbleached Baltic flax linen in light mode).
  */
-export function createSamogitianMatTextures(theme: ThemeMode = 'dark'): {
+export function createSamogitianMatTextures(
+  theme: ThemeMode = 'dark',
+  mode: GraphicsMode = 'visuals'
+): {
   map: THREE.CanvasTexture;
   normalMap: THREE.DataTexture;
 } {
+  const key = `${theme}:${mode}`;
+  const cached = MAT_TEX_CACHE.get(key);
+  if (cached) return cached;
+
+  const physSize = mode === 'performance' ? 512 : 1024;
   const W = 1280;
   const H = 1024;
+  const aniso = getAnisotropyForMode(mode);
+
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = physSize;
+  canvas.height = physSize;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(physSize / W, physSize / H);
 
   const hCanvas = document.createElement('canvas');
-  hCanvas.width = W;
-  hCanvas.height = H;
-  const hCtx = hCanvas.getContext('2d')!;
+  hCanvas.width = physSize;
+  hCanvas.height = physSize;
+  const hCtx = hCanvas.getContext('2d', { willReadFrequently: true })!;
+  hCtx.scale(physSize / W, physSize / H);
   hCtx.fillStyle = 'rgb(175,175,175)';
   hCtx.fillRect(0, 0, W, H);
 
@@ -1099,32 +1335,30 @@ export function createSamogitianMatTextures(theme: ThemeMode = 'dark'): {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  // Tactile linen/wool cross-weave in both color and height!
+  // Tactile linen/wool cross-weave batched into a single path per axis (10x fewer stroke calls!)
   ctx.strokeStyle =
     theme === 'light' ? 'rgba(92, 70, 44, 0.065)' : 'rgba(220, 202, 170, 0.036)';
   ctx.lineWidth = 1.2;
   hCtx.strokeStyle = 'rgb(196,196,196)';
   hCtx.lineWidth = 1.5;
-  for (let x = 0; x < W; x += 5) {
-    ctx.beginPath();
+
+  const weaveStep = mode === 'performance' ? 8 : 5;
+  ctx.beginPath();
+  hCtx.beginPath();
+  for (let x = 0; x < W; x += weaveStep) {
     ctx.moveTo(x, 0);
     ctx.lineTo(x, H);
-    ctx.stroke();
-    hCtx.beginPath();
     hCtx.moveTo(x, 0);
     hCtx.lineTo(x, H);
-    hCtx.stroke();
   }
-  for (let y = 0; y < H; y += 5) {
-    ctx.beginPath();
+  for (let y = 0; y < H; y += weaveStep) {
     ctx.moveTo(0, y);
     ctx.lineTo(W, y);
-    ctx.stroke();
-    hCtx.beginPath();
     hCtx.moveTo(0, y);
     hCtx.lineTo(W, y);
-    hCtx.stroke();
   }
+  ctx.stroke();
+  hCtx.stroke();
 
   drawBalticSunRosette(
     ctx,
@@ -1172,32 +1406,32 @@ export function createSamogitianMatTextures(theme: ThemeMode = 'dark'): {
   ctx.fillStyle = '#e2d3b5';
   hCtx.fillStyle = 'rgb(240,240,240)';
   const step = 36;
+  ctx.beginPath();
+  hCtx.beginPath();
   for (let x = pad + step; x <= W - pad - step; x += step) {
     for (const cy of [pad, H - pad]) {
       for (const c of [ctx, hCtx]) {
-        c.beginPath();
         c.moveTo(x, cy - 8);
         c.lineTo(x + 9, cy);
         c.lineTo(x, cy + 8);
         c.lineTo(x - 9, cy);
         c.closePath();
-        c.fill();
       }
     }
   }
   for (let y = pad + step; y <= H - pad - step; y += step) {
     for (const cx of [pad, W - pad]) {
       for (const c of [ctx, hCtx]) {
-        c.beginPath();
         c.moveTo(cx, y - 8);
         c.lineTo(cx + 8, y);
         c.lineTo(cx, y + 8);
         c.lineTo(cx - 8, y);
         c.closePath();
-        c.fill();
       }
     }
   }
+  ctx.fill();
+  hCtx.fill();
 
   for (const [cx, cy] of [
     [pad, pad],
@@ -1214,28 +1448,42 @@ export function createSamogitianMatTextures(theme: ThemeMode = 'dark'): {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
+  map.anisotropy = aniso;
 
-  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.35, false);
-  return { map, normalMap };
+  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.35, false, aniso);
+  const res = { map, normalMap };
+  MAT_TEX_CACHE.set(key, res);
+  return res;
 }
+
+const LEATHER_TEX_CACHE = new Map<GraphicsMode, { map: THREE.CanvasTexture; normalMap: THREE.DataTexture }>();
 
 /**
  * Generates cured elk-hide leather lining texture + pebbled grain normal map for the Gelda tray.
  */
-export function createElkLeatherTextures(): {
+export function createElkLeatherTextures(mode: GraphicsMode = 'visuals'): {
   map: THREE.CanvasTexture;
   normalMap: THREE.DataTexture;
 } {
+  const cached = LEATHER_TEX_CACHE.get(mode);
+  if (cached) return cached;
+
+  const w = mode === 'performance' ? 256 : 512;
+  const h = mode === 'performance' ? 512 : 1024;
+  const scale = w / 512;
+  const aniso = Math.min(mode === 'performance' ? 2 : 4, maxHardwareAnisotropy);
+
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 1024;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
 
   const hCanvas = document.createElement('canvas');
-  hCanvas.width = 512;
-  hCanvas.height = 1024;
-  const hCtx = hCanvas.getContext('2d')!;
+  hCanvas.width = w;
+  hCanvas.height = h;
+  const hCtx = hCanvas.getContext('2d', { willReadFrequently: true })!;
+  hCtx.scale(scale, scale);
   hCtx.fillStyle = 'rgb(175,175,175)';
   hCtx.fillRect(0, 0, 512, 1024);
 
@@ -1246,7 +1494,8 @@ export function createElkLeatherTextures(): {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 1024);
 
-  for (let i = 0; i < 2200; i++) {
+  const pebbleCount = mode === 'performance' ? 900 : 2200;
+  for (let i = 0; i < pebbleCount; i++) {
     const x = (i * 7919) % 512;
     const y = (i * 15401) % 1024;
     const r = 1.5 + (i % 4);
@@ -1273,10 +1522,12 @@ export function createElkLeatherTextures(): {
 
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = aniso;
 
-  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.5, false);
-  return { map, normalMap };
+  const normalMap = heightCanvasToNormalTexture(hCanvas, 1.5, false, aniso);
+  const res = { map, normalMap };
+  LEATHER_TEX_CACHE.set(mode, res);
+  return res;
 }
 
 let CONTACT_AO_TEX: THREE.CanvasTexture | null = null;

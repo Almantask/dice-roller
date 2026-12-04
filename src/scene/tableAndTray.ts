@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TABLE_LAYOUT } from '../physics/rapierWorld';
-import type { ThemeMode } from '../types';
+import type { GraphicsMode, ThemeMode } from '../types';
 import {
   createBogOakPlankTextures,
   createElkLeatherTextures,
@@ -13,13 +13,17 @@ export interface TableAndTrayVisuals {
   trayRestPos: THREE.Vector3;
   arenaRaycastPlane: THREE.Plane;
   setTheme: (theme: ThemeMode) => void;
+  setGraphicsMode: (mode: GraphicsMode) => void;
 }
 
 /**
  * Constructs the XIVth-century Samogitian Sacred Bog-Oak Arena (Alko Stalas)
  * with iron-forged corner brackets and the carved ashwood Gelda staging tray.
  */
-export function createTableAndTrayVisuals(): TableAndTrayVisuals {
+export function createTableAndTrayVisuals(
+  initialTheme: ThemeMode = 'dark',
+  initialMode: GraphicsMode = 'visuals'
+): TableAndTrayVisuals {
   const {
     arenaCenterX: acx,
     arenaCenterZ: acz,
@@ -36,25 +40,26 @@ export function createTableAndTrayVisuals(): TableAndTrayVisuals {
     trayWallThickness: twt,
   } = TABLE_LAYOUT;
 
-  const oakDarkTex = createBogOakPlankTextures('dark');
-  const matDarkTex = createSamogitianMatTextures('dark');
-  let oakLightTex: ReturnType<typeof createBogOakPlankTextures> | null = null;
-  let matLightTex: ReturnType<typeof createSamogitianMatTextures> | null = null;
-  const leatherTex = createElkLeatherTextures();
+  let currentTheme: ThemeMode = initialTheme;
+  let currentMode: GraphicsMode = initialMode;
+
+  const oakTex = createBogOakPlankTextures(currentTheme, currentMode);
+  const matTex = createSamogitianMatTextures(currentTheme, currentMode);
+  const leatherTex = createElkLeatherTextures(currentMode);
 
   const bogOakMat = new THREE.MeshStandardMaterial({
-    map: oakDarkTex.map,
-    normalMap: oakDarkTex.normalMap,
+    map: oakTex.map,
+    normalMap: oakTex.normalMap,
     normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.66,
     metalness: 0.05,
   });
 
   const ashWoodMat = new THREE.MeshStandardMaterial({
-    map: oakDarkTex.map,
-    normalMap: oakDarkTex.normalMap,
+    map: oakTex.map,
+    normalMap: oakTex.normalMap,
     normalScale: new THREE.Vector2(0.65, 0.65),
-    color: new THREE.Color('#ad8462'),
+    color: new THREE.Color(currentTheme === 'light' ? '#d9bc9c' : '#ad8462'),
     roughness: 0.56,
     metalness: 0.04,
   });
@@ -72,8 +77,8 @@ export function createTableAndTrayVisuals(): TableAndTrayVisuals {
   });
 
   const throwingMatMaterial = new THREE.MeshStandardMaterial({
-    map: matDarkTex.map,
-    normalMap: matDarkTex.normalMap,
+    map: matTex.map,
+    normalMap: matTex.normalMap,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughness: 0.88,
     metalness: 0.02,
@@ -133,12 +138,14 @@ export function createTableAndTrayVisuals(): TableAndTrayVisuals {
     [acx + ahw + awt, acz + ahd + awt],
   ];
   const bracketGeom = new THREE.BoxGeometry(awt * 2.25, awh + 0.08, awt * 2.25);
-  const rivetGeom = new THREE.SphereGeometry(0.075, 16, 12);
+  const rivetGeom = new THREE.SphereGeometry(0.075, 12, 8);
+  const brackets: THREE.Mesh[] = [];
   for (const [bx, bz] of cornerCoords) {
     const bracket = new THREE.Mesh(bracketGeom, bogIronMat);
     bracket.position.set(bx, awh * 0.5 - 0.02, bz);
-    bracket.castShadow = true;
+    bracket.castShadow = currentMode === 'visuals';
     arenaGroup.add(bracket);
+    brackets.push(bracket);
 
     const rivet = new THREE.Mesh(rivetGeom, bronzeRivetMat);
     rivet.position.set(bx, awh + 0.02, bz);
@@ -191,36 +198,49 @@ export function createTableAndTrayVisuals(): TableAndTrayVisuals {
   trayFront.receiveShadow = true;
   trayGroup.add(trayFront);
 
-  const handleGeom = new THREE.TorusGeometry(0.28, 0.055, 12, 24, Math.PI);
+  const handleGeom = new THREE.TorusGeometry(0.28, 0.055, 10, 18, Math.PI);
   for (const sign of [-1, 1]) {
     const handle = new THREE.Mesh(handleGeom, bronzeRivetMat);
     handle.position.set(0, trayWallH + 0.01, sign * (thd + twt));
     trayGroup.add(handle);
   }
 
-  const setTheme = (theme: ThemeMode): void => {
-    if (theme === 'light') {
-      if (!oakLightTex) oakLightTex = createBogOakPlankTextures('light');
-      if (!matLightTex) matLightTex = createSamogitianMatTextures('light');
-      bogOakMat.map = oakLightTex.map;
-      bogOakMat.normalMap = oakLightTex.normalMap;
-      ashWoodMat.map = oakLightTex.map;
-      ashWoodMat.normalMap = oakLightTex.normalMap;
-      ashWoodMat.color.set('#d9bc9c');
-      throwingMatMaterial.map = matLightTex.map;
-      throwingMatMaterial.normalMap = matLightTex.normalMap;
-    } else {
-      bogOakMat.map = oakDarkTex.map;
-      bogOakMat.normalMap = oakDarkTex.normalMap;
-      ashWoodMat.map = oakDarkTex.map;
-      ashWoodMat.normalMap = oakDarkTex.normalMap;
-      ashWoodMat.color.set('#ad8462');
-      throwingMatMaterial.map = matDarkTex.map;
-      throwingMatMaterial.normalMap = matDarkTex.normalMap;
-    }
+  const applyTextures = (): void => {
+    const nextOak = createBogOakPlankTextures(currentTheme, currentMode);
+    const nextMat = createSamogitianMatTextures(currentTheme, currentMode);
+    const nextLeather = createElkLeatherTextures(currentMode);
+
+    bogOakMat.map = nextOak.map;
+    bogOakMat.normalMap = nextOak.normalMap;
+    ashWoodMat.map = nextOak.map;
+    ashWoodMat.normalMap = nextOak.normalMap;
+    ashWoodMat.color.set(currentTheme === 'light' ? '#d9bc9c' : '#ad8462');
+    throwingMatMaterial.map = nextMat.map;
+    throwingMatMaterial.normalMap = nextMat.normalMap;
+    leatherMat.map = nextLeather.map;
+    leatherMat.normalMap = nextLeather.normalMap;
+
     bogOakMat.needsUpdate = true;
     ashWoodMat.needsUpdate = true;
     throwingMatMaterial.needsUpdate = true;
+    leatherMat.needsUpdate = true;
+
+    const detailedShadows = currentMode === 'visuals';
+    for (const b of brackets) {
+      b.castShadow = detailedShadows;
+    }
+  };
+
+  const setTheme = (theme: ThemeMode): void => {
+    if (currentTheme === theme) return;
+    currentTheme = theme;
+    applyTextures();
+  };
+
+  const setGraphicsMode = (mode: GraphicsMode): void => {
+    if (currentMode === mode) return;
+    currentMode = mode;
+    applyTextures();
   };
 
   return {
@@ -229,13 +249,18 @@ export function createTableAndTrayVisuals(): TableAndTrayVisuals {
     trayRestPos,
     arenaRaycastPlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
     setTheme,
+    setGraphicsMode,
   };
 }
 
 /**
- * Computes neat grid slot positions inside the Gelda staging tray for `count` staged dice (up to 30).
+ * Computes neat grid slot positions inside the Gelda staging tray into `out` (zero allocation).
  */
-export function getTraySlotWorldPosition(slotIndex: number, totalStaged: number): THREE.Vector3 {
+export function getTraySlotWorldPositionInto(
+  slotIndex: number,
+  totalStaged: number,
+  out: THREE.Vector3
+): THREE.Vector3 {
   const { trayCenterX: tx, trayCenterZ: tz, trayFloorY: fy, trayHalfWidth: hw, trayHalfDepth: hd } =
     TABLE_LAYOUT;
 
@@ -253,5 +278,12 @@ export function getTraySlotWorldPosition(slotIndex: number, totalStaged: number)
   const spanZ = stepZ * (rows - 1);
   const startZ = tz - spanZ * 0.5;
 
-  return new THREE.Vector3(startX + col * stepX, fy + 0.42, startZ + row * stepZ);
+  return out.set(startX + col * stepX, fy + 0.42, startZ + row * stepZ);
+}
+
+/**
+ * Computes neat grid slot positions inside the Gelda staging tray for `count` staged dice (up to 30).
+ */
+export function getTraySlotWorldPosition(slotIndex: number, totalStaged: number): THREE.Vector3 {
+  return getTraySlotWorldPositionInto(slotIndex, totalStaged, new THREE.Vector3());
 }
