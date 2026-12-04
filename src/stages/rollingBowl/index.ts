@@ -39,7 +39,7 @@ export const ROLLING_BOWL_STAGE: RollingStage = {
   },
 
   camera: {
-    angled: { pos: { x: 2.4, y: 17.5, z: 15.5 }, lookAt: { x: 2.4, y: 0, z: 0.6 }, pullback: { x: 0, y: 1.0, z: 0.9 } },
+    angled: { pos: { x: 2.0, y: 19.5, z: 17.0 }, lookAt: { x: 2.0, y: 0, z: 0.9 }, pullback: { x: 0, y: 1.0, z: 0.9 } },
     overhead: { pos: { x: 2.4, y: 23.5, z: 1.4 }, lookAt: { x: 2.4, y: 0, z: 0.2 }, pullback: { x: 0, y: 1.3, z: 0 } },
     closeup: {
       offset: { x: 0.2, y: 9.6, z: 7.6 },

@@ -205,10 +205,34 @@ export function simulateFairRollBatch(
       qb[3] = spec.startVisualQuat.w;
     }
 
+    // Scripted kinematic apparatus (e.g. the horn cup): posed from the same clock as playback
+    const script = physics.kinematicScript;
+    const kinematicBodies: RAPIER.RigidBody[] = [];
+    const scriptEndSec = script ? script.durationSec(dieCount) : 0;
+    if (script) {
+      for (const kb of script.bodies) {
+        kb.poseAt(0, dieCount, TEMP_POS, TEMP_QUAT_A);
+        const body = world.createRigidBody(
+          RAPIER.RigidBodyDesc.kinematicPositionBased()
+            .setTranslation(TEMP_POS.x, TEMP_POS.y, TEMP_POS.z)
+            .setRotation({ x: TEMP_QUAT_A.x, y: TEMP_QUAT_A.y, z: TEMP_QUAT_A.z, w: TEMP_QUAT_A.w })
+        );
+        kb.buildColliders(world, body);
+        kinematicBodies.push(body);
+      }
+    }
+
     let quietFrames = 0;
     let totalSteps = maxSimSteps;
 
     for (let step = 1; step <= maxSimSteps; step++) {
+      if (script) {
+        for (let k = 0; k < kinematicBodies.length; k++) {
+          script.bodies[k]!.poseAt(step * PHYSICS_DT, dieCount, TEMP_POS, TEMP_QUAT_A);
+          kinematicBodies[k]!.setNextKinematicTranslation(TEMP_POS);
+          kinematicBodies[k]!.setNextKinematicRotation(TEMP_QUAT_A);
+        }
+      }
       world.step();
       let allQuiet = true;
       const simTime = step * PHYSICS_DT;
@@ -303,7 +327,7 @@ export function simulateFairRollBatch(
         }
       }
 
-      if (allQuiet && step > 35) {
+      if (allQuiet && step > 35 && step * PHYSICS_DT >= scriptEndSec) {
         quietFrames += 1;
         if (quietFrames >= 14) {
           totalSteps = step;

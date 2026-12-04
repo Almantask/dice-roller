@@ -61,6 +61,27 @@ export interface StagePhysics {
   classifySurface(x: number, y: number, z: number): CollisionImpactEvent['surface'];
   /** Whether a settled die counts as a valid (not cocked, not escaped, inside the rest region) rest. */
   isValidRest(pos: { x: number; y: number; z: number }, alignmentDot: number): boolean;
+  /**
+   * Scripted moving apparatus (e.g. a horn that shakes and tips), simulated as kinematic bodies.
+   * The script is a fixed function of time and batch size (no randomness), so playback replays it
+   * exactly from the same clock.
+   */
+  kinematicScript?: StageKinematicScript;
+}
+
+export interface StageKinematicBody {
+  /** Colliders in the body's local frame. */
+  buildColliders(world: RAPIER.World, body: RAPIER.RigidBody): void;
+  /** World pose of the body `tSec` after the batch starts, for an `n`-die batch. */
+  poseAt(tSec: number, n: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void;
+}
+
+export interface StageKinematicScript {
+  bodies: StageKinematicBody[];
+  /** When the script is back at rest for an `n`-die batch; the sim never ends before this. */
+  durationSec(n: number): number;
+  /** During playback the staging visuals group follows this body's pose. */
+  stagingBodyIndex: number;
 }
 
 export interface StageRestRegion {

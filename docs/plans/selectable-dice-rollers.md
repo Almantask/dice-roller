@@ -1,6 +1,6 @@
 # Plan: Selectable Rolling Stages (dice tower, bowl, horn cup …)
 
-Status: agreed · 2026-12-04 · Phases 0–3 done on `feat/rolling-stages`
+Status: done · 2026-12-05 · all phases (0–5) merged to `main`
 
 ## Goal
 
@@ -204,11 +204,32 @@ Commit the uncommitted graphics-mode changes (`proceduralTextures.ts`, `sceneMan
 - Staging: a woven linen *rankšluostis* with a red geometric border, laid in a grid of slots. Shake Mode uses a lidless birch-bark
   *tošinė* box, and the pour flings dice tangentially at the rim so they spiral.
 
+**Phase 4 as built:**
+- The bowl's wall has a shallow (~12°) first ring between the base and the curve. Without it, dice came to rest
+  cocked at the foot of the wall. Dice resting on that ring still read flat, so the rest check counts the base
+  plus the ring (`restRadius` 6.05).
+- An inward-sloping rolled lip replaces the flat rim: dice used to come to rest on top of the wall segments.
+- Every throw is given at least 4 m/s of tangential speed, so even a straight flick spirals. Casts and pours hop
+  onto the rim (0.4 s); a flick starts where it was released.
+- Settles 6, 20 and 30-die casts with 0 bad batches in 12 each.
+
 ### Phase 5: Horn Cup (optional)
 - Kinematic body support in the sim (scripted pose curve sampled at 120 Hz), the shake/tip animation,
   and reuse of the oak-table rest area.
 - Staging: a carved antler rack with pegged slots. The horn is both shaker and cast: Cast drops the selected dice into the
   horn, plays a short scripted shake, then tips it inside the fair sim. Interactive Shake Mode drives the same horn by mouse.
+
+**Phase 5 as built:**
+- `StagePhysics.kinematicScript`: kinematic bodies posed each 120 Hz step by a fixed function of time and batch
+  size (no randomness), and the sim never ends before the script does. Playback poses the staging group from the
+  same function on the roll clock, so the visual horn matches the simulated one exactly.
+- The horn holds 8 dice. Larger casts pour in volleys of 8, one every 3.8 s (30 dice = 4 volleys, about 15 s).
+  Each volley: the dice hop in from the antler rack, an invisible lid closes, the cup shakes for 0.9 s, the lid
+  opens, and the cup tips 120° about its pour lip and swings back.
+- The stage reuses the oak table's colliders with the right wall lowered under the horn and a higher ceiling.
+  Every die goes through the horn: a grabbed die released anywhere but the rack drops into it.
+- Rapier 0.21 (see the dependency upgrade) needed lower die and oak-floor friction so dice stop leaning on each
+  other; the oak table still fails most 30-die casts, which predates this work.
 
 ## Testing
 

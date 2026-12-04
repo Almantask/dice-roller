@@ -18,11 +18,27 @@ const {
 const NEAR_WALL_X = HW - 0.85;
 const NEAR_WALL_Z = HD - 0.85;
 
+export interface OakTableColliderOptions {
+  /** Top of the right (+X) wall; default is full height. Lowered where a horn pours over it. */
+  rightWallTopY?: number;
+  /** Underside of the containment ceiling (default 9.1). */
+  ceilingY?: number;
+}
+
+/** Whether (x, z) lies on the oak table's rolling surface. */
+export function isInsideOakArena(x: number, z: number): boolean {
+  return Math.abs(x - CX) <= HW && Math.abs(z - CZ) <= HD;
+}
+
 /**
  * Populates static arena colliders (bog-oak floor, 4 iron-bound oak walls, high containment ceiling)
  * plus any locked previously settled dice on the table.
  */
-function buildOakTableColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
+export function buildOakTableColliders(
+  world: RAPIER.World,
+  obstacles: LockedDieObstacle[],
+  opts: OakTableColliderOptions = {}
+): void {
   // Floor slab (top surface at y = 0)
   const floorHalfY = 0.5;
   world.createCollider(
@@ -32,10 +48,10 @@ function buildOakTableColliders(world: RAPIER.World, obstacles: LockedDieObstacl
       .setRestitution(0.36)
   );
 
-  // Containment ceiling (invisible safety cap at y = 9.5)
+  // Containment ceiling (invisible safety cap, underside at y = 9.1 by default)
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(HW + WT * 2, 0.4, HD + WT * 2)
-      .setTranslation(CX, 9.5, CZ)
+      .setTranslation(CX, (opts.ceilingY ?? 9.1) + 0.4, CZ)
       .setFriction(0.2)
       .setRestitution(0.2)
   );
@@ -48,9 +64,10 @@ function buildOakTableColliders(world: RAPIER.World, obstacles: LockedDieObstacl
       .setFriction(0.34)
       .setRestitution(0.54)
   );
+  const rightHalfH = opts.rightWallTopY !== undefined ? (opts.rightWallTopY + 0.2) * 0.5 : wallHalfH;
   world.createCollider(
-    RAPIER.ColliderDesc.cuboid(WT, wallHalfH, HD + WT * 2)
-      .setTranslation(CX + HW + WT, wallHalfH - 0.2, CZ)
+    RAPIER.ColliderDesc.cuboid(WT, rightHalfH, HD + WT * 2)
+      .setTranslation(CX + HW + WT, rightHalfH - 0.2, CZ)
       .setFriction(0.34)
       .setRestitution(0.54)
   );
