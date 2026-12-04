@@ -5,11 +5,11 @@ import { InteractionController } from './input/interactionController';
 import {
   type DieThrowSpec,
   type PreSimulatedRollBatch,
-  TrayShakeSimulator,
+  ShakerSimulator,
   sampleTrackPoseAtTime,
   simulateFairRollBatch,
 } from './physics/fairPhysicsEngine';
-import { type LockedDieObstacle, TABLE_LAYOUT, initRapier } from './physics/rapierWorld';
+import { type LockedDieObstacle, initRapier } from './physics/rapierWorld';
 import {
   MAX_PER_DIE_TYPE,
   MAX_PHYSICAL_DICE,
@@ -26,7 +26,8 @@ import {
   updateDieVisualSkin,
 } from './scene/diceMeshes';
 import { SceneManager } from './scene/sceneManager';
-import { getTraySlotWorldPositionInto } from './scene/tableAndTray';
+import { DEFAULT_STAGE } from './stages/registry';
+import type { RollingStage } from './stages/stageTypes';
 import { RollHistoryStore } from './state/rollHistory';
 import type {
   CastMethod,
@@ -79,9 +80,10 @@ const IDENTITY_QUAT = new THREE.Quaternion();
 
 class SamogitianDiceApp {
   private sceneManager!: SceneManager;
+  private stage: RollingStage = DEFAULT_STAGE;
   private audio = new BalticAudioEngine();
   private historyStore = new RollHistoryStore();
-  private trayShaker = new TrayShakeSimulator();
+  private trayShaker = new ShakerSimulator();
   private hud!: SamogitianHud;
   private interaction!: InteractionController;
 
@@ -130,7 +132,7 @@ class SamogitianDiceApp {
     document.documentElement.dataset.theme = this.themeMode;
     document.documentElement.dataset.graphics = this.graphicsMode;
 
-    this.sceneManager = new SceneManager(canvasRoot, this.themeMode, this.graphicsMode);
+    this.sceneManager = new SceneManager(canvasRoot, this.stage, this.themeMode, this.graphicsMode);
 
     this.hud = new SamogitianHud(hudRoot, this.historyStore, {
       onAdjustDieCount: (dt, delta) => this.adjustDieCount(dt, delta),
@@ -185,7 +187,8 @@ class SamogitianDiceApp {
         onSingleDieThrow: (dieId, releasePos, flickVel) =>
           this.throwSingleGrabbedDie(dieId, releasePos, flickVel),
         onSingleDieCancelToTray: (dieId) => this.cancelGrabToTray(dieId),
-      }
+      },
+      this.stage.input
     );
 
     // Stage an inviting starter Samogitian D&D pool: 1d20 + 1d8 + 2d6 + 1d4 (all selected & ready)
@@ -308,7 +311,7 @@ class SamogitianDiceApp {
       if (d.isTemporaryAdvantageExtra) continue;
       d.traySlotIndex = slot;
       if (d.location === 'tray') {
-        getTraySlotWorldPositionInto(slot, total, d.pos);
+        this.stage.staging.slotPositionInto(slot, total, d.pos);
       }
       slot += 1;
     }
@@ -619,6 +622,9 @@ class SamogitianDiceApp {
       return;
     }
 
+    const shaker = this.stage.staging.shaker;
+    if (!shaker) return; // This stage's staging area has no Shake Mode
+
     this.cleanupTemporaryAdvantageDice();
     const selected = this.prepareRollParticipants();
     if (selected.length === 0) return;
@@ -638,7 +644,8 @@ class SamogitianDiceApp {
         kind: d.kind,
         pos: d.pos.clone(),
         quat: d.visualQuat.clone(),
-      }))
+      })),
+      shaker
     );
 
     this.sceneManager.markShadowsDirty();
@@ -650,8 +657,9 @@ class SamogitianDiceApp {
     this.interaction.setShakeMode(false);
     this.trayShaker.dispose();
     this.cleanupTemporaryAdvantageDice();
-    this.sceneManager.tableVisuals.trayGroup.position.copy(this.sceneManager.tableVisuals.trayRestPos);
-    this.sceneManager.tableVisuals.trayGroup.quaternion.identity();
+    const staging = this.sceneManager.stageVisuals.staging;
+    staging.group.position.copy(staging.restPos);
+    staging.group.quaternion.identity();
 
     for (const d of this.dice) {
       if (d.location === 'shaking') {
@@ -675,23 +683,15 @@ class SamogitianDiceApp {
       return;
     }
 
+    const shaker = this.stage.staging.shaker!;
     const specs: DieThrowSpec[] = shakingDice.map((d, idx) => {
-      const pourPos = new THREE.Vector3(
-        TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth - 0.55 - (idx % 3) * 0.45,
-        1.85 + Math.floor(idx / 4) * 0.22,
-        THREE.MathUtils.clamp(d.pos.z, -2.6, 2.6)
-      );
-      const pourVel = new THREE.Vector3(
-        -5.6 - Math.min(3.5, Math.abs(d.lastShakeVel.x) * 0.35),
-        1.6,
-        d.lastShakeVel.z * 0.35
-      );
+      const { startPos, preferredVelocity } = shaker.pourThrow(idx, d);
       return {
         id: d.id,
         kind: d.kind,
-        startPos: pourPos,
+        startPos,
         startVisualQuat: d.visualQuat.clone(),
-        preferredVelocity: pourVel,
+        preferredVelocity,
         preferredSpin: d.lastShakeSpin.clone(),
       };
     });
@@ -785,16 +785,10 @@ class SamogitianDiceApp {
     if (participants.length === 0) return;
 
     const specs: DieThrowSpec[] = participants.map((d, i) => {
-      const zSpread = ((i % 6) - 2.5) * 0.85;
-      const startPos = new THREE.Vector3(
-        TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth - 0.65 - Math.floor(i / 6) * 0.65,
-        1.85 + (i % 3) * 0.28,
-        THREE.MathUtils.clamp(zSpread, -2.6, 2.6)
-      );
       return {
         id: d.id,
         kind: d.kind,
-        startPos,
+        startPos: this.stage.castStartPositionInto(i, participants.length, new THREE.Vector3()),
         startVisualQuat: d.visualQuat.clone(),
       };
     });
@@ -831,7 +825,7 @@ class SamogitianDiceApp {
       p.critStatus = 'none';
     }
 
-    const batch = simulateFairRollBatch(specs, obstacles);
+    const batch = simulateFairRollBatch(specs, obstacles, this.stage.physics);
     batch.impacts.sort((a, b) => a.time - b.time);
 
     this.activeRoll = {
@@ -839,7 +833,7 @@ class SamogitianDiceApp {
       castMethod,
       elapsedSec: 0,
       nextImpactIndex: 0,
-      trayPourAnimSec: tiltTrayAnim ? 0.42 : 0,
+      trayPourAnimSec: tiltTrayAnim ? this.stage.staging.releaseAnimation.durationSec : 0,
     };
 
     this.sceneManager.markShadowsDirty();
@@ -959,8 +953,8 @@ class SamogitianDiceApp {
     let hasMotion = false;
     let shadowsMoved = false;
 
-    const trayGroup = this.sceneManager.tableVisuals.trayGroup;
-    const trayRest = this.sceneManager.tableVisuals.trayRestPos;
+    const trayGroup = this.sceneManager.stageVisuals.staging.group;
+    const trayRest = this.sceneManager.stageVisuals.staging.restPos;
 
     // 1. Update Shake Mode physics or Gelda pour/rest animation
     if (this.shakeModeActive) {
@@ -990,10 +984,12 @@ class SamogitianDiceApp {
       hasMotion = true;
       shadowsMoved = true;
       this.activeRoll.trayPourAnimSec = Math.max(0, this.activeRoll.trayPourAnimSec - dtSec);
-      const p = Math.sin((this.activeRoll.trayPourAnimSec / 0.42) * Math.PI);
-      trayGroup.position.set(trayRest.x - p * 0.85, trayRest.y + p * 0.95, trayRest.z);
-      this.tempEuler.set(0, 0, p * 0.58);
-      trayGroup.quaternion.setFromEuler(this.tempEuler);
+      this.stage.staging.releaseAnimation.poseInto(
+        this.activeRoll.trayPourAnimSec,
+        trayRest,
+        trayGroup.position,
+        trayGroup.quaternion
+      );
     } else if (
       trayGroup.position.distanceToSquared(trayRest) > 1e-6 ||
       Math.abs(trayGroup.quaternion.w) < 0.999999
@@ -1053,7 +1049,7 @@ class SamogitianDiceApp {
           d.visual.root.visible = false;
         } else {
           d.visual.root.visible = true;
-          getTraySlotWorldPositionInto(d.traySlotIndex, permanentCount, this.tempSlotPos);
+          this.stage.staging.slotPositionInto(d.traySlotIndex, permanentCount, this.tempSlotPos);
           const distSq = d.pos.distanceToSquared(this.tempSlotPos);
           if (distSq > 1e-6) {
             d.pos.lerp(this.tempSlotPos, Math.min(1, dtSec * 14));
@@ -1080,7 +1076,7 @@ class SamogitianDiceApp {
       if (d.location === 'shaking' || !d.visual.root.visible) {
         d.visual.contactShadow.visible = false;
       } else {
-        const floorY = d.location === 'tray' ? TABLE_LAYOUT.trayFloorY : 0.0;
+        const floorY = d.location === 'tray' ? this.stage.staging.restFloorY : this.stage.restRegion.floorY;
         const clearance = Math.max(0, d.pos.y - floorY - 0.36);
         const baseStrength =
           d.skin === 'amber' ? 0.52 : d.skin === 'white_amber' ? 0.68 : 0.82;

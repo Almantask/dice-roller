@@ -4,11 +4,13 @@ import { commitDieOutcome, computeBatchProofDigest, drawCryptoRange, faceIndexTo
 import { evaluateTopReadingIndex } from '../math/polyhedra';
 import { findSymmetryRotation } from '../math/symmetryGroups';
 import type { CollisionImpactEvent, CsprngDrawProof, PhysicalDieKind } from '../types';
-import { type LockedDieObstacle, TABLE_LAYOUT, buildArenaStaticColliders, createDieColliderDesc } from './rapierWorld';
+import { GELDA_SHAKER } from '../stages/oakTable/geldaStaging';
+import { OAK_TABLE_PHYSICS } from '../stages/oakTable/oakTablePhysics';
+import type { StagePhysics, StagingShaker } from '../stages/stageTypes';
+import { type LockedDieObstacle, createDieColliderDesc } from './rapierWorld';
 
 export const PHYSICS_HZ = 120;
 export const PHYSICS_DT = 1 / PHYSICS_HZ;
-const MAX_SIM_STEPS = 540; // 4.5s ceiling
 const LIN_QUIET_SQ = 0.035 * 0.035;
 const ANG_QUIET_SQ = 0.07 * 0.07;
 const IMPACT_DV_SQ = 0.65 * 0.65;
@@ -57,93 +59,16 @@ const TEMP_QUAT_OFFSET = new THREE.Quaternion();
 const IDENTITY_QUAT = new THREE.Quaternion(0, 0, 0, 1);
 
 /**
- * Enforces minimum drop height, arena clamping, and chaotic tumble spin so
- * zero-velocity "micro-drops" or deterministic script replays cannot game physics.
- */
-function sanitizeThrowKinematics(
-  spec: DieThrowSpec,
-  indexInBatch: number,
-  batchSize: number,
-  attempt: number
-): {
-  pos: THREE.Vector3;
-  linVel: THREE.Vector3;
-  angVel: THREE.Vector3;
-} {
-  const { arenaCenterX: cx, arenaCenterZ: cz, arenaHalfWidth: hw, arenaHalfDepth: hd } = TABLE_LAYOUT;
-
-  const pos = spec.startPos.clone();
-  const minReleaseY = 1.65 + (indexInBatch % 3) * 0.24;
-  if (pos.y < minReleaseY) {
-    pos.y = minReleaseY;
-  }
-
-  const safeMargin = 0.85;
-  pos.x = THREE.MathUtils.clamp(pos.x, cx - hw + safeMargin, cx + hw - 0.35);
-  pos.z = THREE.MathUtils.clamp(pos.z, cz - hd + safeMargin, cz + hd - safeMargin);
-
-  const linVel = new THREE.Vector3();
-  if (spec.preferredVelocity && spec.preferredVelocity.lengthSq() > 0.01) {
-    linVel.copy(spec.preferredVelocity);
-    const horizSpeed = Math.hypot(linVel.x, linVel.z);
-    if (horizSpeed < 2.6) {
-      const aimX = cx - pos.x + drawCryptoRange(-1.4, 1.4);
-      const aimZ = cz - pos.z + drawCryptoRange(-1.4, 1.4);
-      const aimLen = Math.hypot(aimX, aimZ) || 1;
-      const targetSpeed = drawCryptoRange(3.2, 5.4);
-      linVel.x = (aimX / aimLen) * targetSpeed;
-      linVel.z = (aimZ / aimLen) * targetSpeed;
-    } else if (horizSpeed > 15.5) {
-      const scale = 15.5 / horizSpeed;
-      linVel.x *= scale;
-      linVel.z *= scale;
-    } else {
-      linVel.x *= drawCryptoRange(0.96, 1.04);
-      linVel.z *= drawCryptoRange(0.96, 1.04);
-    }
-    linVel.y = THREE.MathUtils.clamp(linVel.y, -2.5, 4.2);
-    if (pos.y < 1.9 && linVel.y < 1.2) {
-      linVel.y = drawCryptoRange(1.4, 2.6);
-    }
-  } else {
-    // Wider fan for large pools & retry attempts so 15-30 dice spread cleanly and settle on attempt 1
-    const fanWidth = (batchSize > 8 ? 1.15 : 0.85) + attempt * 0.1;
-    const spreadAngle =
-      batchSize > 1
-        ? ((indexInBatch / batchSize) - 0.5) * fanWidth + drawCryptoRange(-0.22, 0.22)
-        : drawCryptoRange(-0.28, 0.28);
-    const baseDir = new THREE.Vector2(cx - pos.x, cz - pos.z);
-    if (baseDir.lengthSq() < 0.25) {
-      baseDir.set(-1, 0);
-    }
-    baseDir.normalize().rotateAround(new THREE.Vector2(0, 0), spreadAngle);
-    const speed = drawCryptoRange(4.8, batchSize > 8 ? 9.4 : 8.2);
-    linVel.set(baseDir.x * speed, drawCryptoRange(1.2, 2.8), baseDir.y * speed);
-  }
-
-  const u = drawCryptoRange(-1, 1);
-  const theta = drawCryptoRange(0, Math.PI * 2);
-  const s = Math.sqrt(Math.max(0, 1 - u * u));
-  const spinMag = drawCryptoRange(24.0, 36.5);
-  const angVel = new THREE.Vector3(s * Math.cos(theta) * spinMag, u * spinMag, s * Math.sin(theta) * spinMag);
-  if (spec.preferredSpin) {
-    angVel.addScaledVector(spec.preferredSpin, 0.25);
-    if (angVel.length() < 22.0) {
-      angVel.setLength(24.0);
-    }
-  }
-
-  return { pos, linVel, angVel };
-}
-
-/**
  * Runs the cryptographically fair, headless Rapier3D pre-simulation and computes
  * smooth airborne isohedral symmetry conjugations for 1..30 simultaneous dice.
+ * The rolling stage supplies the apparatus geometry; outcomes never depend on it.
  */
 export function simulateFairRollBatch(
   specs: DieThrowSpec[],
-  obstacles: LockedDieObstacle[] = []
+  obstacles: LockedDieObstacle[] = [],
+  physics: StagePhysics = OAK_TABLE_PHYSICS
 ): PreSimulatedRollBatch {
+  const maxSimSteps = physics.maxSimSteps;
   if (specs.length === 0) {
     throw new Error('Cannot simulate an empty dice batch.');
   }
@@ -157,8 +82,8 @@ export function simulateFairRollBatch(
   const maxAttempts = 14;
 
   // Reuse buffers across retry attempts to avoid large repeated TypedArray allocations
-  const posBuffers = Array.from({ length: dieCount }, () => new Float32Array((MAX_SIM_STEPS + 1) * 3));
-  const quatBuffers = Array.from({ length: dieCount }, () => new Float32Array((MAX_SIM_STEPS + 1) * 4));
+  const posBuffers = Array.from({ length: dieCount }, () => new Float32Array((maxSimSteps + 1) * 3));
+  const quatBuffers = Array.from({ length: dieCount }, () => new Float32Array((maxSimSteps + 1) * 4));
   const prevVx = new Float32Array(dieCount);
   const prevVy = new Float32Array(dieCount);
   const prevVz = new Float32Array(dieCount);
@@ -170,14 +95,10 @@ export function simulateFairRollBatch(
   let chosenImpacts: CollisionImpactEvent[] = [];
   let chosenSteps = 0;
 
-  const { arenaCenterX, arenaCenterZ, arenaHalfWidth, arenaHalfDepth } = TABLE_LAYOUT;
-  const nearWallX = arenaHalfWidth - 0.85;
-  const nearWallZ = arenaHalfDepth - 0.85;
-
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const world = new RAPIER.World({ x: 0, y: -25.0, z: 0 });
+    const world = new RAPIER.World({ x: 0, y: physics.gravityY, z: 0 });
     world.timestep = PHYSICS_DT;
-    buildArenaStaticColliders(world, obstacles);
+    physics.buildColliders(world, obstacles);
 
     const bodies: RAPIER.RigidBody[] = new Array(dieCount);
     firstImpactSec.fill(0.24);
@@ -189,7 +110,7 @@ export function simulateFairRollBatch(
 
     for (let i = 0; i < dieCount; i++) {
       const spec = specs[i]!;
-      const kin = sanitizeThrowKinematics(spec, i, dieCount, attempt);
+      const kin = physics.entryKinematics(spec, i, dieCount, attempt);
 
       // Separate overlapping start spheres so multi-die bursts never interpenetrate at t=0
       for (let relax = 0; relax < 16; relax++) {
@@ -230,16 +151,7 @@ export function simulateFairRollBatch(
         if (!moved) break;
       }
 
-      kin.pos.x = THREE.MathUtils.clamp(
-        kin.pos.x,
-        arenaCenterX - arenaHalfWidth + 0.75,
-        arenaCenterX + arenaHalfWidth - 0.55
-      );
-      kin.pos.z = THREE.MathUtils.clamp(
-        kin.pos.z,
-        arenaCenterZ - arenaHalfDepth + 0.75,
-        arenaCenterZ + arenaHalfDepth - 0.75
-      );
+      physics.clampStartPosition(kin.pos);
       placedStarts.push(kin.pos.clone());
 
       // Note: At 120Hz with max speed 15.5, max displacement is 0.129 units/step vs 0.84+ wall thickness.
@@ -277,9 +189,9 @@ export function simulateFairRollBatch(
     }
 
     let quietFrames = 0;
-    let totalSteps = MAX_SIM_STEPS;
+    let totalSteps = maxSimSteps;
 
-    for (let step = 1; step <= MAX_SIM_STEPS; step++) {
+    for (let step = 1; step <= maxSimSteps; step++) {
       world.step();
       let allQuiet = true;
       const simTime = step * PHYSICS_DT;
@@ -344,16 +256,7 @@ export function simulateFairRollBatch(
           if (impacts.length < 180) {
             const dv = Math.sqrt(dvSq);
             const intensity = THREE.MathUtils.clamp((dv - 0.5) / 11.0, 0.06, 1.0);
-            const nearWall =
-              Math.abs(p.x - arenaCenterX) > nearWallX ||
-              Math.abs(p.z - arenaCenterZ) > nearWallZ;
-            const surface: CollisionImpactEvent['surface'] = nearWall
-              ? p.y > 0.9
-                ? 'iron'
-                : 'wood'
-              : p.y < 0.78
-                ? 'wood'
-                : 'die';
+            const surface = physics.classifySurface(p.x, p.y, p.z);
 
             impacts.push({
               dieId: specs[i]!.id,
@@ -389,7 +292,7 @@ export function simulateFairRollBatch(
       const qb = quatBuffers[i]!;
       TEMP_QUAT_A.set(qb[endQOff]!, qb[endQOff + 1]!, qb[endQOff + 2]!, qb[endQOff + 3]!);
       const { alignmentDot } = evaluateTopReadingIndex(specs[i]!.kind, TEMP_QUAT_A);
-      if (alignmentDot < 0.97 || py < 0.08 || py > 1.35) {
+      if (!physics.isValidRest(py, alignmentDot)) {
         allFlatAndValid = false;
         break;
       }
@@ -526,10 +429,11 @@ export interface ShakeDiePose {
 }
 
 /**
- * Live interactive Rapier3D physics container for shaking selected dice inside the
- * carved Samogitian Gelda staging tray in real time via mouse movements.
+ * Live interactive Rapier3D physics container for shaking selected dice inside a stage's
+ * shaker (e.g. the carved Samogitian Gelda tray) in real time via mouse movements.
  */
-export class TrayShakeSimulator {
+export class ShakerSimulator {
+  private shaker: StagingShaker = GELDA_SHAKER;
   private world: RAPIER.World | null = null;
   private trayBody: RAPIER.RigidBody | null = null;
   private diceBodies = new Map<
@@ -542,7 +446,7 @@ export class TrayShakeSimulator {
     }
   >();
   private dicePosesOut = new Map<string, ShakeDiePose>();
-  private trayOffset = new THREE.Vector3(0, 0.72, 0);
+  private trayOffset = new THREE.Vector3(0, GELDA_SHAKER.holdLift, 0);
   private trayTilt = new THREE.Euler(0, 0, 0);
   private trayWorldPosOut = new THREE.Vector3();
   private trayWorldQuatOut = new THREE.Quaternion();
@@ -554,74 +458,31 @@ export class TrayShakeSimulator {
       kind: PhysicalDieKind;
       pos: THREE.Vector3;
       quat: THREE.Quaternion;
-    }[]
+    }[],
+    shaker: StagingShaker = GELDA_SHAKER
   ): void {
     this.dispose();
-    const world = new RAPIER.World({ x: 0, y: -26.0, z: 0 });
+    this.shaker = shaker;
+    this.trayOffset.set(0, shaker.holdLift, 0);
+    const world = new RAPIER.World({ x: 0, y: shaker.gravityY, z: 0 });
     world.timestep = PHYSICS_DT;
 
-    const { trayCenterX: tx, trayCenterZ: tz, trayHalfWidth: hw, trayHalfDepth: hd, trayFloorY: fy } =
-      TABLE_LAYOUT;
-
+    const rest = shaker.restPos;
     const trayDesc = RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
-      tx,
-      fy + this.trayOffset.y,
-      tz
+      rest.x,
+      rest.y + this.trayOffset.y,
+      rest.z
     );
     const trayBody = world.createRigidBody(trayDesc);
+    shaker.buildContainerColliders(world, trayBody);
 
-    const wallThick = 0.28;
-    const cavityH = 1.65;
-    // Tray floor, ceiling lid (keeps vigorously shaken dice inside the trough!), and 4 walls
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hw + wallThick, 0.25, hd + wallThick)
-        .setTranslation(0, -0.25, 0)
-        .setFriction(0.5)
-        .setRestitution(0.46),
-      trayBody
-    );
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hw + wallThick, 0.25, hd + wallThick)
-        .setTranslation(0, cavityH + 0.25, 0)
-        .setFriction(0.25)
-        .setRestitution(0.45),
-      trayBody
-    );
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(wallThick, cavityH, hd + wallThick)
-        .setTranslation(-hw - wallThick, cavityH * 0.5, 0)
-        .setRestitution(0.55),
-      trayBody
-    );
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(wallThick, cavityH, hd + wallThick)
-        .setTranslation(hw + wallThick, cavityH * 0.5, 0)
-        .setRestitution(0.55),
-      trayBody
-    );
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hw + wallThick, cavityH, wallThick)
-        .setTranslation(0, cavityH * 0.5, -hd - wallThick)
-        .setRestitution(0.55),
-      trayBody
-    );
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(hw + wallThick, cavityH, wallThick)
-        .setTranslation(0, cavityH * 0.5, hd + wallThick)
-        .setRestitution(0.55),
-      trayBody
-    );
-
+    const local = new THREE.Vector3();
     for (let i = 0; i < selectedDice.length; i++) {
       const d = selectedDice[i]!;
-      const col = i % 3;
-      const row = Math.floor(i / 3);
-      const localX = (col - 1) * 0.85;
-      const localZ = THREE.MathUtils.clamp((row - 2.5) * 0.85, -hd + 0.65, hd - 0.65);
-      const localY = 0.65 + Math.floor(i / 18) * 0.72;
+      shaker.initialDieLocalPositionInto(i, local);
 
       const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(tx + localX, fy + this.trayOffset.y + localY, tz + localZ)
+        .setTranslation(rest.x + local.x, rest.y + this.trayOffset.y + local.y, rest.z + local.z)
         .setRotation({ x: d.quat.x, y: d.quat.y, z: d.quat.z, w: d.quat.w })
         .setLinvel(drawCryptoRange(-2.5, 2.5), drawCryptoRange(1.2, 3.0), drawCryptoRange(-2.5, 2.5))
         .setAngvel({
@@ -660,7 +521,7 @@ export class TrayShakeSimulator {
     trayWorldQuat: THREE.Quaternion;
     dicePoses: Map<string, ShakeDiePose>;
   } {
-    const { trayCenterX: tx, trayCenterZ: tz, trayFloorY: fy } = TABLE_LAYOUT;
+    const { restPos: rest, maxOffsetX, maxOffsetZ } = this.shaker;
     const clampedDt = Math.min(dtSec, 0.05);
     this.accumulator += clampedDt;
 
@@ -668,12 +529,12 @@ export class TrayShakeSimulator {
     const prevOffZ = this.trayOffset.z;
     this.trayOffset.x = THREE.MathUtils.lerp(
       this.trayOffset.x,
-      THREE.MathUtils.clamp(shakeTargetOffsetX, -0.75, 0.75),
+      THREE.MathUtils.clamp(shakeTargetOffsetX, -maxOffsetX, maxOffsetX),
       0.35
     );
     this.trayOffset.z = THREE.MathUtils.lerp(
       this.trayOffset.z,
-      THREE.MathUtils.clamp(shakeTargetOffsetZ, -0.85, 0.85),
+      THREE.MathUtils.clamp(shakeTargetOffsetZ, -maxOffsetZ, maxOffsetZ),
       0.35
     );
 
@@ -683,7 +544,11 @@ export class TrayShakeSimulator {
     this.trayTilt.z = THREE.MathUtils.clamp(-vx * 0.022, -0.24, 0.24);
     this.trayTilt.x = THREE.MathUtils.clamp(vz * 0.022, -0.24, 0.24);
     this.trayWorldQuatOut.setFromEuler(this.trayTilt);
-    this.trayWorldPosOut.set(tx + this.trayOffset.x, fy + this.trayOffset.y, tz + this.trayOffset.z);
+    this.trayWorldPosOut.set(
+      rest.x + this.trayOffset.x,
+      rest.y + this.trayOffset.y,
+      rest.z + this.trayOffset.z
+    );
 
     if (this.world && this.trayBody) {
       const shakeEnergy = Math.hypot(vx, vz);
@@ -773,7 +638,10 @@ export class TrayShakeSimulator {
       this.diceBodies.clear();
       this.dicePosesOut.clear();
     }
-    this.trayOffset.set(0, 0.72, 0);
+    this.trayOffset.set(0, this.shaker.holdLift, 0);
     this.trayTilt.set(0, 0, 0);
   }
 }
+
+/** @deprecated Kept for existing callers; use {@link ShakerSimulator}. */
+export const TrayShakeSimulator = ShakerSimulator;

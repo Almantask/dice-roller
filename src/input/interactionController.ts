@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BaseShapeKind } from '../math/polyhedra';
-import { TABLE_LAYOUT } from '../physics/rapierWorld';
 import { getCoarseRaycastGeometry } from '../scene/diceMeshes';
+import type { StageInputZones } from '../stages/stageTypes';
 
 export interface InteractionCallbacks {
   onAudioUnlock: () => void;
@@ -77,7 +77,8 @@ export class InteractionController {
     private readonly domElement: HTMLElement,
     private readonly camera: THREE.Camera,
     private readonly getInteractiveMeshes: () => THREE.Object3D[],
-    private readonly callbacks: InteractionCallbacks
+    private readonly callbacks: InteractionCallbacks,
+    private zones: StageInputZones
   ) {
     this.cachedRect = this.domElement.getBoundingClientRect();
     this.proxyMesh.matrixAutoUpdate = false;
@@ -92,6 +93,11 @@ export class InteractionController {
   private refreshRect = (): void => {
     this.cachedRect = this.domElement.getBoundingClientRect();
   };
+
+  /** Switches the input zones when the rolling stage changes. */
+  public setStageZones(zones: StageInputZones): void {
+    this.zones = zones;
+  }
 
   public setShakeMode(active: boolean): void {
     this.shakeModeActive = active;
@@ -191,7 +197,7 @@ export class InteractionController {
 
     if (this.shakeModeActive) {
       if (this.projectOntoTableFloor(ev.clientX, ev.clientY, this.intersectPoint)) {
-        if (this.intersectPoint.x < TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth + 0.4) {
+        if (this.zones.isPourTarget(this.intersectPoint)) {
           this.callbacks.onPourFromShakeMode();
         }
       }
@@ -251,9 +257,8 @@ export class InteractionController {
         this.lastMoveMs = nowMs;
 
         this.grabPos.copy(this.intersectPoint);
-        this.grabPos.x = THREE.MathUtils.clamp(this.grabPos.x, -5.2, 7.2);
-        this.grabPos.z = THREE.MathUtils.clamp(this.grabPos.z, -3.2, 3.2);
-        this.grabPos.y = 1.72;
+        this.zones.clampGrabPosition(this.grabPos);
+        this.grabPos.y = this.zones.grabHeight;
 
         this.velocityHistory.push({ timeMs: nowMs, x: this.grabPos.x, z: this.grabPos.z });
         const cutoff = nowMs - 95;
@@ -279,7 +284,7 @@ export class InteractionController {
       this.pointerDownInfo = null;
       this.domElement.style.cursor = 'default';
 
-      if (this.grabPos.x > TABLE_LAYOUT.arenaCenterX + TABLE_LAYOUT.arenaHalfWidth + 0.35) {
+      if (this.zones.isOverStaging(this.grabPos)) {
         this.callbacks.onSingleDieCancelToTray(dieId);
         return;
       }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GraphicsMode, ThemeMode } from '../types';
 import { setMaxTextureAnisotropy } from './proceduralTextures';
-import { createTableAndTrayVisuals, type TableAndTrayVisuals } from './tableAndTray';
+import type { CameraPose, RollingStage, StageVisuals } from '../stages/stageTypes';
 
 export type CameraPreset = 'angled' | 'closeup' | 'overhead';
 
@@ -9,7 +9,7 @@ export class SceneManager {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
   public readonly renderer: THREE.WebGLRenderer;
-  public readonly tableVisuals: TableAndTrayVisuals;
+  public stageVisuals: StageVisuals;
   public readonly diceLayer = new THREE.Group();
 
   private hemiLight: THREE.HemisphereLight;
@@ -19,9 +19,9 @@ export class SceneManager {
   private candleFillLight: THREE.PointLight;
   private emberParticles: THREE.Points;
   private emberArray: Float32Array;
-  private baseTargetPos = new THREE.Vector3(1.1, 12.1, 8.2);
-  private cameraTargetLookAt = new THREE.Vector3(1.1, 0.0, 0.35);
-  private currentLookAt = new THREE.Vector3(1.1, 0.0, 0.35);
+  private baseTargetPos = new THREE.Vector3(); // Set from the stage camera rig
+  private cameraTargetLookAt = new THREE.Vector3();
+  private currentLookAt = new THREE.Vector3();
   private zoomFactor = 1.0;
   private focusOverride: THREE.Vector3 | null = null;
   private preset: CameraPreset = 'angled';
@@ -44,11 +44,17 @@ export class SceneManager {
 
   constructor(
     container: HTMLElement,
+    private stage: RollingStage,
     initialTheme: ThemeMode = 'dark',
     initialMode: GraphicsMode = 'visuals'
   ) {
     this.themeMode = initialTheme;
     this.graphicsMode = initialMode;
+
+    const { pos: startPos, lookAt: startLook } = stage.camera.angled;
+    this.baseTargetPos.set(startPos.x, startPos.y, startPos.z);
+    this.cameraTargetLookAt.set(startLook.x, startLook.y, startLook.z);
+    this.currentLookAt.copy(this.cameraTargetLookAt);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0c0907');
@@ -109,12 +115,12 @@ export class SceneManager {
     this.scene.add(this.mistRim);
 
     this.flashLight = new THREE.PointLight(0xffc14d, 0, 18, 1.4);
-    this.flashLight.position.set(-1.15, 4.2, 0);
+    this.flashLight.position.set(stage.restRegion.centerX, 4.2, stage.restRegion.centerZ);
     this.scene.add(this.flashLight);
 
-    this.tableVisuals = createTableAndTrayVisuals(initialTheme, initialMode);
-    this.scene.add(this.tableVisuals.arenaGroup);
-    this.scene.add(this.tableVisuals.trayGroup);
+    this.stageVisuals = stage.buildVisuals(initialTheme, initialMode);
+    this.scene.add(this.stageVisuals.arenaGroup);
+    this.scene.add(this.stageVisuals.staging.group);
     this.scene.add(this.diceLayer);
 
     const { points, positions } = this.createEmberMotes();
@@ -260,7 +266,7 @@ export class SceneManager {
 
   public setThemeMode(mode: ThemeMode): void {
     this.themeMode = mode;
-    this.tableVisuals.setTheme(mode);
+    this.stageVisuals.setTheme(mode);
     this.applyLightingAndEnvironment();
   }
 
@@ -306,7 +312,7 @@ export class SceneManager {
     }
 
     // 3. Swap table/mat/leather textures & lighting rig
-    this.tableVisuals.setGraphicsMode(mode);
+    this.stageVisuals.setGraphicsMode(mode);
     this.applyLightingAndEnvironment();
   }
 
@@ -374,18 +380,25 @@ export class SceneManager {
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
     const zoomPullback = aspect < 1.35 ? (1.35 - aspect) * 6.5 : 0;
 
-    if (this.preset === 'overhead') {
-      this.baseTargetPos.set(1.1, 15.6 + zoomPullback, 0.9);
-      this.cameraTargetLookAt.set(1.1, 0.0, 0.15);
-    } else if (this.preset === 'closeup') {
-      const fx = this.focusOverride ? this.focusOverride.x : -1.15;
-      const fz = this.focusOverride ? this.focusOverride.z : 0.0;
-      this.baseTargetPos.set(fx + 0.2, 10.2, fz + 7.4);
-      this.cameraTargetLookAt.set(fx, 0.28, fz);
+    const rig = this.stage.camera;
+    if (this.preset === 'closeup') {
+      const fx = this.focusOverride ? this.focusOverride.x : rig.closeup.defaultFocus.x;
+      const fz = this.focusOverride ? this.focusOverride.z : rig.closeup.defaultFocus.z;
+      const o = rig.closeup.offset;
+      this.baseTargetPos.set(fx + o.x, o.y, fz + o.z);
+      this.cameraTargetLookAt.set(fx, rig.closeup.lookAtY, fz);
     } else {
-      this.baseTargetPos.set(1.1, 12.1 + zoomPullback * 0.85, 8.2 + zoomPullback * 0.6);
-      this.cameraTargetLookAt.set(1.1, 0.0, 0.35);
+      this.applyCameraPose(this.preset === 'overhead' ? rig.overhead : rig.angled, zoomPullback);
     }
+  }
+
+  private applyCameraPose(pose: CameraPose, zoomPullback: number): void {
+    this.baseTargetPos.set(
+      pose.pos.x + pose.pullback.x * zoomPullback,
+      pose.pos.y + pose.pullback.y * zoomPullback,
+      pose.pos.z + pose.pullback.z * zoomPullback
+    );
+    this.cameraTargetLookAt.set(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
   }
 
   public triggerCriticalFlash(kind: 'nat20' | 'nat1'): void {
