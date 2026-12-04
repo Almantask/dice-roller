@@ -40,9 +40,12 @@ export function createOakTableVisuals(
   const matTex = createSamogitianMatTextures(currentTheme, currentMode);
   const leatherTex = createElkLeatherTextures(currentMode);
 
+  // Performance mode drops the table's normal maps (flat shading, cheaper fragment shader)
+  const useNormalMaps = (): boolean => currentMode === 'visuals';
+
   const bogOakMat = new THREE.MeshStandardMaterial({
     map: oakTex.map,
-    normalMap: oakTex.normalMap,
+    normalMap: useNormalMaps() ? oakTex.normalMap : null,
     normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.66,
     metalness: 0.05,
@@ -50,7 +53,7 @@ export function createOakTableVisuals(
 
   const ashWoodMat = new THREE.MeshStandardMaterial({
     map: oakTex.map,
-    normalMap: oakTex.normalMap,
+    normalMap: useNormalMaps() ? oakTex.normalMap : null,
     normalScale: new THREE.Vector2(0.65, 0.65),
     color: new THREE.Color(currentTheme === 'light' ? '#d9bc9c' : '#ad8462'),
     roughness: 0.56,
@@ -71,7 +74,7 @@ export function createOakTableVisuals(
 
   const throwingMatMaterial = new THREE.MeshStandardMaterial({
     map: matTex.map,
-    normalMap: matTex.normalMap,
+    normalMap: useNormalMaps() ? matTex.normalMap : null,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughness: 0.88,
     metalness: 0.02,
@@ -79,7 +82,7 @@ export function createOakTableVisuals(
 
   const leatherMat = new THREE.MeshStandardMaterial({
     map: leatherTex.map,
-    normalMap: leatherTex.normalMap,
+    normalMap: useNormalMaps() ? leatherTex.normalMap : null,
     normalScale: new THREE.Vector2(0.8, 0.8),
     roughness: 0.74,
     metalness: 0.03,
@@ -132,13 +135,11 @@ export function createOakTableVisuals(
   ];
   const bracketGeom = new THREE.BoxGeometry(awt * 2.25, awh + 0.08, awt * 2.25);
   const rivetGeom = new THREE.SphereGeometry(0.075, 12, 8);
-  const brackets: THREE.Mesh[] = [];
   for (const [bx, bz] of cornerCoords) {
     const bracket = new THREE.Mesh(bracketGeom, bogIronMat);
     bracket.position.set(bx, awh * 0.5 - 0.02, bz);
-    bracket.castShadow = currentMode === 'visuals';
+    bracket.castShadow = true;
     arenaGroup.add(bracket);
-    brackets.push(bracket);
 
     const rivet = new THREE.Mesh(rivetGeom, bronzeRivetMat);
     rivet.position.set(bx, awh + 0.02, bz);
@@ -203,25 +204,21 @@ export function createOakTableVisuals(
     const nextMat = createSamogitianMatTextures(currentTheme, currentMode);
     const nextLeather = createElkLeatherTextures(currentMode);
 
+    const normals = useNormalMaps();
     bogOakMat.map = nextOak.map;
-    bogOakMat.normalMap = nextOak.normalMap;
+    bogOakMat.normalMap = normals ? nextOak.normalMap : null;
     ashWoodMat.map = nextOak.map;
-    ashWoodMat.normalMap = nextOak.normalMap;
+    ashWoodMat.normalMap = normals ? nextOak.normalMap : null;
     ashWoodMat.color.set(currentTheme === 'light' ? '#d9bc9c' : '#ad8462');
     throwingMatMaterial.map = nextMat.map;
-    throwingMatMaterial.normalMap = nextMat.normalMap;
+    throwingMatMaterial.normalMap = normals ? nextMat.normalMap : null;
     leatherMat.map = nextLeather.map;
-    leatherMat.normalMap = nextLeather.normalMap;
+    leatherMat.normalMap = normals ? nextLeather.normalMap : null;
 
     bogOakMat.needsUpdate = true;
     ashWoodMat.needsUpdate = true;
     throwingMatMaterial.needsUpdate = true;
     leatherMat.needsUpdate = true;
-
-    const detailedShadows = currentMode === 'visuals';
-    for (const b of brackets) {
-      b.castShadow = detailedShadows;
-    }
   };
 
   const setTheme = (theme: ThemeMode): void => {

@@ -27,14 +27,16 @@ describe('Performance & Graphics Modes Optimizations', () => {
       const perfTris = perfGeom.index!.count / 3;
       const coarseTris = coarseGeom.index!.count / 3;
 
-      // Performance mode cuts geometry cost by > 2.5x compared to Best Visuals
-      expect(perfTris).toBeLessThan(visTris * 0.45);
+      // Performance mode's single chamfer step cuts geometry cost by > 5x compared to Best Visuals
+      expect(perfTris).toBeLessThan(visTris * 0.2);
       // Coarse raycast proxy stays tiny (<= 36 triangles for d12 pentagons)
       expect(coarseTris).toBeLessThanOrEqual(36);
 
       // Indexed vertex count must be significantly smaller than unindexed triangle corners (count)
       expect(visGeom.getAttribute('position').count).toBeLessThan(visGeom.index!.count * 0.65);
-      expect(perfGeom.getAttribute('position').count).toBeLessThan(perfGeom.index!.count * 0.75);
+      // (a single chamfer step shares fewer vertices, but the mesh is still far smaller overall)
+      expect(perfGeom.getAttribute('position').count).toBeLessThan(perfGeom.index!.count * 0.9);
+      expect(perfGeom.getAttribute('position').count).toBeLessThan(visGeom.getAttribute('position').count * 0.35);
     }
   });
 

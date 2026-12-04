@@ -45,7 +45,7 @@ export function getCoarseRaycastGeometry(shape: BaseShapeKind): THREE.BufferGeom
  * Builds a watertight, indexed C1-smooth Minkowski sphere-swept rounded-fillet polyhedron geometry:
  * - Flat numbered faces sit on the EXACT Rapier collider support planes (zero floating/sinking)
  * - Indexed cylindrical fillets & spherical corner domes (~3x fewer vertices than unindexed soup)
- * - Adapts fillet tessellation by GraphicsMode (4 steps in Best Visuals, 2 steps in Performance)
+ * - Adapts fillet tessellation by GraphicsMode (4 steps in Best Visuals, a single chamfer step in Performance)
  * - Row 4 (bottom strip of the 5x5 PBR atlas) provides edge wear & grain on all fillets/corners
  */
 export function buildRoundedPolyhedronGeometry(
@@ -58,7 +58,7 @@ export function buildRoundedPolyhedronGeometry(
 
   const def = getPolyhedronDef(shape);
   const bevelFraction = shape === 'd4' ? 0.105 : shape === 'd6' ? 0.115 : 0.108;
-  const FILLET_STEPS = mode === 'performance' ? 2 : 4;
+  const FILLET_STEPS = mode === 'performance' ? 1 : 4;
 
   // All isohedral solids share a constant face support distance d0 = n_f . P_v
   const f0 = def.faces[0]!;

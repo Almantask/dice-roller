@@ -1183,9 +1183,9 @@ class SamogitianDiceApp {
       d.visual.root.position.copy(d.pos);
       d.visual.mesh.quaternion.copy(d.visualQuat);
 
-      // Grounding Contact Ambient-Occlusion Shadow beneath each die (culled when hidden!)
+      // Grounding Contact Ambient-Occlusion Shadow beneath each die (culled when hidden; none in Performance)
       const contactMat = d.visual.contactShadow.material as THREE.MeshBasicMaterial;
-      if (d.location === 'shaking' || !d.visual.root.visible) {
+      if (!isVisuals || d.location === 'shaking' || !d.visual.root.visible) {
         d.visual.contactShadow.visible = false;
       } else {
         const floorY =

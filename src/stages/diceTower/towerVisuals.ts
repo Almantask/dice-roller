@@ -50,10 +50,12 @@ export function createTowerVisuals(initialTheme: ThemeMode = 'dark', initialMode
 
   const oakTex = createBogOakPlankTextures(currentTheme, currentMode);
   const matTex = createSamogitianMatTextures(currentTheme, currentMode);
+  // Performance mode drops the wood and yard normal maps (flat shading, cheaper fragment shader)
+  const useNormalMaps = (): boolean => currentMode === 'visuals';
 
   const logMat = new THREE.MeshStandardMaterial({
     map: oakTex.map,
-    normalMap: oakTex.normalMap,
+    normalMap: useNormalMaps() ? oakTex.normalMap : null,
     normalScale: new THREE.Vector2(0.85, 0.85),
     roughness: 0.7,
     metalness: 0.04,
@@ -61,7 +63,7 @@ export function createTowerVisuals(initialTheme: ThemeMode = 'dark', initialMode
   const ashColor = (t: ThemeMode) => (t === 'light' ? '#d9bc9c' : '#ad8462');
   const ashMat = new THREE.MeshStandardMaterial({
     map: oakTex.map,
-    normalMap: oakTex.normalMap,
+    normalMap: useNormalMaps() ? oakTex.normalMap : null,
     normalScale: new THREE.Vector2(0.65, 0.65),
     color: new THREE.Color(ashColor(currentTheme)),
     roughness: 0.58,
@@ -72,7 +74,7 @@ export function createTowerVisuals(initialTheme: ThemeMode = 'dark', initialMode
   const bronzeMat = new THREE.MeshStandardMaterial({ color: new THREE.Color('#d49b47'), roughness: 0.26, metalness: 0.92 });
   const yardMat = new THREE.MeshStandardMaterial({
     map: matTex.map,
-    normalMap: matTex.normalMap,
+    normalMap: useNormalMaps() ? matTex.normalMap : null,
     normalScale: new THREE.Vector2(0.75, 0.75),
     roughness: 0.86,
     metalness: 0.02,
@@ -332,13 +334,14 @@ export function createTowerVisuals(initialTheme: ThemeMode = 'dark', initialMode
   const applyTextures = (): void => {
     const nextOak = createBogOakPlankTextures(currentTheme, currentMode);
     const nextMat = createSamogitianMatTextures(currentTheme, currentMode);
+    const normals = useNormalMaps();
     logMat.map = nextOak.map;
-    logMat.normalMap = nextOak.normalMap;
+    logMat.normalMap = normals ? nextOak.normalMap : null;
     ashMat.map = nextOak.map;
-    ashMat.normalMap = nextOak.normalMap;
+    ashMat.normalMap = normals ? nextOak.normalMap : null;
     ashMat.color.set(ashColor(currentTheme));
     yardMat.map = nextMat.map;
-    yardMat.normalMap = nextMat.normalMap;
+    yardMat.normalMap = normals ? nextMat.normalMap : null;
     logMat.needsUpdate = true;
     ashMat.needsUpdate = true;
     yardMat.needsUpdate = true;

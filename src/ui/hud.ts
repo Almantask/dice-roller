@@ -177,7 +177,7 @@ export class SamogitianHud {
               ✦ Mixed Set
             </button>
           </div>
-          <button class="icon-btn graphics-btn" id="btn-graphics" title="Switch between Best Visuals (refractive amber, soft shadows, hearth embers) and Performance Mode (single-pass shaders, lower poly/textures, zero idle GPU)">✦ Best Visuals</button>
+          <button class="icon-btn graphics-btn" id="btn-graphics" title="Switch between Best Visuals (refractive amber, soft shadows, hearth embers) and Performance Mode (no shadows, single-pass shaders, lower poly/textures, zero idle GPU)">✦ Best Visuals</button>
           <button class="icon-btn" id="btn-theme" title="Toggle Light (Sunlit Grove) and Dark (Sacred Hearth) Mode">☀ Light</button>
           <button class="icon-btn" id="btn-camera" title="Switch Camera Angle">View: Angled</button>
           <button class="icon-btn" id="btn-mute" title="Toggle Procedural Foley Audio">Sound: On</button>

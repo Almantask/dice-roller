@@ -77,10 +77,10 @@ export class SceneManager {
     setMaxTextureAnisotropy(this.renderer.capabilities.getMaxAnisotropy());
     this.renderer.setPixelRatio(this.computeTargetPixelRatio(initialMode));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
+    // Performance mode renders no shadow maps at all
+    this.renderer.shadowMap.enabled = initialMode !== 'performance';
     this.renderer.shadowMap.autoUpdate = false; // On-demand shadow updates (0ms cost when settled!)
-    this.renderer.shadowMap.type =
-      initialMode === 'performance' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     container.appendChild(this.renderer.domElement);
@@ -88,11 +88,10 @@ export class SceneManager {
     this.hemiLight = new THREE.HemisphereLight(0xffe7c4, 0x1b222c, 0.42);
     this.scene.add(this.hemiLight);
 
-    const shadowRes = initialMode === 'performance' ? 1024 : 2048;
     this.keySpot = new THREE.DirectionalLight(0xffe2b8, 2.25);
     this.keySpot.position.set(-4.8, 11.8, 4.8);
-    this.keySpot.castShadow = true;
-    this.keySpot.shadow.mapSize.set(shadowRes, shadowRes);
+    this.keySpot.castShadow = initialMode !== 'performance';
+    this.keySpot.shadow.mapSize.set(2048, 2048);
     this.keySpot.shadow.camera.near = 3.0;
     this.keySpot.shadow.camera.far = 24.0;
     this.keySpot.shadow.camera.left = -7.6;
@@ -283,23 +282,17 @@ export class SceneManager {
     this.renderer.setPixelRatio(this.computeTargetPixelRatio(mode));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
 
-    // 2. Update shadow map resolution & filter type cleanly
-    const targetShadowRes = mode === 'performance' ? 1024 : 2048;
-    const targetShadowType = mode === 'performance' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    const shadowTypeChanged = this.renderer.shadowMap.type !== targetShadowType;
-
-    if (this.keySpot.shadow.mapSize.x !== targetShadowRes) {
-      if (this.keySpot.shadow.map) {
+    // 2. Turn shadows off entirely in Performance mode (and back on in Best Visuals)
+    const shadowsOn = mode !== 'performance';
+    if (this.renderer.shadowMap.enabled !== shadowsOn) {
+      this.renderer.shadowMap.enabled = shadowsOn;
+      this.keySpot.castShadow = shadowsOn;
+      if (!shadowsOn && this.keySpot.shadow.map) {
+        // Free the shadow render target's GPU memory; three.js rebuilds it when shadows return
         this.keySpot.shadow.map.dispose();
         this.keySpot.shadow.map = null;
       }
-      this.keySpot.shadow.mapSize.set(targetShadowRes, targetShadowRes);
-      this.keySpot.shadow.needsUpdate = true;
-    }
-
-    if (shadowTypeChanged) {
-      this.renderer.shadowMap.type = targetShadowType;
-      // Ensure existing scene materials recompile for the new shadow filter & light count
+      // Shadow sampling is baked into each shader program: recompile every material
       this.scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.material) {

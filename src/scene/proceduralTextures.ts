@@ -15,7 +15,7 @@ export function setMaxTextureAnisotropy(maxAniso: number): void {
 }
 
 function getAnisotropyForMode(mode: GraphicsMode): number {
-  const desired = mode === 'performance' ? 2 : 8;
+  const desired = mode === 'performance' ? 1 : 8;
   return Math.min(desired, maxHardwareAnisotropy);
 }
 
@@ -1207,7 +1207,7 @@ export function createBogOakPlankTextures(
   const cached = OAK_TEX_CACHE.get(key);
   if (cached) return cached;
 
-  const size = mode === 'performance' ? 512 : 1024;
+  const size = mode === 'performance' ? 256 : 1024;
   const scale = size / 1024;
   const aniso = getAnisotropyForMode(mode);
 
@@ -1303,7 +1303,7 @@ export function createSamogitianMatTextures(
   const cached = MAT_TEX_CACHE.get(key);
   if (cached) return cached;
 
-  const physSize = mode === 'performance' ? 512 : 1024;
+  const physSize = mode === 'performance' ? 256 : 1024;
   const W = 1280;
   const H = 1024;
   const aniso = getAnisotropyForMode(mode);
@@ -1342,7 +1342,8 @@ export function createSamogitianMatTextures(
   hCtx.strokeStyle = 'rgb(196,196,196)';
   hCtx.lineWidth = 1.5;
 
-  const weaveStep = mode === 'performance' ? 8 : 5;
+  // Wider weave at the smaller Performance texture so the lines stay ~3px apart (no moiré)
+  const weaveStep = mode === 'performance' ? 16 : 5;
   ctx.beginPath();
   hCtx.beginPath();
   for (let x = 0; x < W; x += weaveStep) {
@@ -1468,10 +1469,10 @@ export function createElkLeatherTextures(mode: GraphicsMode = 'visuals'): {
   const cached = LEATHER_TEX_CACHE.get(mode);
   if (cached) return cached;
 
-  const w = mode === 'performance' ? 256 : 512;
-  const h = mode === 'performance' ? 512 : 1024;
+  const w = mode === 'performance' ? 128 : 512;
+  const h = mode === 'performance' ? 256 : 1024;
   const scale = w / 512;
-  const aniso = Math.min(mode === 'performance' ? 2 : 4, maxHardwareAnisotropy);
+  const aniso = Math.min(mode === 'performance' ? 1 : 4, maxHardwareAnisotropy);
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -1494,7 +1495,7 @@ export function createElkLeatherTextures(mode: GraphicsMode = 'visuals'): {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 1024);
 
-  const pebbleCount = mode === 'performance' ? 900 : 2200;
+  const pebbleCount = mode === 'performance' ? 400 : 2200;
   for (let i = 0; i < pebbleCount; i++) {
     const x = (i * 7919) % 512;
     const y = (i * 15401) % 1024;
