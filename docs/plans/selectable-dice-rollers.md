@@ -1,0 +1,231 @@
+# Plan: Selectable Rolling Stages (dice tower, bowl, horn cup …)
+
+Status: agreed · 2026-12-04
+
+## Goal
+
+Let the player choose **how** dice are rolled: the physical apparatus and its scene. The
+options are the current oak table, a dice tower, a rolling bowl, and so on. Dice, rules, scoring,
+history and the CSPRNG fairness core stay exactly as they are. Only the visualisation changes:
+the 3D scene, the physics geometry, the camera, and how a cast enters the scene.
+
+In this plan, one of these visualisations is called a **Rolling Stage** (*Metimo Vieta*).
+
+## Why it is not just a scene swap
+
+The fairness core works for any geometry. The outcome is committed by CSPRNG *before* physics runs, and
+physics only animates the path. But the oak table is hard-coded through `TABLE_LAYOUT` in about ten places:
+
+| Place | Table-specific assumption |
+|---|---|
+| `physics/rapierWorld.ts` `buildArenaStaticColliders` | floor, 4 walls and ceiling built from `TABLE_LAYOUT` |
+| `physics/fairPhysicsEngine.ts` `sanitizeThrowKinematics` | clamps start position into the arena and aims velocity at arena centre |
+| `simulateFairRollBatch` | clamps start positions to arena again; `nearWall` decides impact `surface` sound |
+| settle check | accepts only `0.08 < y < 1.35` (floor at y = 0); `MAX_SIM_STEPS = 540` (4.5 s) |
+| symmetry blend | `blendDurationSec = clamp(firstImpact × 0.9, 0.14, 0.24)`: needs ~0.14 s of free flight before the first contact |
+| `TrayShakeSimulator` (lines ~561, ~660) | pour target and tray floor from `TABLE_LAYOUT` |
+| `scene/tableAndTray.ts` | builds the bog-oak arena + Gelda tray visuals |
+| `input/interactionController.ts` | “is this over the arena?” thresholds |
+| `main.ts` (pour ~571, cast ~686, tray ~912/932) | spawn positions for cast/pour, floor height of resting dice |
+| `scene/sceneManager.ts` | camera presets are hand-placed for the table |
+
+## Architecture
+
+### `RollingStage` interface (new: `src/stages/stageTypes.ts`)
+
+```ts
+interface RollingStage {
+  id: StageId;                     // 'oak-table' | 'dice-tower' | 'rolling-bowl' | 'horn-cup'
+  name: string; balticName: string; description: string;
+
+  // ---- physics (headless, used by fairPhysicsEngine) ----
+  buildColliders(world, obstacles): void;          // replaces buildArenaStaticColliders
+  entryKinematics(spec, i, n): { pos; linVel; angVel }; // replaces sanitizeThrowKinematics (keeps crypto jitter + min spin)
+  isValidRest(pos, alignmentDot): boolean;         // replaces the hard-coded y/flatness check
+  classifySurface(pos): ImpactSurface;             // replaces nearWall → wood/leather/iron
+  maxSimSteps: number;                             // a tower needs longer than 4.5 s
+  restRegion: { center; halfExtents; floorY };     // where settled dice can rest; used for focus/camera
+
+  // ---- staging & input ----
+  castMethods: CastMethod[];                       // which of cast / shaken / thrown are available
+  castEntryPoint(i, n): Vector3;                   // where “Cast Selected” releases dice
+  pourEntryPoint?(i, n): Vector3;                  // shake-mode pour target
+  isOverRollArea(worldPoint): boolean;             // used by interactionController
+
+  // ---- visuals ----
+  buildVisuals(theme, graphicsMode): StageVisuals; // { group, setTheme, setGraphicsMode, update(dt), dispose }
+  cameraPresets: Record<CameraPreset, CameraPose>;
+}
+```
+
+- `TABLE_LAYOUT` becomes the private layout of the `oak-table` stage.
+- **Each stage brings its own staging area** (`stage.staging: StagingArea`, see below). The Gelda tray
+  becomes the oak table's staging area. The selection UX (click, Ctrl/Shift multi-select, Ctrl+A) stays shared:
+  it acts on die meshes and slot indices, not on the tray.
+### `StagingArea` interface (per stage)
+
+```ts
+interface StagingArea {
+  id: string; name: string; balticName: string;
+  capacity: number;                                 // must be ≥ MAX_PHYSICAL_DICE (30)
+  slotPositionInto(i, n, out): Vector3;             // replaces getTraySlotWorldPositionInto
+  restFloorY: number;                               // replaces TABLE_LAYOUT.trayFloorY in main.ts
+  buildVisuals(theme, graphicsMode): StagingVisuals; // { group, restPose, setTheme, setGraphicsMode, dispose }
+
+  // Shake Mode (optional: a stage without a shaker hides the Shake button and the `S` key)
+  shaker?: {
+    containerColliders(body): void;                 // kinematic container used by the shake simulator
+    holdOffset: Vector3;                            // replaces TrayShakeSimulator.trayOffset
+    pourPose(t01): { pos; quat };                   // replaces the hard-coded 0.42 s tray tilt in main.ts
+    pourDurationSec: number;
+    pourTarget(i, n): Vector3;                      // where the shaken dice are released into the stage
+  };
+
+  castTransfer(i, n): { from; to; durationSec };    // how “Cast Selected” carries dice from slot to entry point
+}
+```
+
+- `TrayShakeSimulator` becomes `ShakerSimulator`. It already drives the tray as a kinematic Rapier
+  body, so it only needs the container colliders, hold offset and pour target to come from `staging.shaker`
+  instead of `TABLE_LAYOUT`.
+- `SceneManager.tableVisuals.trayGroup` / `trayRestPos` become `stageVisuals.staging.group` / `restPose`.
+- Grab & flick still works from any staging area. Each stage decides what happens on release
+  (the tower drops the die into the hopper).
+
+- The stage registry is `src/stages/registry.ts` (`STAGES`, `getStage`, `DEFAULT_STAGE_ID = 'oak-table'`).
+- `simulateFairRollBatch(specs, obstacles, stage)` takes the stage. Commitment, proof digests,
+  symmetry conjugation and the retry loop stay unchanged.
+- Stages may add **moving colliders** (kinematic bodies with scripted poses) to the *fair* sim. Only the horn cup
+  needs them, because its dice start inside the horn as it tips. The sim samples the same script when it plays the
+  roll back, so playback stays deterministic. The other shakers (Gelda, kaušas, tošinė) are interactive only: their dice
+  enter the fair sim at `pourTarget` with the usual jitter, as Shake Mode does today.
+
+### Fairness invariants (every stage must keep these)
+
+1. Outcomes are committed before the first physics step. A stage can never cause a re-draw.
+2. Every throw still gets crypto jitter on entry and a random-axis spin of at least 19.5 rad/s. A stage may reshape
+   the entry, but it cannot remove the randomness.
+3. The airborne symmetry blend must finish before or during the first contacts. In the tower, the
+   **hopper and the top of the shaft down to the first baffle are solid wood**, and the lattice starts below it.
+   The blend (0.14–0.24 s) therefore happens out of sight, and only the locked rigid tumble shows through the slats.
+4. Anti-snookering stays: dice already resting in the stage's landing area become fixed obstacles.
+5. A cocked die still triggers a physics retry (up to 14 attempts), never a new outcome.
+
+## Candidate stages (all original, Samogitian-themed)
+
+| # | Stage | Staging area & shaker | What happens | Physics needs | Visual notes |
+|---|---|---|---|---|---|
+| 1 | **Oak Table** (*Alko Stalas*), existing | **Gelda** ashwood trough (current); shaken in place, tipped onto the table | current behaviour | none, extracted as is | unchanged |
+| 2 | **Dice Tower** (*Pilies Bokštas*) | dice wait on stepped **oak shelves** built into the tower's base; Shake Mode lifts them into a carved **kaušas** (ladle-scoop) that rattles and then tips into the hopper | dice drop into a hopper on top of a wooden hill-fort watchtower, rattle down 3–4 inner baffles, and roll out of an arched gate into a fenced landing yard | static colliders for shaft, angled baffles, exit ramp and yard; longer `maxSimSteps`; entry = small random jitter above the hopper | carved log tower with an iron-banded roof; **open lattice front** of oak slats below the first baffle so dice are seen tumbling down; the camera tilts from hopper to yard |
+| 3 | **Rolling Bowl** (*Medinis Dubuo*) | dice wait on a woven linen **rankšluostis** cloth beside the bowl; Shake Mode uses a lidless **birch-bark box** (*tošinė*) flung toward the rim | dice are flung against the rim of a turned wooden bowl, spiral around and settle on its flat base | flat-bottom floor + convex polygonal ring of tilted wall segments (avoids trimesh concave issues); `isValidRest` only on the flat base | lathe-turned maple with a carved sun-rosette rim; fits the overhead camera |
+| 4 | **Horn Cup** (*Ragų Taurė*) | dice wait in a carved **antler rack**; the horn itself is the shaker, and Cast puts the selected dice in the horn and tips it | dice are shaken in a mounted drinking-horn cup, which is then upended onto the table | kinematic cup collider (scripted shake + tip pose curve) on top of the oak-table colliders | uses the existing table plus an animated horn; the most theatrical stage |
+
+Order (decided): **Tower first.** It is the example you gave and it exercises the most of the interface
+(entry, long sim, a separate landing region, a hidden blend, camera). Bowl is cheap after that. Horn Cup
+needs kinematic colliders, so it comes last.
+
+## Selection UX
+
+- A **stage picker** in the HUD header: cards with a small illustration, the Lithuanian name, and a one-line
+  description, in the same style as the skin swatches. Keyboard: `T` cycles stages.
+- Switching is allowed only when no roll is in progress. A switch leaves Shake Mode if it is active, disposes and rebuilds
+  the stage and staging visuals, puts every die back in the new staging area's slots (selection and skins are kept),
+  and resets the camera to the stage's default preset.
+- The choice is saved in `localStorage` under the key `zemaiciu_kauliukai_stage_v1`, and the URL accepts `?stage=<id>`.
+- Cast methods the stage doesn't support are hidden in the HUD. For example, the tower has no free flick-throw:
+  a grabbed die released over the hopper is dropped into it instead.
+- History: add an optional `stageId` to `RollRecord`, shown as a small icon. It is display-only. Old records load fine.
+
+## Phases
+
+### Phase 0: Land in-flight work
+Commit the uncommitted graphics-mode changes (`proceduralTextures.ts`, `sceneManager.ts`,
+`tableAndTray.ts`, `types.ts`) so the refactor starts from a clean tree.
+
+### Phase 1: Extract the oak table as a stage (no behaviour change)
+- Create `src/stages/oakTable/` and move `TABLE_LAYOUT`, `buildArenaStaticColliders`,
+  `sanitizeThrowKinematics`, the settle check, surface classification, and `createTableAndTrayVisuals` into it.
+- Split the Gelda tray out of `tableAndTray.ts` into `src/stages/oakTable/geldaStaging.ts` as the first
+  `StagingArea`. It owns `getTraySlotWorldPositionInto`, the tray visuals, the shaker container colliders, and the
+  0.42 s tilt-pour pose that is currently inline in `main.ts`.
+- Rename `TrayShakeSimulator` to `ShakerSimulator` and feed it from `staging.shaker`.
+- Thread `stage` through `simulateFairRollBatch`, `InteractionController`, and the spawn and rest-height code in
+  `main.ts`. Replace `tableVisuals.trayGroup` / `trayRestPos` with the staging visuals, and move the camera presets into the stage.
+- **Exit criterion:** every existing test passes without edits, and the app looks and plays the same.
+
+### Phase 2: Registry, picker, switching
+- Stage registry, HUD picker, the saved key, `?stage=`, the switch flow (return dice, dispose/rebuild, reset camera), and `stageId` in history.
+- `StageVisuals.dispose()` frees geometries, materials and textures. Check that switching back and forth doesn't grow GPU memory.
+
+### Phase 3: Dice Tower
+- Colliders: hopper funnel, square shaft, 3–4 alternating baffles at about 30°, exit ramp, and a walled landing yard on the table.
+- Tune `entryKinematics` so dice don't jam: small random lateral velocity, the standard spin, and a 0.3 s stagger
+  between dice in a batch so they cascade instead of all entering at once.
+- Visuals: log-tower model built from Three.js primitives with the existing procedural oak/iron textures
+  and a torch-lit gate. Add a "follow" camera move from the hopper down to the yard during playback.
+- **Open lattice front:**
+  - *Physics:* the front is one solid invisible cuboid collider, so dice never catch on slat edges or slip through.
+    The slats are only visual.
+  - *Visuals:* vertical oak slats with diagonal cross-braces in a woven *vijtinė juosta* rhythm. The gaps are about
+    0.35 units, narrower than the smallest die (d4), so the lattice looks plausible.
+  - *Opaque top:* the hopper and the shaft above the first baffle are closed planks (see fairness invariant 3).
+  - *Lighting:* a warm point light inside the shaft so falling dice are lit through the gaps. Slats cast
+    shadows onto the dice in visuals mode only.
+  - *Performance mode:* replace the slats with one plane using an alpha-tested lattice texture (one draw call).
+  - *Camera:* the default tower preset faces the lattice at a slight angle. The follow camera keeps the falling dice
+    framed through the slats, then settles on the yard.
+  - *Picking:* the lattice meshes are excluded from `InteractionController` raycasts, so they never block die clicks.
+- **Staging: oak shelves + kaušas:**
+  - *Shelves:* three stepped oak ledges around the tower base with ten slots each (capacity 30). Each slot has a
+    shallow carved cup so dice sit upright and stay readable.
+  - *Cast:* selected dice hop one by one from their shelf slot into the hopper. `castTransfer` is a short arc of about
+    0.25 s, staggered to match the entry stagger.
+  - *Shake Mode:* selected dice are lifted into a carved **kaušas** that follows the mouse like the Gelda does today. The
+    shaker's colliders are a shallow rounded box plus a handle that doesn't collide. Pour = the kaušas tips over the hopper.
+  - *Grab & flick:* releasing a die over the hopper drops it in. Releasing it anywhere else returns it to its shelf.
+- Audio: hollow wooden “tok-tok” impacts inside the shaft. Add a `surface: 'tower'` impact type to `balticAudio.ts`.
+
+### Phase 4: Rolling Bowl
+- Polygonal ring colliders, flat-base rest check, a rim-flung entry, and the overhead camera.
+- Staging: a woven linen *rankšluostis* with a red geometric border, laid in a grid of slots. Shake Mode uses a lidless birch-bark
+  *tošinė* box, and the pour flings dice tangentially at the rim so they spiral.
+
+### Phase 5: Horn Cup (optional)
+- Kinematic body support in the sim (scripted pose curve sampled at 120 Hz), the shake/tip animation,
+  and reuse of the oak-table rest area.
+- Staging: a carved antler rack with pegged slots. The horn is both shaker and cast: Cast drops the selected dice into the
+  horn, plays a short scripted shake, then tips it inside the fair sim. Interactive Shake Mode drives the same horn by mouse.
+
+## Testing
+
+- **Parameterised stage test** (`tests/stages.test.ts`): for every registered stage, run N batches (1, 5 and 30 dice,
+  mixed kinds) and check that all of them settle inside `restRegion` within the retry budget, that every die's top face
+  matches its committed `faceIndex`, and that the sim never needs more than `maxSimSteps`.
+- **Jam test** for the tower: no die is still moving or stuck in the shaft when the batch ends.
+- **Staging test:** for every staging area, check that `capacity ≥ MAX_PHYSICAL_DICE`, that slot positions for n = 1..30
+  don't overlap (minimum spacing > the largest die's diameter), and that every slot lies inside the staging bounds.
+  For every shaker, check that a fully loaded shake-and-pour lands every die in the stage's entry region.
+- `antiGaming.test.ts`, `csprng.test.ts` and `symmetryGroups.test.ts` stay stage-independent and unchanged.
+  Add one anti-gaming case per stage: a zero-velocity drop still gets the minimum spin and jitter.
+- Manual check in `npm run dev`: switch stages mid-session, every cast method, light/dark mode, performance mode, and reload.
+
+## Risks
+
+- **Tower jams and cocked landings.** Narrow shafts and baffles cause more retries. Tune the geometry
+  until the parameterised test passes at a high rate. Every retry costs a full headless sim on the main thread.
+- **Sim time.** A 30-die tower batch at 120 Hz for about 7 s means heavier pre-simulation. If the pause before
+  playback becomes noticeable, move `simulateFairRollBatch` into a Web Worker. This is worth doing anyway, but it is a separate change.
+- **Phase 1 refactor size.** `TABLE_LAYOUT` is used in many places. Land Phase 1 as a pure move-and-wrap commit.
+- **Shake feel.** The Gelda's shake was tuned for a long trough. A small kaušas or tošinė holding 30 dice will overflow,
+  so each shaker needs its own tuning: container size, hold offset, damping, and possibly a lower dice cap in Shake Mode
+  only (larger pools fall back to Cast).
+- **Concave geometry.** Build the bowl and the tower from convex pieces (cuboids and convex hulls), not trimeshes, to keep collisions stable.
+
+## Open decisions
+
+1. ~~Tower visibility~~: **decided 2026-12-04: open lattice front**, with an opaque hopper and upper shaft (see Phase 3).
+2. ~~Shared tray or per-stage staging~~: **decided 2026-12-04: stage-specific staging**. See the `StagingArea` interface
+   and the staging column in the stage table.
+3. ~~First stage after the extraction~~: **decided 2026-12-04: Dice Tower** (Phase 3), then Rolling Bowl, then Horn Cup.
+
+All open decisions are settled. The plan is ready to start with Phase 0.
