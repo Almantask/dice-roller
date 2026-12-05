@@ -122,7 +122,8 @@ export interface StagingReleaseAnimation {
 }
 
 export interface StagingShaker {
-  /** Shown in the Shake Mode banner ("rattle dice in the …"). */
+  /** Shown in the Shake Mode banner ("rattle dice in the …"): `name` in English, `balticName` in Lithuanian. */
+  name: string;
   balticName: string;
   gravityY: number;
   /** World position of the container's floor centre at rest. */

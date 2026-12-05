@@ -26,6 +26,15 @@ describe('UI translations', () => {
     expect(t('mod.label', { value: '+3' }, 'lt')).toBe('Mod. +3');
   });
 
+  it('gives every Shake Mode container an English name', () => {
+    for (const stage of STAGES) {
+      const shaker = stage.staging.shaker;
+      if (!shaker) continue;
+      expect(shaker.name, stage.id).toBeTruthy();
+      expect(shaker.name, stage.id).not.toBe(shaker.balticName);
+    }
+  });
+
   it('describes every stage in Lithuanian', () => {
     for (const stage of STAGES) {
       expect(LT_STAGE_DESCRIPTIONS[stage.id], stage.id).toBeTruthy();

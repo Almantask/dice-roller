@@ -38,14 +38,14 @@ export const LT: Messages = {
   'fairness.button': 'Sąžiningumo įrodymas',
   'fairness.buttonTitle': 'Peržiūrėti CSPRNG sąžiningumą ir paleisti statistinį testą',
   'history.button': 'Metraštis',
-  'history.buttonTitle': 'Atverti išsaugotą metimų istoriją (Metimų metraštis)',
+  'history.buttonTitle': 'Atverti išsaugotą metimų metraštį',
 
   'shake.bannerTouch':
     'Purtymo režimas: {container} — braukite pirštu, kad kauliukai barškėtų · Bakstelėkite „{stage}“, kad išbertumėte!',
   'shake.bannerMouse':
     'Purtymo režimas: {container} — smarkiai judinkite pelę, kad kauliukai barškėtų · Spustelėkite „{stage}“ arba paspauskite tarpą, kad išbertumėte!',
 
-  'history.title': 'METIMŲ METRAŠTIS · Istorija',
+  'history.title': 'METIMŲ METRAŠTIS',
   'common.close': 'Uždaryti',
   'history.copyMarkdown': 'Kopijuoti Markdown',
   'history.copied': 'Nukopijuota!',
@@ -112,6 +112,8 @@ export const LT: Messages = {
   'result.nat20': '✦ PERKŪNO KIRTIS · NATŪRALUS 20 ✦',
   'result.nat1': '❖ VĖLIŲ ŠEŠĖLIS · NATŪRALUS 1 ❖',
   'result.mod': 'Mod.: {value}',
+  'd100.tensDie': '(dešimčių kauliukas)',
+  'd100.unitsFace': '(sienelė {face})',
   'method.cast': 'metimas',
   'method.shaken': 'papurtymas',
   'method.thrown': 'sviedimas',

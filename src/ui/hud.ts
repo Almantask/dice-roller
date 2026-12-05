@@ -96,6 +96,11 @@ function castMethodLabel(method: RollRecord['castMethod']): string {
   return t(`method.${method}` as MessageKey);
 }
 
+/** `n` with exactly `digits` decimals in the given locale (a decimal comma in Lithuanian), no grouping. */
+function fixed(n: number, digits: number, locale: string | undefined): string {
+  return n.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+}
+
 function signed(n: number): string {
   return n >= 0 ? `+${n}` : String(n);
 }
@@ -658,7 +663,7 @@ export class SamogitianHud {
     if (this.shownStageId !== vm.stageId) {
       this.shownStageId = vm.stageId;
       const stage = getStage(vm.stageId);
-      const container = stage.staging.shaker?.balticName ?? localName(stage.staging);
+      const container = localName(stage.staging.shaker ?? stage.staging);
       this.shakeBannerEl.textContent = t(isCoarsePointer() ? 'shake.bannerTouch' : 'shake.bannerMouse', {
         container,
         stage: localName(stage),
@@ -752,7 +757,12 @@ export class SamogitianHud {
                 : v.isCritFailure
                   ? 'fumble-val'
                   : '';
-            const extra = v.detail ? ` <small>${v.detail}</small>` : '';
+            const note = v.note
+              ? v.note.kind === 'tensDie'
+                ? t('d100.tensDie')
+                : t('d100.unitsFace', { face: v.note.face })
+              : v.detail;
+            const extra = note ? ` <small>${escapeHtml(note)}</small>` : '';
             return `<span class="${cls}">${v.label}${extra}</span>`;
           })
           .join(', ');
@@ -789,7 +799,7 @@ export class SamogitianHud {
 
     this.statsStripEl.innerHTML = `
       <div><div class="stat-cell-label">${t('history.statCasts')}</div><div class="stat-cell-val">${stats.totalCasts}</div></div>
-      <div><div class="stat-cell-label">${t('history.statD20Avg')}</div><div class="stat-cell-val">${stats.d20Mean ?? '—'}</div></div>
+      <div><div class="stat-cell-label">${t('history.statD20Avg')}</div><div class="stat-cell-val">${stats.d20Mean?.toLocaleString(getLocale()) ?? '—'}</div></div>
       <div><div class="stat-cell-label">${t('history.statNat20')}</div><div class="stat-cell-val" style="color:var(--crit-gold)">${stats.nat20Count}</div></div>
       <div><div class="stat-cell-label">${t('history.statNat1')}</div><div class="stat-cell-val" style="color:var(--crit-ash)">${stats.nat1Count}</div></div>
     `;
@@ -923,11 +933,11 @@ export class SamogitianHud {
           `  ${t('audit.row', {
             die: r.die.padEnd(5),
             df: String(r.df).padStart(2),
-            chi: r.chiSq.toFixed(2).padStart(6),
-            dev: r.maxDevPct.toFixed(2),
+            chi: fixed(r.chiSq, 2, locale).padStart(6),
+            dev: fixed(r.maxDevPct, 2, locale),
           })}`
       ),
-      `\n${t('audit.footer', { ms: audit.elapsedMs.toFixed(1) })}`,
+      `\n${t('audit.footer', { ms: fixed(audit.elapsedMs, 1, locale) })}`,
     ];
     this.auditOutputEl.textContent = lines.join('\n');
   }

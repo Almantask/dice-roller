@@ -121,7 +121,9 @@ export interface EvaluatedGroupResult {
     dropped?: boolean;
     isCritSuccess?: boolean;
     isCritFailure?: boolean;
-    detail?: string; // e.g. "(40 + 7)" for d100
+    detail?: string; // Language-neutral note, e.g. "(40 + 7)" for a paired d100
+    /** Translated note for a d10 of a d100 pair thrown on its own (shown in place of `detail`). */
+    note?: { kind: 'tensDie' } | { kind: 'unitsFace'; face: string };
   }[];
   subtotal: number;
 }

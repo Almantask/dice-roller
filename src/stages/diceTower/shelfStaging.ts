@@ -31,6 +31,7 @@ const SCOOP_WALL = 0.22;
  * lidded box (so vigorously shaken dice stay in); the handle never collides.
  */
 export const KAUSAS_SHAKER: StagingShaker = {
+  name: 'Carved Scoop',
   balticName: 'Kaušas',
   gravityY: -26.0,
   restPos: new THREE.Vector3(L.scoopRestX, L.scoopRestY, L.scoopRestZ),

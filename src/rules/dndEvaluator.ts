@@ -225,7 +225,7 @@ export function evaluateRollBatch(input: EvaluateBatchInput): RollRecord {
       d100Values.push({
         value: tens.rawValue,
         label: tens.label,
-        detail: '(tens die)',
+        note: { kind: 'tensDie' },
       });
     }
   }
@@ -238,7 +238,7 @@ export function evaluateRollBatch(input: EvaluateBatchInput): RollRecord {
       d100Values.push({
         value: standaloneVal,
         label: String(standaloneVal),
-        detail: `(${unit.label} face)`,
+        note: { kind: 'unitsFace', face: unit.label },
       });
     }
   }

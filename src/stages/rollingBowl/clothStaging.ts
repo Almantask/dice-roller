@@ -32,6 +32,7 @@ const BOX_WALL = 0.16;
  * vigorously shaken dice stay in. Poured dice hop onto the near rim and are flung round the bowl.
  */
 export const TOSINE_SHAKER: StagingShaker = {
+  name: 'Birch-Bark Box',
   balticName: 'Tošinė',
   gravityY: -26.0,
   restPos: new THREE.Vector3(L.boxRestX, L.tableTopY + 0.12, L.boxRestZ),

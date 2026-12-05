@@ -87,7 +87,7 @@ export const EN = {
   'shake.overCapacity': 'This shaker holds up to {max} dice — Cast larger pools instead',
 
   'dock.selectAll': 'Select All',
-  'dock.selectAllTitle': 'Select all dice in Gelda tray (Ctrl+A)',
+  'dock.selectAllTitle': 'Select all staged dice (Ctrl+A)',
   'dock.gatherHtml': 'Gather<span class="wide-label"> to Tray</span>',
   'dock.gatherTitle': 'Gather table dice back into tray',
   'dock.clearHtml': 'Clear<span class="wide-label"> Pool</span>',
@@ -109,6 +109,8 @@ export const EN = {
   'result.nat20': '✦ PERKŪNO KIRTIS · NATURAL 20 ✦',
   'result.nat1': '❖ VĖLIŲ ŠEŠĖLIS · NATURAL 1 ❖',
   'result.mod': 'Mod: {value}',
+  'd100.tensDie': '(tens die)',
+  'd100.unitsFace': '({face} face)',
   'method.cast': 'cast',
   'method.shaken': 'shaken',
   'method.thrown': 'thrown',
