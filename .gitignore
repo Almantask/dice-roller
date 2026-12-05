@@ -2,3 +2,5 @@ node_modules/
 dist/
 .vite/
 *.local
+.claude/worktrees/
+.claude/settings.local.json
