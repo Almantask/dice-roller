@@ -62,7 +62,7 @@ export interface StagePhysics {
   /** Whether a settled die counts as a valid (not cocked, not escaped, inside the rest region) rest. */
   isValidRest(pos: { x: number; y: number; z: number }, alignmentDot: number): boolean;
   /**
-   * Scripted moving apparatus (e.g. a horn that shakes and tips), simulated as kinematic bodies.
+   * Scripted moving apparatus (e.g. a cup that shakes and tips), simulated as kinematic bodies.
    * The script is a fixed function of time and batch size (no randomness), so playback replays it
    * exactly from the same clock.
    */

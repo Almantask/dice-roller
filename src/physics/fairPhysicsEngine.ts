@@ -205,7 +205,7 @@ export function simulateFairRollBatch(
       qb[3] = spec.startVisualQuat.w;
     }
 
-    // Scripted kinematic apparatus (e.g. the horn cup): posed from the same clock as playback
+    // Scripted kinematic apparatus (no current stage uses one): posed from the same clock as playback
     const script = physics.kinematicScript;
     const kinematicBodies: RAPIER.RigidBody[] = [];
     const scriptEndSec = script ? script.durationSec(dieCount) : 0;

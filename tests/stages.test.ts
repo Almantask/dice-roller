@@ -7,8 +7,6 @@ import { MAX_PHYSICAL_DICE } from '../src/rules/dndEvaluator';
 import { TOWER_LAYOUT } from '../src/stages/diceTower/layout';
 import { DICE_TOWER_STAGE } from '../src/stages/diceTower';
 import { ROLLING_BOWL_STAGE } from '../src/stages/rollingBowl';
-import { HORN_CUP_STAGE } from '../src/stages/hornCup';
-import { CUP_REST_POS, VOLLEY_PERIOD_SEC, VOLLEY_SIZE, cupPoseAt, hornScriptDurationSec } from '../src/stages/hornCup/layout';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -197,42 +195,4 @@ describe('Rolling bowl', () => {
       obstacles
     );
   });
-});
-
-describe('Horn cup', () => {
-  const stage = HORN_CUP_STAGE;
-  beforeAll(async () => {
-    await initRapier();
-  });
-
-  it('rests upright, tips 120° about its lip to pour, and is back at rest when the script ends', () => {
-    const pos = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
-    const up = new THREE.Vector3();
-    cupPoseAt(0, 8, pos, quat);
-    expect(pos.distanceTo(CUP_REST_POS)).toBeLessThan(1e-6);
-    // Held fully tipped between the tip and the return (2.6-3.2 s into the volley)
-    cupPoseAt(2.9, 8, pos, quat);
-    up.set(0, 1, 0).applyQuaternion(quat);
-    expect(THREE.MathUtils.radToDeg(Math.acos(up.y))).toBeCloseTo(120, 0);
-    expect(up.x).toBeLessThan(0); // the mouth faces the table (-x)
-    cupPoseAt(hornScriptDurationSec(20), 20, pos, quat);
-    expect(pos.distanceTo(CUP_REST_POS)).toBeLessThan(1e-6);
-    expect(Math.abs(quat.w)).toBeCloseTo(1, 6);
-  });
-
-  it('loads large casts in volleys and pours a full 30-die pool onto the table', () => {
-    const n = MAX_PHYSICAL_DICE;
-    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
-      id: `horn-${i}`,
-      kind: KINDS[i % KINDS.length]!,
-      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
-      startVisualQuat: new THREE.Quaternion(),
-    }));
-    const batch = expectAllSettled(stage, specs);
-    // Each volley of VOLLEY_SIZE dice enters one script period after the previous one
-    const d = batch.tracks.map((t) => t.entryDelaySec);
-    expect(d[VOLLEY_SIZE]! - d[0]!).toBeCloseTo(VOLLEY_PERIOD_SEC, 2);
-    expect(batch.durationSec).toBeGreaterThanOrEqual(hornScriptDurationSec(n));
-  }, 60_000);
 });

@@ -154,6 +154,6 @@ export interface CollisionImpactEvent {
   y: number;
   z: number;
   intensity: number; // 0..1 normalized impact speed
-  surface: 'wood' | 'leather' | 'iron' | 'die' | 'tower' | 'bowl' | 'horn';
+  surface: 'wood' | 'leather' | 'iron' | 'die' | 'tower' | 'bowl';
   dieKind: PhysicalDieKind;
 }

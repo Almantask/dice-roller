@@ -1083,7 +1083,7 @@ class SamogitianDiceApp {
         }
       }
     } else if (this.activeRoll && this.stage.physics.kinematicScript) {
-      // Scripted apparatus (e.g. the horn cup): replay its pose on the same clock as the dice
+      // Scripted apparatus (no current stage uses one): replay its pose on the same clock as the dice
       hasMotion = true;
       shadowsMoved = true;
       const script = this.stage.physics.kinematicScript;

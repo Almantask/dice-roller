@@ -97,9 +97,7 @@ export class BalticAudioEngine {
           ? 610 // Hollow "tok-tok" inside the wooden shaft
           : event.surface === 'bowl'
             ? 760 // Ringing turned maple
-            : event.surface === 'horn'
-              ? 520 // Dull rattle inside the drinking horn
-              : event.surface === 'iron'
+            : event.surface === 'iron'
           ? 1850
           : event.surface === 'die'
             ? 1650
@@ -124,11 +122,9 @@ export class BalticAudioEngine {
           ? 7.5
           : event.surface === 'bowl'
             ? 9.5
-            : event.surface === 'horn'
-              ? 4.2
-              : isResonant
-                ? 5.5
-                : 3.2;
+            : isResonant
+              ? 5.5
+              : 3.2;
 
     const noiseGain = this.ctx.createGain();
     noiseGain.gain.setValueAtTime(gainVal, now);
@@ -149,9 +145,7 @@ export class BalticAudioEngine {
           ? 172
           : event.surface === 'bowl'
             ? 196
-            : event.surface === 'horn'
-              ? 158
-              : 230) *
+            : 230) *
       pitchScale *
       skinMult;
     osc.frequency.setValueAtTime(knockFreq * 1.35, now);

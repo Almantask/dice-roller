@@ -213,7 +213,11 @@ Commit the uncommitted graphics-mode changes (`proceduralTextures.ts`, `sceneMan
   onto the rim (0.4 s); a flick starts where it was released.
 - Settles 6, 20 and 30-die casts with 0 bad batches in 12 each.
 
-### Phase 5: Horn Cup (optional)
+### Phase 5: Horn Cup (optional), removed 2026-12-05
+
+**Removed 2026-12-05:** the Horn Cup is no longer a selectable stage. Its code was deleted; the generic
+`StagePhysics.kinematicScript` support it introduced stays, unused. Notes below are kept for history.
+
 - Kinematic body support in the sim (scripted pose curve sampled at 120 Hz), the shake/tip animation,
   and reuse of the oak-table rest area.
 - Staging: a carved antler rack with pegged slots. The horn is both shaker and cast: Cast drops the selected dice into the

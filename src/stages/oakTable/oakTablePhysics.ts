@@ -19,8 +19,6 @@ const NEAR_WALL_X = HW - 0.85;
 const NEAR_WALL_Z = HD - 0.85;
 
 export interface OakTableColliderOptions {
-  /** Top of the right (+X) wall; default is full height. Lowered where a horn pours over it. */
-  rightWallTopY?: number;
   /** Underside of the containment ceiling (default 9.1). */
   ceilingY?: number;
 }
@@ -64,10 +62,9 @@ export function buildOakTableColliders(
       .setFriction(0.34)
       .setRestitution(0.54)
   );
-  const rightHalfH = opts.rightWallTopY !== undefined ? (opts.rightWallTopY + 0.2) * 0.5 : wallHalfH;
   world.createCollider(
-    RAPIER.ColliderDesc.cuboid(WT, rightHalfH, HD + WT * 2)
-      .setTranslation(CX + HW + WT, rightHalfH - 0.2, CZ)
+    RAPIER.ColliderDesc.cuboid(WT, wallHalfH, HD + WT * 2)
+      .setTranslation(CX + HW + WT, wallHalfH - 0.2, CZ)
       .setFriction(0.34)
       .setRestitution(0.54)
   );
