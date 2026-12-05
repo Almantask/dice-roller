@@ -2,6 +2,8 @@ import './ui/styles.css';
 import * as THREE from 'three';
 import { BalticAudioEngine } from './audio/balticAudio';
 import { InteractionController } from './input/interactionController';
+import { MotionCastController, type MotionRelease } from './input/motionCastController';
+import { knock } from './input/haptics';
 import {
   type DieThrowSpec,
   type PreSimulatedRollBatch,
@@ -27,10 +29,11 @@ import {
 } from './scene/diceMeshes';
 import { SceneManager } from './scene/sceneManager';
 import { DEFAULT_STAGE, STAGES, getStage } from './stages/registry';
-import type { RollingStage } from './stages/stageTypes';
+import type { RollingStage, ShakerRelease } from './stages/stageTypes';
 import { RollHistoryStore } from './state/rollHistory';
 import type {
   CastMethod,
+  CollisionImpactEvent,
   DiceMaterialSkin,
   DicePoolCounts,
   GraphicsMode,
@@ -41,11 +44,22 @@ import type {
   ThemeMode,
 } from './types';
 import { SamogitianHud } from './ui/hud';
+import { MotionHint, type MotionHintState } from './ui/motionHint';
 
 const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
 const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
 const STAGE_STORAGE_KEY = 'zemaiciu_kauliukai_stage_v1';
 const STAGE_URL_PARAM = 'stage';
+/** The phone app opens on the motion-cast stage until the player picks another. */
+const NATIVE_DEFAULT_STAGE_ID = 'open-table';
+/** Shortest gap between two haptic knocks from dice rattling in the tray (ms). */
+const HAPTIC_MIN_GAP_MS = 50;
+
+/** True inside the Capacitor Android/iOS shell (not in a browser). */
+function isNativeApp(): boolean {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
 
 type DieLocation = 'tray' | 'shaking' | 'rolling' | 'table' | 'grabbed';
 
@@ -96,6 +110,9 @@ class SamogitianDiceApp {
   private trayShaker = new ShakerSimulator();
   private hud!: SamogitianHud;
   private interaction!: InteractionController;
+  private motion!: MotionCastController;
+  private motionHint!: MotionHint;
+  private lastHapticMs = 0;
 
   private dice: RuntimeDie[] = [];
   private diceById = new Map<string, RuntimeDie>();
@@ -118,6 +135,10 @@ class SamogitianDiceApp {
   private readonly tempGrabQuat = new THREE.Quaternion();
   private readonly tempHopStart = new THREE.Vector3();
   private readonly tempHopQuat = new THREE.Quaternion();
+  private readonly tempReleasePos = new THREE.Vector3();
+  private readonly tempReleaseQuat = new THREE.Quaternion();
+  private readonly frameMin = new THREE.Vector3();
+  private readonly frameMax = new THREE.Vector3();
 
   // Active roll playback state
   private activeRoll: {
@@ -207,6 +228,20 @@ class SamogitianDiceApp {
       },
       this.stage.input
     );
+
+    this.motion = new MotionCastController({
+      onPickUp: () => this.motionPickUp(),
+      onCast: (release) => this.motionCast(release),
+      onPutDown: () => {
+        if (this.shakeModeActive) this.stopShakeModeToTray();
+      },
+    });
+    this.motionHint = new MotionHint(hudRoot, () => {
+      this.audio.unlock();
+      if (!this.motion.isReceiving) void this.motion.requestAccess();
+    });
+    // Android sends readings straight away; iOS only after a tap grants access (the hint offers it)
+    this.motion.listen();
 
     // Stage an inviting starter Samogitian D&D pool: 1d20 + 1d8 + 2d6 + 1d4 (all selected & ready)
     const starter = createEmptyPoolCounts();
@@ -509,6 +544,7 @@ class SamogitianDiceApp {
       d.critStatus = 'none';
     }
     this.sceneManager.setFollowFocusY(null);
+    this.sceneManager.setFrameBounds(null);
     this.hud.hideRollResult();
     this.relayoutTraySlots();
     this.syncHud();
@@ -631,7 +667,9 @@ class SamogitianDiceApp {
     const fromUrl = new URLSearchParams(window.location.search).get(STAGE_URL_PARAM);
     if (fromUrl && STAGES.some((s) => s.id === fromUrl)) return getStage(fromUrl);
     try {
-      return getStage(window.localStorage.getItem(STAGE_STORAGE_KEY));
+      const saved = window.localStorage.getItem(STAGE_STORAGE_KEY);
+      if (!saved && isNativeApp()) return getStage(NATIVE_DEFAULT_STAGE_ID);
+      return getStage(saved);
     } catch {
       return DEFAULT_STAGE;
     }
@@ -750,7 +788,7 @@ class SamogitianDiceApp {
     this.syncHud();
   }
 
-  private pourFromShakeMode(): void {
+  private pourFromShakeMode(release?: ShakerRelease): void {
     if (!this.shakeModeActive || this.activeRoll) return;
 
     const shakingDice = this.dice.filter((d) => d.location === 'shaking');
@@ -765,18 +803,110 @@ class SamogitianDiceApp {
 
     const shaker = this.stage.staging.shaker!;
     const specs: DieThrowSpec[] = shakingDice.map((d, idx) => {
-      const { startPos, preferredVelocity } = shaker.pourThrow(idx, d);
+      const { startPos, preferredVelocity } = shaker.pourThrow(idx, d, release);
+      const preferredSpin = d.lastShakeSpin.clone();
+      if (release) preferredSpin.add(release.spin);
       return {
         id: d.id,
         kind: d.kind,
         startPos,
         startVisualQuat: d.visualQuat.clone(),
         preferredVelocity,
-        preferredSpin: d.lastShakeSpin.clone(),
+        preferredSpin,
       };
     });
 
     this.beginRollExecution(shakingDice, specs, 'shaken', true);
+  }
+
+  // --- Phone motion: the phone is the tray ---
+
+  /**
+   * The phone was shaken while the tray rests. Dice left on the table are first gathered back into
+   * the tray (keep shaking to pick it up); otherwise every die in the tray is picked up to be cast.
+   */
+  private motionPickUp(): boolean {
+    if (this.activeRoll || this.dice.some((d) => d.location === 'grabbed')) return false;
+    if (this.shakeModeActive) return true;
+    if (!this.stage.staging.shaker) return false;
+
+    if (this.dice.some((d) => d.location === 'table')) {
+      this.returnAllToTray();
+      return false;
+    }
+    if (!this.dice.some((d) => d.location === 'tray')) return false;
+
+    this.audio.unlock();
+    for (const d of this.dice) {
+      if (d.location === 'tray' && !d.isTemporaryAdvantageExtra) d.selected = true;
+    }
+    this.syncPairedSelection();
+    this.toggleShakeMode();
+    if (this.shakeModeActive) this.vibrate(0.35);
+    return this.shakeModeActive;
+  }
+
+  private motionCast(release: MotionRelease): void {
+    if (!this.shakeModeActive || this.activeRoll) return;
+    this.vibrate(0.55 + release.strength * 0.45);
+    this.pourFromShakeMode({ velocity: release.velocity, spin: release.spin });
+  }
+
+  /** A knock in the hand (0..1 strength), only while the phone's motion drives the tray. */
+  private vibrate(strength: number): void {
+    if (!this.motion.isReceiving) return;
+    const now = performance.now();
+    if (now - this.lastHapticMs < HAPTIC_MIN_GAP_MS) return;
+    this.lastHapticMs = now;
+    knock(strength);
+  }
+
+  /** How hard a die's knock inside the shaken tray is felt; 0 for none. */
+  private static shakeKnockStrength(ev: CollisionImpactEvent): number {
+    // Every die striking a wall is felt, harder hits more; dice clicking together or
+    // landing on the floor are only felt when they hit hard.
+    if (ev.contact === 'wall') return 0.2 + ev.intensity * 1.1;
+    if (ev.intensity > 0.45) return ev.intensity * 0.5;
+    return 0;
+  }
+
+  private updateMotionHint(): void {
+    let state: MotionHintState = null;
+    const shaker = this.stage.staging.shaker;
+    if (shaker && !this.activeRoll && MotionCastController.isAvailable()) {
+      if (!this.motion.isReceiving) {
+        // A touch device with sensors gated behind a permission (iOS): offer the tap that allows it
+        if (MotionCastController.needsPermission() && window.matchMedia?.('(pointer: coarse)').matches) state = 'enable';
+      } else {
+        if (this.shakeModeActive) state = 'shaking';
+        else if (this.dice.some((d) => d.location === 'table')) state = 'gather';
+        else if (this.dice.some((d) => d.location === 'tray')) state = 'idle';
+      }
+    }
+    this.motionHint.set(state);
+  }
+
+  /** Keeps every die of the current roll (or every settled die) in the frame-all camera's view. */
+  private updateFrameBounds(): void {
+    if (!this.stage.camera.frameAll) return;
+    let count = 0;
+    this.frameMin.set(Infinity, Infinity, Infinity);
+    this.frameMax.set(-Infinity, -Infinity, -Infinity);
+    for (const d of this.dice) {
+      if (d.location !== 'rolling' && d.location !== 'table') continue;
+      // While a roll plays, frame its dice; once settled, frame everything on the table
+      if (this.activeRoll && d.location !== 'rolling') continue;
+      // Ignore a die that has fallen off an open table (only on a failed last trial)
+      if (d.pos.y < -1.5) continue;
+      this.frameMin.min(d.pos);
+      this.frameMax.max(d.pos);
+      count += 1;
+    }
+    if (count === 0) {
+      this.sceneManager.setFrameBounds(null);
+    } else {
+      this.sceneManager.setFrameBounds(this.frameMin, this.frameMax);
+    }
   }
 
   // --- Single-Die Mouse Grab & Flick ---
@@ -1065,10 +1195,20 @@ class SamogitianDiceApp {
       hasMotion = true;
       shadowsMoved = true;
       const offsets = this.interaction.getShakeOffsets();
-      const shakeState = this.trayShaker.step(dtSec, offsets.x, offsets.z, (ev) => {
-        const hitSkin = ev.dieId ? (this.diceById.get(ev.dieId)?.skin ?? this.skin) : this.skin;
-        this.audio.playImpact(ev, hitSkin);
-      });
+      const motionTarget = this.motion.isReceiving ? this.motion.getTrayTarget() : null;
+      const shakeState = this.trayShaker.step(
+        dtSec,
+        offsets.x + (motionTarget?.offsetX ?? 0),
+        offsets.z + (motionTarget?.offsetZ ?? 0),
+        (ev) => {
+          const hitSkin = ev.dieId ? (this.diceById.get(ev.dieId)?.skin ?? this.skin) : this.skin;
+          this.audio.playImpact(ev, hitSkin);
+          // Feel the dice knock against the tray in your hand
+          const strength = SamogitianDiceApp.shakeKnockStrength(ev);
+          if (strength > 0) this.vibrate(strength);
+        },
+        motionTarget ?? undefined
+      );
       trayGroup.position.copy(shakeState.trayWorldPos);
       trayGroup.quaternion.copy(shakeState.trayWorldQuat);
 
@@ -1102,9 +1242,13 @@ class SamogitianDiceApp {
       this.stage.staging.releaseAnimation.poseInto(
         this.activeRoll.trayPourAnimSec,
         trayRest,
-        trayGroup.position,
-        trayGroup.quaternion
+        this.tempReleasePos,
+        this.tempReleaseQuat
       );
+      // Blend in from wherever the container was (a shaken tray is lifted and tilted), not a snap
+      const blend = Math.min(1, dtSec * 18);
+      trayGroup.position.lerp(this.tempReleasePos, blend);
+      trayGroup.quaternion.slerp(this.tempReleaseQuat, blend);
     } else if (
       trayGroup.position.distanceToSquared(trayRest) > 1e-6 ||
       Math.abs(trayGroup.quaternion.w) < 0.999999
@@ -1160,6 +1304,13 @@ class SamogitianDiceApp {
         this.finalizeActiveRoll();
       }
     }
+
+    // 2b. Frame-all camera and the phone's motion phase
+    this.updateFrameBounds();
+    if (this.motion.isEnabled) {
+      this.motion.setPhase(this.activeRoll ? 'busy' : this.shakeModeActive ? 'shaking' : 'idle');
+    }
+    this.updateMotionHint();
 
     // 3. Sync 3D visual transforms, selection rings & critical pillars (zero allocations!)
     const permanentCount = this.permanentDiceCount;

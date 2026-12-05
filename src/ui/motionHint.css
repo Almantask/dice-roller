@@ -1,0 +1,49 @@
+.motion-hint {
+  align-self: center;
+  margin-top: 8px;
+  margin-bottom: auto;
+  max-width: calc(100vw - 24px);
+  padding: 7px 16px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 209, 102, 0.55);
+  background: rgba(24, 17, 12, 0.82);
+  color: #fff3dc;
+  font: 600 0.78rem/1.3 Inter, system-ui, sans-serif;
+  letter-spacing: 0.01em;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+/* The phone drives the tray: its hint replaces the mouse/finger Shake Mode banner */
+:root[data-motion-shaking] .shake-banner {
+  display: none !important;
+}
+
+.motion-hint[hidden] {
+  display: none;
+}
+
+.motion-hint.active {
+  background: rgba(142, 41, 32, 0.92);
+  border-color: var(--crit-gold, #ffd166);
+  animation: motionHintGlow 1.2s infinite alternate;
+}
+
+.motion-hint.action {
+  background: rgba(214, 140, 40, 0.95);
+  color: #1d1209;
+}
+
+@keyframes motionHintGlow {
+  from {
+    box-shadow: 0 0 8px rgba(245, 166, 56, 0.3);
+  }
+  to {
+    box-shadow: 0 0 20px rgba(245, 166, 56, 0.75);
+  }
+}
+
+:root[data-graphics='performance'] .motion-hint.active {
+  animation: none;
+}

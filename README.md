@@ -34,6 +34,30 @@ npm test          # Run CSPRNG chi-squared, SO(3) symmetry, anti-gaming & histor
 npm run build     # Type-check and build production bundle
 ```
 
+## Android App (motion casting)
+
+The same app, with the same Rapier physics and CSPRNG fairness, ships as an Android app through [Capacitor](https://capacitorjs.com/). It opens on the **Open Table** (*Tuščias Stalas*) stage: a long bare table with no rails, with the dice lying in a hand-held ashwood tray (*Padėklas*).
+
+- **The phone is the tray.** Shake the phone to pick the tray up, then keep shaking to rattle the dice. You feel them knock against the tray through haptics. Tilting the phone tilts the tray.
+- **Cast like a real cast.** Swing the phone towards the table and flick your wrist. The dice leave at the release point with your hand's speed and aim. Tipping the tray steeply forward pours them out instead.
+- **Follow camera.** The camera follows the cast and keeps every die in frame while the dice roll, then frames all of them where they settled.
+- After a roll, shake once to gather the dice back into the tray, then shake again to pick it up. If you hold the phone still for 3 s, the tray goes back down.
+
+```bash
+npm run android:release   # web build → cap sync → signed release APK
+npm run android:open      # open the project in Android Studio
+```
+
+The APK is written to `android/app/build/outputs/apk/release/app-release.apk`. The build uses Android Studio's bundled JDK automatically when `JAVA_HOME` is older than Java 17.
+
+### Updates install over the old version
+
+Android only installs a new APK as an update, keeping the roll history, when all three of these hold:
+
+1. **The application id stays the same.** It is `lt.zemaitija.kauliukai` in `capacitor.config.json`. Never change it.
+2. **Every build is signed with the same key.** The release key lives outside the repo at `~/.android-keys/dice-roller/` (`release.jks` + `keystore.properties`). You can point `DICE_ROLLER_KEYSTORE_PROPERTIES` at another location. **Back this folder up.** If it is lost, no future build can update an installed copy.
+3. **`versionCode` goes up.** It is the number of minutes since 2026-01-01 UTC at build time, so each build is newer than the last. You can override it with `-PversionCode=N`.
+
 ## CI/CD Pipeline
 
 - **CI (`.github/workflows/ci.yml`)**: Runs on every push and pull request to `main` — executes `npm ci`, TypeScript typechecking, the full Vitest fairness & physics test suite, production Vite build, and uploads the `dist/` artifact.

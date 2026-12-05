@@ -49,6 +49,11 @@ export interface EntryKinematics {
 export interface StagePhysics {
   gravityY: number;
   maxSimSteps: number;
+  /**
+   * A die below this height can never come to a valid rest (it fell off an open table): the trial
+   * is abandoned at once instead of simulated to the end. Omit for a closed apparatus.
+   */
+  lostBelowY?: number;
   /** Static colliders of the apparatus, plus the locked anti-snookering obstacles. */
   buildColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void;
   /**
@@ -138,11 +143,33 @@ export interface StagingShaker {
   buildContainerColliders(world: RAPIER.World, body: RAPIER.RigidBody): void;
   /** Starting position of the `i`-th die relative to the lifted container's floor centre. */
   initialDieLocalPositionInto(i: number, out: THREE.Vector3): THREE.Vector3;
-  /** Start position and velocity of the `i`-th shaken die when it is poured into the stage. */
+  /**
+   * Start position and velocity of the `i`-th shaken die when it is poured into the stage.
+   * `release` is the hand motion that cast the dice (a phone flick), when there was one.
+   */
   pourThrow(
     i: number,
-    die: { pos: THREE.Vector3; lastShakeVel: THREE.Vector3 }
+    die: { pos: THREE.Vector3; lastShakeVel: THREE.Vector3 },
+    release?: ShakerRelease
   ): { startPos: THREE.Vector3; preferredVelocity: THREE.Vector3 };
+}
+
+/** The hand motion that released the dice from a shaker, in world units (e.g. a phone flick). */
+export interface ShakerRelease {
+  /** Launch velocity of the dice (world units/s). */
+  velocity: THREE.Vector3;
+  /** Wrist spin at release (rad/s), added to each die's random spin. */
+  spin: THREE.Vector3;
+}
+
+/** Optional pose of a hand-held shaker beyond its x/z shake offset (all relative to the hold pose). */
+export interface ShakerPoseTarget {
+  /** Extra lift (world units) on top of `holdLift`. */
+  liftY?: number;
+  /** Tilt about the world x axis (radians); negative dips the far (-z) edge. */
+  tiltX?: number;
+  /** Tilt about the world z axis (radians); negative dips the right (+x) edge. */
+  tiltZ?: number;
 }
 
 export interface StageInputZones {
@@ -176,6 +203,23 @@ export interface StageCameraRig {
    * this weight (0..1), then stays on the settled dice. Omit for a fixed camera.
    */
   follow?: { weight: number };
+  /**
+   * Frame-all follow camera: during playback (and once settled) the angled/overhead view moves so
+   * every die stays in frame, looking along a fixed direction. Wins over `follow`.
+   */
+  frameAll?: FrameAllRig;
+}
+
+export interface FrameAllRig {
+  /** Direction from the dice towards the camera in the angled view (normalised by the camera). */
+  angledDir: { x: number; y: number; z: number };
+  /** Same for the overhead view. */
+  overheadDir: { x: number; y: number; z: number };
+  /** Closest and furthest camera distance from the dice centre. */
+  minDistance: number;
+  maxDistance: number;
+  /** Extra radius (world units) around the dice so none touches the screen edge. */
+  padding: number;
 }
 
 export interface StagingVisuals {

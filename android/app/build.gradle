@@ -1,0 +1,93 @@
+apply plugin: 'com.android.application'
+
+import groovy.json.JsonSlurper
+
+// ---- Updatable releases ----
+// Android installs a new APK over the old one (keeping the roll history) only when:
+//  1. the applicationId never changes,
+//  2. every release is signed with the SAME key, and
+//  3. versionCode is higher than the installed one.
+// The key lives outside the repository (default: ~/.android-keys/dice-roller/keystore.properties,
+// or the path in DICE_ROLLER_KEYSTORE_PROPERTIES). Back it up: without it, no future build can
+// update an installed copy. versionCode counts minutes since 2026-01-01 UTC, so each build is
+// newer than the last; pass -PversionCode=N to override.
+
+def keystorePropsFile = file(System.getenv('DICE_ROLLER_KEYSTORE_PROPERTIES') ?:
+        "${System.getProperty('user.home')}/.android-keys/dice-roller/keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+def webVersion = new JsonSlurper().parse(rootProject.file('../package.json')).version
+def buildEpochMinutes = Date.parse('yyyy-MM-dd', '2026-01-01', TimeZone.getTimeZone('UTC')).time.intdiv(60000L)
+def computedVersionCode = project.hasProperty('versionCode')
+        ? project.property('versionCode').toInteger()
+        : (int) (System.currentTimeMillis().intdiv(60000L) - buildEpochMinutes)
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+android {
+    namespace = "lt.zemaitija.kauliukai"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "lt.zemaitija.kauliukai"
+        minSdkVersion rootProject.ext.minSdkVersion
+        versionCode computedVersionCode
+        versionName "${webVersion} (${computedVersionCode})"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            } else {
+                logger.warn("No release keystore at ${keystorePropsFile}: the release APK will be UNSIGNED.")
+            }
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

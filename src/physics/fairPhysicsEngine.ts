@@ -6,7 +6,7 @@ import { findSymmetryRotation } from '../math/symmetryGroups';
 import type { CollisionImpactEvent, CsprngDrawProof, PhysicalDieKind } from '../types';
 import { GELDA_SHAKER } from '../stages/oakTable/geldaStaging';
 import { OAK_TABLE_PHYSICS } from '../stages/oakTable/oakTablePhysics';
-import type { StagePhysics, StagingShaker } from '../stages/stageTypes';
+import type { ShakerPoseTarget, StagePhysics, StagingShaker } from '../stages/stageTypes';
 import { type LockedDieObstacle, createDieColliderDesc } from './rapierWorld';
 
 export const PHYSICS_HZ = 120;
@@ -224,6 +224,9 @@ export function simulateFairRollBatch(
 
     let quietFrames = 0;
     let totalSteps = maxSimSteps;
+    // On the last attempt run to the end anyway: its result is shown even if it is not valid
+    const lostBelowY = attempt < maxAttempts - 1 ? (physics.lostBelowY ?? -Infinity) : -Infinity;
+    let lostDie = false;
 
     for (let step = 1; step <= maxSimSteps; step++) {
       if (script) {
@@ -278,6 +281,7 @@ export function simulateFairRollBatch(
         pb[pOff] = p.x;
         pb[pOff + 1] = p.y;
         pb[pOff + 2] = p.z;
+        if (p.y < lostBelowY) lostDie = true;
 
         qb[qOff] = r.x;
         qb[qOff + 1] = r.y;
@@ -327,6 +331,11 @@ export function simulateFairRollBatch(
         }
       }
 
+      if (lostDie) {
+        totalSteps = step;
+        break;
+      }
+
       if (allQuiet && step > 35 && step * PHYSICS_DT >= scriptEndSec) {
         quietFrames += 1;
         if (quietFrames >= 14) {
@@ -339,7 +348,7 @@ export function simulateFairRollBatch(
     }
 
     // Check whether all dice genuinely tumbled and settled flat inside bounds without cocking
-    let allFlatAndValid = true;
+    let allFlatAndValid = !lostDie;
     const endPOff = totalSteps * 3;
     const endQOff = totalSteps * 4;
     for (let i = 0; i < dieCount; i++) {
@@ -506,10 +515,15 @@ export class ShakerSimulator {
     {
       body: RAPIER.RigidBody;
       kind: PhysicalDieKind;
+      collider: RAPIER.Collider;
       prevVel: THREE.Vector3;
+      /** Physics step of this die's last reported impact (one bounce spans a few steps). */
+      lastImpactStep: number;
       poseOut: ShakeDiePose;
     }
   >();
+  private trayUp = new THREE.Vector3();
+  private stepIndex = 0;
   private dicePosesOut = new Map<string, ShakeDiePose>();
   private trayOffset = new THREE.Vector3(0, GELDA_SHAKER.holdLift, 0);
   private trayTilt = new THREE.Euler(0, 0, 0);
@@ -557,14 +571,14 @@ export class ShakerSimulator {
         });
 
       const body = world.createRigidBody(bodyDesc);
-      world.createCollider(createDieColliderDesc(d.kind), body);
+      const collider = world.createCollider(createDieColliderDesc(d.kind), body);
       const poseOut: ShakeDiePose = {
         pos: new THREE.Vector3(),
         quat: new THREE.Quaternion(),
         linVel: new THREE.Vector3(),
         angVel: new THREE.Vector3(),
       };
-      this.diceBodies.set(d.id, { body, kind: d.kind, prevVel: new THREE.Vector3(), poseOut });
+      this.diceBodies.set(d.id, { body, kind: d.kind, collider, prevVel: new THREE.Vector3(), lastImpactStep: -10, poseOut });
       this.dicePosesOut.set(d.id, poseOut);
     }
 
@@ -574,13 +588,41 @@ export class ShakerSimulator {
   }
 
   /**
+   * What a die is touching right after an impact: a container wall (contact normal across the
+   * tray), the container floor or lid (normal along the tray's up), or another die.
+   * A wall wins over the rest, since that is the knock a hand feels most.
+   */
+  private classifyContact(dieCollider: RAPIER.Collider): 'wall' | 'floor' | 'die' | undefined {
+    const world = this.world;
+    const tray = this.trayBody;
+    if (!world || !tray) return undefined;
+    let result: 'wall' | 'floor' | 'die' | undefined;
+    world.contactPairsWith(dieCollider, (other) => {
+      if (result === 'wall') return;
+      world.contactPair(dieCollider, other, (manifold) => {
+        if (result === 'wall' || manifold.numContacts() === 0) return;
+        if (other.parent()?.handle !== tray.handle) {
+          result ??= 'die';
+          return;
+        }
+        const n = manifold.normal();
+        const along = Math.abs(n.x * this.trayUp.x + n.y * this.trayUp.y + n.z * this.trayUp.z);
+        result = along < 0.6 ? 'wall' : 'floor';
+      });
+    });
+    return result;
+  }
+
+  /**
    * Steps live tray shaking in response to normalized mouse delta / shake impulse (zero per-frame allocs).
+   * `pose` (a phone's motion) adds a lift and a held tilt; without it the tray tilts with its sway.
    */
   step(
     dtSec: number,
     shakeTargetOffsetX: number,
     shakeTargetOffsetZ: number,
-    onImpact?: (ev: CollisionImpactEvent) => void
+    onImpact?: (ev: CollisionImpactEvent) => void,
+    pose?: ShakerPoseTarget
   ): {
     trayWorldPos: THREE.Vector3;
     trayWorldQuat: THREE.Quaternion;
@@ -591,7 +633,13 @@ export class ShakerSimulator {
     this.accumulator += clampedDt;
 
     const prevOffX = this.trayOffset.x;
+    const prevOffY = this.trayOffset.y;
     const prevOffZ = this.trayOffset.z;
+    this.trayOffset.y = THREE.MathUtils.lerp(
+      this.trayOffset.y,
+      this.shaker.holdLift + THREE.MathUtils.clamp(pose?.liftY ?? 0, -0.5, 0.6),
+      0.35
+    );
     this.trayOffset.x = THREE.MathUtils.lerp(
       this.trayOffset.x,
       THREE.MathUtils.clamp(shakeTargetOffsetX, -maxOffsetX, maxOffsetX),
@@ -604,10 +652,21 @@ export class ShakerSimulator {
     );
 
     const vx = (this.trayOffset.x - prevOffX) / Math.max(clampedDt, 0.008);
+    const vy = (this.trayOffset.y - prevOffY) / Math.max(clampedDt, 0.008);
     const vz = (this.trayOffset.z - prevOffZ) / Math.max(clampedDt, 0.008);
 
-    this.trayTilt.z = THREE.MathUtils.clamp(-vx * 0.022, -0.24, 0.24);
-    this.trayTilt.x = THREE.MathUtils.clamp(vz * 0.022, -0.24, 0.24);
+    const swayTiltZ = THREE.MathUtils.clamp(-vx * 0.022, -0.24, 0.24);
+    const swayTiltX = THREE.MathUtils.clamp(vz * 0.022, -0.24, 0.24);
+    if (pose && (pose.tiltX !== undefined || pose.tiltZ !== undefined)) {
+      // The hand's tilt, smoothed like the offsets, plus a little sway
+      const holdX = THREE.MathUtils.clamp(pose.tiltX ?? 0, -0.6, 0.6);
+      const holdZ = THREE.MathUtils.clamp(pose.tiltZ ?? 0, -0.6, 0.6);
+      this.trayTilt.x = THREE.MathUtils.lerp(this.trayTilt.x, holdX + swayTiltX * 0.4, 0.35);
+      this.trayTilt.z = THREE.MathUtils.lerp(this.trayTilt.z, holdZ + swayTiltZ * 0.4, 0.35);
+    } else {
+      this.trayTilt.z = swayTiltZ;
+      this.trayTilt.x = swayTiltX;
+    }
     this.trayWorldQuatOut.setFromEuler(this.trayTilt);
     this.trayWorldPosOut.set(
       rest.x + this.trayOffset.x,
@@ -616,7 +675,8 @@ export class ShakerSimulator {
     );
 
     if (this.world && this.trayBody) {
-      const shakeEnergy = Math.hypot(vx, vz);
+      // Up-and-down shaking rattles too (the kinematic floor also knocks the dice physically)
+      const shakeEnergy = Math.hypot(vx, vy * 0.6, vz);
       const shouldAgitate = shakeEnergy > 1.8;
       const impulseScale = shouldAgitate ? Math.min(shakeEnergy * 0.014, 0.26) : 0;
       const impulseY = shouldAgitate ? Math.min(shakeEnergy * 0.009, 0.18) : 0;
@@ -650,8 +710,10 @@ export class ShakerSimulator {
         }
 
         this.world.step();
+        this.stepIndex += 1;
 
         if (onImpact) {
+          this.trayUp.set(0, 1, 0).applyQuaternion(this.trayWorldQuatOut);
           for (const [id, entry] of this.diceBodies.entries()) {
             const lv = entry.body.linvel();
             const dvx = lv.x - entry.prevVel.x;
@@ -659,7 +721,8 @@ export class ShakerSimulator {
             const dvz = lv.z - entry.prevVel.z;
             entry.prevVel.set(lv.x, lv.y, lv.z);
             const dvSq = dvx * dvx + dvy * dvy + dvz * dvz;
-            if (dvSq > SHAKE_IMPACT_DV_SQ) {
+            if (dvSq > SHAKE_IMPACT_DV_SQ && this.stepIndex - entry.lastImpactStep >= 4) {
+              entry.lastImpactStep = this.stepIndex;
               const p = entry.body.translation();
               onImpact({
                 dieId: id,
@@ -670,6 +733,7 @@ export class ShakerSimulator {
                 intensity: THREE.MathUtils.clamp((Math.sqrt(dvSq) - 1.0) / 10.0, 0.08, 0.85),
                 surface: 'leather',
                 dieKind: entry.kind,
+                contact: this.classifyContact(entry.collider),
               });
             }
           }

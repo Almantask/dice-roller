@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Žemaičių Kauliukai</string>
+    <string name="title_activity_main">Žemaičių Kauliukai</string>
+    <string name="package_name">lt.zemaitija.kauliukai</string>
+    <string name="custom_url_scheme">lt.zemaitija.kauliukai</string>
+</resources>

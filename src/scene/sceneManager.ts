@@ -31,6 +31,14 @@ export class SceneManager {
   private zoomFactor = 1.0;
   private focusOverride: THREE.Vector3 | null = null;
   private followFocusY: number | null = null;
+  /** Dice the frame-all camera keeps in view (null: the stage's fixed framing). */
+  private frameBoundsMin = new THREE.Vector3();
+  private frameBoundsMax = new THREE.Vector3();
+  private hasFrameBounds = false;
+  /** Smoothed frame-all target, so the camera glides instead of tracking every bounce. */
+  private frameCenter = new THREE.Vector3();
+  private frameDistance = 0;
+  private frameSmoothedValid = false;
   private preset: CameraPreset = 'angled';
   private themeMode: ThemeMode = 'dark';
   private graphicsMode: GraphicsMode = 'visuals';
@@ -317,6 +325,8 @@ export class SceneManager {
 
     this.focusOverride = null;
     this.followFocusY = null;
+    this.hasFrameBounds = false;
+    this.frameSmoothedValid = false;
     this.setCameraPreset('angled');
     this.markShadowsDirty();
   }
@@ -352,6 +362,63 @@ export class SceneManager {
     if (this.followFocusY === y) return;
     this.followFocusY = y;
     this.markSceneDirty();
+  }
+
+  /**
+   * World box around the dice the frame-all camera must keep in view, or null to return to the
+   * stage's fixed framing. Ignored by stages without a frame-all rig and by the close-up view.
+   */
+  public setFrameBounds(min: THREE.Vector3 | null, max?: THREE.Vector3): void {
+    if (!this.stage.camera.frameAll) return;
+    if (!min || !max) {
+      if (!this.hasFrameBounds) return;
+      this.hasFrameBounds = false;
+      this.frameSmoothedValid = false;
+    } else {
+      // Unchanged bounds (settled dice) must not keep an idle Performance-mode scene re-rendering
+      if (this.hasFrameBounds && this.frameBoundsMin.equals(min) && this.frameBoundsMax.equals(max)) return;
+      this.frameBoundsMin.copy(min);
+      this.frameBoundsMax.copy(max);
+      this.hasFrameBounds = true;
+    }
+    this.markSceneDirty();
+  }
+
+  /** Distance at which a sphere of `radius` fits the visible part of the screen. */
+  private distanceToFit(radius: number): number {
+    const h = Math.max(1, window.innerHeight);
+    const usable = Math.max(0.35, (h - this.viewInsetTop - this.viewInsetBottom) / h);
+    const halfV = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * usable);
+    const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.camera.aspect);
+    return radius / Math.sin(Math.min(halfV, halfH));
+  }
+
+  /** Frame-all camera target into tempLookAt / tempDesiredCamPos. False when not framing. */
+  private computeFrameAllTarget(dtSec: number): boolean {
+    const rig = this.stage.camera.frameAll;
+    if (!rig || !this.hasFrameBounds || this.preset === 'closeup') return false;
+
+    const min = this.frameBoundsMin;
+    const max = this.frameBoundsMax;
+    this.tempLookAt.addVectors(min, max).multiplyScalar(0.5);
+    const radius = min.distanceTo(max) * 0.5 + rig.padding;
+    const dist = THREE.MathUtils.clamp(this.distanceToFit(radius), rig.minDistance, rig.maxDistance);
+
+    if (!this.frameSmoothedValid) {
+      // Start from where the camera is looking now, so the first frame does not jump
+      this.frameCenter.copy(this.currentLookAt);
+      this.frameDistance = this.camera.position.distanceTo(this.currentLookAt);
+      this.frameSmoothedValid = true;
+    }
+    const a = Math.min(1, dtSec * 4.0);
+    this.frameCenter.lerp(this.tempLookAt, a);
+    this.frameDistance += (dist - this.frameDistance) * a;
+
+    const d = this.preset === 'overhead' ? rig.overheadDir : rig.angledDir;
+    this.tempOffset.set(d.x, d.y, d.z).normalize().multiplyScalar(this.frameDistance * this.zoomFactor);
+    this.tempLookAt.copy(this.frameCenter);
+    this.tempDesiredCamPos.copy(this.frameCenter).add(this.tempOffset);
+    return true;
   }
 
   public setCameraPreset(preset: CameraPreset): void {
@@ -422,20 +489,23 @@ export class SceneManager {
       this.updateCameraFraming();
     }
 
-    if (this.zoomFactor < 0.78 && this.focusOverride) {
-      this.tempLookAt.copy(this.cameraTargetLookAt).lerp(this.focusOverride, 1 - this.zoomFactor / 0.78);
-    } else {
-      this.tempLookAt.copy(this.cameraTargetLookAt);
+    const framing = this.computeFrameAllTarget(dtSec);
+    if (!framing) {
+      if (this.zoomFactor < 0.78 && this.focusOverride) {
+        this.tempLookAt.copy(this.cameraTargetLookAt).lerp(this.focusOverride, 1 - this.zoomFactor / 0.78);
+      } else {
+        this.tempLookAt.copy(this.cameraTargetLookAt);
+      }
+
+      this.tempOffset
+        .copy(this.baseTargetPos)
+        .sub(this.cameraTargetLookAt)
+        .multiplyScalar(this.zoomFactor);
+      this.tempDesiredCamPos.copy(this.tempLookAt).add(this.tempOffset);
     }
 
-    this.tempOffset
-      .copy(this.baseTargetPos)
-      .sub(this.cameraTargetLookAt)
-      .multiplyScalar(this.zoomFactor);
-    this.tempDesiredCamPos.copy(this.tempLookAt).add(this.tempOffset);
-
     const follow = this.stage.camera.follow;
-    if (follow && this.followFocusY !== null && this.preset !== 'closeup') {
+    if (!framing && follow && this.followFocusY !== null && this.preset !== 'closeup') {
       // Raise or lower the whole view towards the dice, keeping its angle
       const dy = (this.followFocusY - this.cameraTargetLookAt.y) * follow.weight;
       this.tempLookAt.y += dy;

@@ -158,4 +158,6 @@ export interface CollisionImpactEvent {
   intensity: number; // 0..1 normalized impact speed
   surface: 'wood' | 'leather' | 'iron' | 'die' | 'tower' | 'bowl';
   dieKind: PhysicalDieKind;
+  /** While shaking: what the die struck inside the hand-held container. */
+  contact?: 'wall' | 'floor' | 'die';
 }

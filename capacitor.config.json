@@ -1,0 +1,9 @@
+{
+  "appId": "lt.zemaitija.kauliukai",
+  "appName": "Žemaičių Kauliukai",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0c0907"
+  }
+}

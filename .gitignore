@@ -4,3 +4,8 @@ dist/
 *.local
 .claude/worktrees/
 .claude/settings.local.json
+
+# Android signing keys never go in the repo
+*.jks
+*.keystore
+keystore.properties
