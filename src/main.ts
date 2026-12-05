@@ -28,7 +28,7 @@ import {
   updateDieVisualSkin,
 } from './scene/diceMeshes';
 import { SceneManager } from './scene/sceneManager';
-import { DEFAULT_STAGE, STAGES, getStage } from './stages/registry';
+import { AVAILABLE_STAGES, DEFAULT_STAGE, getStage } from './stages/registry';
 import type { RollingStage, ShakerRelease } from './stages/stageTypes';
 import { RollHistoryStore } from './state/rollHistory';
 import type {
@@ -50,16 +50,8 @@ const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
 const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
 const STAGE_STORAGE_KEY = 'zemaiciu_kauliukai_stage_v1';
 const STAGE_URL_PARAM = 'stage';
-/** The phone app opens on the motion-cast stage until the player picks another. */
-const NATIVE_DEFAULT_STAGE_ID = 'open-table';
 /** Shortest gap between two haptic knocks from dice rattling in the tray (ms). */
 const HAPTIC_MIN_GAP_MS = 50;
-
-/** True inside the Capacitor Android/iOS shell (not in a browser). */
-function isNativeApp(): boolean {
-  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  return Boolean(cap?.isNativePlatform?.());
-}
 
 type DieLocation = 'tray' | 'shaking' | 'rolling' | 'table' | 'grabbed';
 
@@ -665,11 +657,9 @@ class SamogitianDiceApp {
   /** `?stage=<id>` wins over the saved choice; unknown ids fall back to the default stage. */
   private readInitialStage(): RollingStage {
     const fromUrl = new URLSearchParams(window.location.search).get(STAGE_URL_PARAM);
-    if (fromUrl && STAGES.some((s) => s.id === fromUrl)) return getStage(fromUrl);
+    if (fromUrl && AVAILABLE_STAGES.some((s) => s.id === fromUrl)) return getStage(fromUrl);
     try {
-      const saved = window.localStorage.getItem(STAGE_STORAGE_KEY);
-      if (!saved && isNativeApp()) return getStage(NATIVE_DEFAULT_STAGE_ID);
-      return getStage(saved);
+      return getStage(window.localStorage.getItem(STAGE_STORAGE_KEY));
     } catch {
       return DEFAULT_STAGE;
     }
@@ -680,9 +670,9 @@ class SamogitianDiceApp {
   }
 
   private cycleStage(): void {
-    if (STAGES.length < 2) return;
-    const idx = STAGES.indexOf(this.stage);
-    this.switchStage(STAGES[(idx + 1) % STAGES.length]!.id);
+    if (AVAILABLE_STAGES.length < 2) return;
+    const idx = AVAILABLE_STAGES.indexOf(this.stage);
+    this.switchStage(AVAILABLE_STAGES[(idx + 1) % AVAILABLE_STAGES.length]!.id);
   }
 
   /**

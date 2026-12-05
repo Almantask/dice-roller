@@ -42,6 +42,7 @@ The same app, with the same Rapier physics and CSPRNG fairness, ships as an Andr
 - **Cast like a real cast.** Swing the phone towards the table and flick your wrist. The dice leave at the release point with your hand's speed and aim. Tipping the tray steeply forward pours them out instead.
 - **Follow camera.** The camera follows the cast and keeps every die in frame while the dice roll, then frames all of them where they settled.
 - After a roll, shake once to gather the dice back into the tray, then shake again to pick it up. If you hold the phone still for 3 s, the tray goes back down.
+- The app offers two stages: the **Open Table** and the **Dice Tower** (*Pilies Bokštas*). The website keeps all of them.
 
 ```bash
 npm run android:release   # web build → cap sync → signed release APK

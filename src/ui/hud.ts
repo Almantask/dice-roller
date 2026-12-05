@@ -16,7 +16,7 @@ import {
   formatPoolFormula,
   parseDiceFormula,
 } from '../rules/dndEvaluator';
-import { STAGES, getStage } from '../stages/registry';
+import { AVAILABLE_STAGES, STAGES, getStage } from '../stages/registry';
 import type { RollingStage } from '../stages/stageTypes';
 import type { RollHistoryStore } from '../state/rollHistory';
 import {
@@ -206,7 +206,7 @@ export class SamogitianHud {
     each('i18n-aria', (el, key) => el.setAttribute('aria-label', t(key)));
     each('i18n-placeholder', (el, key) => el.setAttribute('placeholder', t(key)));
 
-    for (const stage of STAGES) {
+    for (const stage of AVAILABLE_STAGES) {
       const btn = this.stageBtns.get(stage.id);
       if (!btn) continue;
       btn.querySelector('.stage-name')!.textContent = localName(stage);
@@ -265,7 +265,7 @@ export class SamogitianHud {
         <div class="top-controls" id="top-controls">
           <button class="icon-btn menu-toggle mobile-keep" id="btn-menu" aria-expanded="false" aria-controls="top-controls" data-i18n-title="menu.title"></button>
           <div class="skin-group stage-group" id="stage-group" role="group" data-i18n-aria="stage.groupLabel">
-            ${STAGES.map(
+            ${AVAILABLE_STAGES.map(
               (s) => `
               <button class="skin-btn stage-btn" data-stage="${s.id}">
                 ${stageIconSvg(s, 'stage-icon')}

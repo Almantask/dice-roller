@@ -8,7 +8,7 @@ import { TOWER_LAYOUT } from '../src/stages/diceTower/layout';
 import { DICE_TOWER_STAGE } from '../src/stages/diceTower';
 import { ROLLING_BOWL_STAGE } from '../src/stages/rollingBowl';
 import type { RollingStage } from '../src/stages/stageTypes';
-import { DEFAULT_STAGE, STAGES, getStage } from '../src/stages/registry';
+import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
 
 const KINDS: PhysicalDieKind[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20'];
@@ -21,6 +21,11 @@ describe('Stage registry', () => {
     for (const s of STAGES) expect(getStage(s.id)).toBe(s);
     expect(getStage('no-such-stage')).toBe(DEFAULT_STAGE);
     expect(getStage(null)).toBe(DEFAULT_STAGE);
+  });
+
+  it('offers every stage on the web, but only the open table and the tower in the phone app', () => {
+    expect(stagesFor(false)).toEqual(STAGES);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower']);
   });
 });
 

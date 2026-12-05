@@ -4,11 +4,30 @@ import { OPEN_TABLE_STAGE } from './openTable';
 import { ROLLING_BOWL_STAGE } from './rollingBowl';
 import type { RollingStage } from './stageTypes';
 
-/** Every selectable rolling stage, in picker order. */
+/** Every rolling stage (also used to name stages in old roll history records). */
 export const STAGES: readonly RollingStage[] = [OAK_TABLE_STAGE, DICE_TOWER_STAGE, ROLLING_BOWL_STAGE, OPEN_TABLE_STAGE];
 
-export const DEFAULT_STAGE: RollingStage = OAK_TABLE_STAGE;
+/** The phone app offers only motion casting onto the open table and rolling from the tower. */
+const NATIVE_STAGES: readonly RollingStage[] = [OPEN_TABLE_STAGE, DICE_TOWER_STAGE];
 
+/** True inside the Capacitor Android/iOS shell (not in a browser). */
+export function isNativeApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(cap?.isNativePlatform?.());
+}
+
+/** Stages offered on a platform, in picker order; the first is the default. */
+export function stagesFor(native: boolean): readonly RollingStage[] {
+  return native ? NATIVE_STAGES : STAGES;
+}
+
+/** Stages offered here, in picker order. */
+export const AVAILABLE_STAGES: readonly RollingStage[] = stagesFor(isNativeApp());
+
+export const DEFAULT_STAGE: RollingStage = AVAILABLE_STAGES[0]!;
+
+/** The offered stage with this id; anything else (unknown, or not offered here) gives the default. */
 export function getStage(id: string | null | undefined): RollingStage {
-  return STAGES.find((s) => s.id === id) ?? DEFAULT_STAGE;
+  return AVAILABLE_STAGES.find((s) => s.id === id) ?? DEFAULT_STAGE;
 }
