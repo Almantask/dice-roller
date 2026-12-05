@@ -45,13 +45,14 @@ import type {
 } from './types';
 import { SamogitianHud } from './ui/hud';
 import { MotionHint, type MotionHintState } from './ui/motionHint';
+import { HapticsControl } from './ui/hapticsControl';
 
 const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
 const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
 const STAGE_STORAGE_KEY = 'zemaiciu_kauliukai_stage_v1';
 const STAGE_URL_PARAM = 'stage';
 /** Shortest gap between two haptic knocks from dice rattling in the tray (ms). */
-const HAPTIC_MIN_GAP_MS = 50;
+const HAPTIC_MIN_GAP_MS = 70;
 
 type DieLocation = 'tray' | 'shaking' | 'rolling' | 'table' | 'grabbed';
 
@@ -232,6 +233,7 @@ class SamogitianDiceApp {
       this.audio.unlock();
       if (!this.motion.isReceiving) void this.motion.requestAccess();
     });
+    new HapticsControl(hudRoot);
     // Android sends readings straight away; iOS only after a tap grants access (the hint offers it)
     this.motion.listen();
 

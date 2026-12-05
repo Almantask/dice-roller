@@ -1,0 +1,60 @@
+/* Vibration strength slider, styled like the neighbouring icon buttons */
+.haptics-control {
+  background: var(--bg-bog-oak);
+  border: 1px solid var(--border-bronze);
+  color: var(--text-flax);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.haptics-control[hidden] {
+  display: none;
+}
+
+.haptics-control input[type='range'] {
+  width: 96px;
+  margin: 0;
+  accent-color: var(--amber-glow);
+  cursor: pointer;
+}
+
+.haptics-value {
+  min-width: 4.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--crit-gold);
+}
+
+.haptics-control.off .haptics-value {
+  color: var(--text-muted);
+}
+
+@media (pointer: coarse) {
+  .haptics-control {
+    padding: 8px 12px;
+  }
+
+  .haptics-control input[type='range'] {
+    width: 132px;
+    height: 28px;
+  }
+}
+
+/* Phone menu: a full-width row like the sound button above it */
+@media (max-width: 760px), (max-height: 520px) {
+  .haptics-control {
+    flex: 1 1 100%;
+    box-sizing: border-box;
+  }
+
+  .haptics-control input[type='range'] {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}
