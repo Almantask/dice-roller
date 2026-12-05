@@ -42,6 +42,8 @@ export interface HudCallbacks {
   onToggleMute: () => boolean;
   onReplayHistoryPool: (record: RollRecord, autoCast: boolean) => void;
   onClearHistory: () => void;
+  /** Screen pixels the HUD covers at the top and bottom (ignoring folded-out panels). */
+  onLayoutInsetsChange?: (topPx: number, bottomPx: number) => void;
 }
 
 export interface HudViewModel {
@@ -68,6 +70,11 @@ export interface HudViewModel {
 
 function stageIconSvg(stage: RollingStage, cls: string): string {
   return `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${stage.iconSvg}</svg>`;
+}
+
+/** True on phones and tablets, where the main pointer is a finger. */
+function isCoarsePointer(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 }
 
 function escapeHtml(text: string): string {
@@ -155,7 +162,8 @@ export class SamogitianHud {
           </div>
         </div>
 
-        <div class="top-controls">
+        <div class="top-controls" id="top-controls">
+          <button class="icon-btn menu-toggle mobile-keep" id="btn-menu" aria-expanded="false" aria-controls="top-controls" title="Stages, dice skins &amp; settings">☰ Menu</button>
           <div class="skin-group stage-group" id="stage-group" role="group" aria-label="Rolling stage (T cycles)">
             ${STAGES.map(
               (s) => `
@@ -182,7 +190,7 @@ export class SamogitianHud {
           <button class="icon-btn" id="btn-camera" title="Switch Camera Angle">View: Angled</button>
           <button class="icon-btn" id="btn-mute" title="Toggle Procedural Foley Audio">Sound: On</button>
           <button class="icon-btn" id="btn-fairness" title="Inspect CSPRNG Fairness & Run Statistical Test">Fairness Proof</button>
-          <button class="icon-btn" id="btn-history" title="Open Persistent Roll History (Metimų Metraštis)">
+          <button class="icon-btn mobile-keep" id="btn-history" title="Open Persistent Roll History (Metimų Metraštis)">
             Chronicle <span class="badge-count" id="history-count-badge">0</span>
           </button>
         </div>
@@ -257,14 +265,16 @@ export class SamogitianHud {
 
             <div class="utility-col">
               <button class="mini-btn" id="btn-select-all" title="Select all dice in Gelda tray (Ctrl+A)">Select All</button>
-              <button class="mini-btn" id="btn-return-tray" title="Gather table dice back into tray">Gather to Tray</button>
-              <button class="mini-btn" id="btn-clear-pool" title="Reset pool counts to zero">Clear Pool</button>
+              <button class="mini-btn" id="btn-return-tray" title="Gather table dice back into tray">Gather<span class="wide-label"> to Tray</span></button>
+              <button class="mini-btn" id="btn-clear-pool" title="Reset pool counts to zero">Clear<span class="wide-label"> Pool</span></button>
+              <button class="mini-btn dock-options-toggle" id="btn-dock-options" aria-expanded="false" title="Formula, presets, advantage &amp; modifier">Formula ▴</button>
             </div>
           </div>
         </div>
 
         <div class="hint-strip">
-          Choose counts per die above · <kbd>Click</kbd> select · <kbd>Ctrl+Click</kbd> multi-select · <kbd>Drag &amp; Flick</kbd> mouse throw · <kbd>S</kbd> Shake Mode · <kbd>T</kbd> Next Stage · <kbd>Wheel</kbd> Macro Zoom
+          <span class="hint-keys">Choose counts per die above · <kbd>Click</kbd> select · <kbd>Ctrl+Click</kbd> multi-select · <kbd>Drag &amp; Flick</kbd> mouse throw · <kbd>S</kbd> Shake Mode · <kbd>T</kbd> Next Stage · <kbd>Wheel</kbd> Macro Zoom</span>
+          <span class="hint-touch"><kbd>Tap</kbd> select · <kbd>Hold</kbd> multi-select · <kbd>Drag &amp; Flick</kbd> throw · <kbd>Pinch</kbd> zoom</span>
         </div>
       </footer>
 
@@ -448,10 +458,31 @@ export class SamogitianHud {
       muteBtn.classList.toggle('active', !muted);
     });
 
+    // Compact-layout toggles (only shown on narrow screens)
+    const topBar = this.root.querySelector<HTMLElement>('.top-bar')!;
+    const menuBtn = this.root.querySelector<HTMLButtonElement>('#btn-menu')!;
+    const setMenuOpen = (open: boolean) => {
+      topBar.classList.toggle('menu-open', open);
+      menuBtn.classList.toggle('active', open);
+      menuBtn.setAttribute('aria-expanded', String(open));
+      menuBtn.textContent = open ? '✕ Close' : '☰ Menu';
+    };
+    menuBtn.addEventListener('click', () => setMenuOpen(!topBar.classList.contains('menu-open')));
+
+    const dock = this.root.querySelector<HTMLElement>('.bottom-dock')!;
+    const dockOptionsBtn = this.root.querySelector<HTMLButtonElement>('#btn-dock-options')!;
+    dockOptionsBtn.addEventListener('click', () => {
+      const open = dock.classList.toggle('options-open');
+      dockOptionsBtn.classList.toggle('active', open);
+      dockOptionsBtn.setAttribute('aria-expanded', String(open));
+      dockOptionsBtn.textContent = open ? 'Formula ▾' : 'Formula ▴';
+    });
+
     // History Drawer
     const histBtn = this.root.querySelector<HTMLButtonElement>('#btn-history')!;
     const toggleHist = () => {
       this.historyOpen = !this.historyOpen;
+      if (this.historyOpen) setMenuOpen(false);
       this.historyDrawerEl.classList.toggle('closed', !this.historyOpen);
       this.root.classList.toggle('history-open', this.historyOpen);
       histBtn.classList.toggle('active', this.historyOpen);
@@ -491,6 +522,31 @@ export class SamogitianHud {
       }
     });
     this.root.querySelector('#btn-run-selftest')!.addEventListener('click', () => this.runLiveFairnessSelfTest());
+
+    this.watchLayoutInsets();
+  }
+
+  /**
+   * Reports how much of the screen the top bar and the dice dock cover. Measured from the
+   * brand row and the dice row, so opening the menu or the formula panel does not move the view.
+   */
+  private watchLayoutInsets(): void {
+    const report = this.callbacks.onLayoutInsetsChange;
+    if (!report) return;
+    const brand = this.root.querySelector<HTMLElement>('.brand-block')!;
+    const dockMain = this.root.querySelector<HTMLElement>('.dock-main-row')!;
+    const measure = () => {
+      const top = Math.max(0, Math.round(brand.getBoundingClientRect().bottom + 6));
+      const bottom = Math.max(0, Math.round(window.innerHeight - dockMain.getBoundingClientRect().top + 10));
+      report(top, bottom);
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(brand);
+      observer.observe(dockMain);
+    }
+    window.addEventListener('resize', measure);
+    measure();
   }
 
   private setCameraLabel(mode: HudViewModel['cameraPreset']): void {
@@ -509,9 +565,11 @@ export class SamogitianHud {
     if (this.shownStageId !== vm.stageId) {
       this.shownStageId = vm.stageId;
       const stage = getStage(vm.stageId);
-      this.shakeBannerEl.textContent =
-        `Shake Mode Active — Move mouse vigorously to rattle dice in the ${stage.staging.shaker?.balticName ?? stage.staging.name} · ` +
-        `Click the ${stage.name} or press Space to Drop!`;
+      const container = stage.staging.shaker?.balticName ?? stage.staging.name;
+      this.shakeBannerEl.textContent = isCoarsePointer()
+        ? `Shake Mode — Drag your finger to rattle dice in the ${container} · Tap the ${stage.name} to Drop!`
+        : `Shake Mode Active — Move mouse vigorously to rattle dice in the ${container} · ` +
+          `Click the ${stage.name} or press Space to Drop!`;
     }
     this.setCameraLabel(vm.cameraPreset);
     this.shakeBtnEl.style.display = vm.stageHasShaker ? '' : 'none';

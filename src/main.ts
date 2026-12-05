@@ -178,6 +178,7 @@ class SamogitianDiceApp {
       onToggleMute: () => this.audio.toggleMute(),
       onReplayHistoryPool: (rec, autoCast) => this.replayFromHistory(rec, autoCast),
       onClearHistory: () => this.historyStore.clear(),
+      onLayoutInsetsChange: (top, bottom) => this.sceneManager.setViewInsets(top, bottom),
     });
 
     this.interaction = new InteractionController(
@@ -202,6 +203,7 @@ class SamogitianDiceApp {
         onSingleDieThrow: (dieId, releasePos, flickVel) =>
           this.throwSingleGrabbedDie(dieId, releasePos, flickVel),
         onSingleDieCancelToTray: (dieId) => this.cancelGrabToTray(dieId),
+        onPinchZoom: (delta) => this.sceneManager.zoomBy(delta),
       },
       this.stage.input
     );

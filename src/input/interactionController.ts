@@ -16,7 +16,14 @@ export interface InteractionCallbacks {
   onSingleDieGrabMove: (dieId: string, hoverPos: THREE.Vector3, dtSec: number) => void;
   onSingleDieThrow: (dieId: string, releasePos: THREE.Vector3, flickVelocity: THREE.Vector3) => void;
   onSingleDieCancelToTray: (dieId: string) => void;
+  /** Two-finger pinch: positive delta zooms out, negative zooms in. */
+  onPinchZoom: (delta: number) => void;
 }
+
+/** Holding a finger on a die this long without moving toggles it, like Ctrl+Click. */
+const LONG_PRESS_MS = 450;
+/** A touch that moves less than this many pixels counts as a tap. */
+const TAP_SLOP_PX = 10;
 
 interface VelocitySample {
   timeMs: number;
@@ -29,6 +36,8 @@ interface VelocitySample {
  * - Click & Ctrl+Click / Shift+Click multi-selection in the Gelda tray
  * - Mouse movement inertia while Shake Mode is active + clicking arena to pour onto table
  * - Dragging & flick-throwing any single die with velocity tracking
+ * - Touch: tap selects, long-press toggles (multi-select), two-finger pinch zooms,
+ *   and in Shake Mode a finger drag shakes while a tap on the table pours
  *
  * Performance optimizations:
  * - Caches canvas bounding rect (zero layout reads on pointermove)
@@ -63,9 +72,17 @@ export class InteractionController {
     dieId: string | null;
     startX: number;
     startY: number;
+    startMs: number;
+    isTouch: boolean;
     ctrl: boolean;
     shift: boolean;
   } | null = null;
+
+  // Touch points currently down on the canvas, for pinch-zoom
+  private activeTouches = new Map<number, { x: number; y: number }>();
+  private pinchStartDist = 0;
+  /** Shake Mode tap-to-pour tracking for touch (a drag shakes instead). */
+  private shakeTouchStart: { pointerId: number; x: number; y: number } | null = null;
 
   private activeGrabDieId: string | null = null;
   private grabPos = new THREE.Vector3();
@@ -87,6 +104,7 @@ export class InteractionController {
     this.domElement.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
+    window.addEventListener('pointercancel', this.onPointerCancel);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('resize', this.refreshRect);
   }
@@ -192,15 +210,49 @@ export class InteractionController {
     return this.raycaster.ray.intersectPlane(this.tablePlane, out) !== null;
   }
 
+  private tryPourAt(clientX: number, clientY: number): void {
+    if (this.projectOntoTableFloor(clientX, clientY, this.intersectPoint)) {
+      if (this.zones.isPourTarget(this.intersectPoint)) {
+        this.callbacks.onPourFromShakeMode();
+      }
+    }
+  }
+
+  private touchDistance(): number {
+    const pts = [...this.activeTouches.values()];
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+  }
+
   private onPointerDown = (ev: PointerEvent): void => {
     if (ev.button !== 0) return;
     this.callbacks.onAudioUnlock();
+    const isTouch = ev.pointerType === 'touch';
+
+    if (isTouch) {
+      this.activeTouches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (this.activeTouches.size >= 2) {
+        // A second finger turns the gesture into a pinch: drop any pending tap, grab or pour
+        this.pinchStartDist = this.touchDistance();
+        this.pointerDownInfo = null;
+        this.shakeTouchStart = null;
+        if (this.activeGrabDieId) {
+          const dieId = this.activeGrabDieId;
+          this.activeGrabDieId = null;
+          this.callbacks.onSingleDieCancelToTray(dieId);
+        }
+        return;
+      }
+    }
 
     if (this.shakeModeActive) {
-      if (this.projectOntoTableFloor(ev.clientX, ev.clientY, this.intersectPoint)) {
-        if (this.zones.isPourTarget(this.intersectPoint)) {
-          this.callbacks.onPourFromShakeMode();
-        }
+      if (isTouch) {
+        // Touch: dragging shakes, so pour only on a tap (decided on pointerup)
+        this.updateNdc(ev.clientX, ev.clientY);
+        this.prevShakeNdc.copy(this.pointerNdc);
+        this.shakeTouchStart = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      } else {
+        this.tryPourAt(ev.clientX, ev.clientY);
       }
       return;
     }
@@ -211,12 +263,30 @@ export class InteractionController {
       dieId: hitDieId,
       startX: ev.clientX,
       startY: ev.clientY,
+      startMs: performance.now(),
+      isTouch,
       ctrl: ev.ctrlKey || ev.metaKey,
       shift: ev.shiftKey,
     };
   };
 
   private onPointerMove = (ev: PointerEvent): void => {
+    if (ev.pointerType === 'touch' && this.activeTouches.has(ev.pointerId)) {
+      this.activeTouches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (this.activeTouches.size >= 2) {
+        const dist = this.touchDistance();
+        if (this.pinchStartDist > 0 && dist > 0) {
+          const ratio = dist / this.pinchStartDist;
+          if (Math.abs(ratio - 1) > 0.06) {
+            // Fingers apart zooms in (negative delta), together zooms out
+            this.callbacks.onPinchZoom((1 - ratio) * 0.9);
+            this.pinchStartDist = dist;
+          }
+        }
+        return;
+      }
+    }
+
     this.updateNdc(ev.clientX, ev.clientY);
 
     if (this.shakeModeActive) {
@@ -278,7 +348,35 @@ export class InteractionController {
     this.hoverDirty = true;
   };
 
+  private onPointerCancel = (ev: PointerEvent): void => {
+    this.activeTouches.delete(ev.pointerId);
+    if (this.activeTouches.size < 2) this.pinchStartDist = 0;
+    if (this.shakeTouchStart?.pointerId === ev.pointerId) this.shakeTouchStart = null;
+    if (this.pointerDownInfo?.pointerId === ev.pointerId) this.pointerDownInfo = null;
+    if (this.activeGrabDieId) {
+      const dieId = this.activeGrabDieId;
+      this.activeGrabDieId = null;
+      this.domElement.style.cursor = 'default';
+      this.callbacks.onSingleDieCancelToTray(dieId);
+    }
+  };
+
   private onPointerUp = (ev: PointerEvent): void => {
+    const wasPinching = this.activeTouches.size >= 2;
+    this.activeTouches.delete(ev.pointerId);
+    if (this.activeTouches.size < 2) this.pinchStartDist = 0;
+    if (wasPinching) return;
+
+    if (this.shakeTouchStart && this.shakeTouchStart.pointerId === ev.pointerId) {
+      const start = this.shakeTouchStart;
+      this.shakeTouchStart = null;
+      const moved = Math.hypot(ev.clientX - start.x, ev.clientY - start.y);
+      if (this.shakeModeActive && moved < TAP_SLOP_PX) {
+        this.tryPourAt(ev.clientX, ev.clientY);
+      }
+      return;
+    }
+
     if (this.activeGrabDieId) {
       const dieId = this.activeGrabDieId;
       this.activeGrabDieId = null;
@@ -310,7 +408,9 @@ export class InteractionController {
       const info = this.pointerDownInfo;
       this.pointerDownInfo = null;
       if (info.dieId) {
-        this.callbacks.onTrayDieClick(info.dieId, { ctrl: info.ctrl, shift: info.shift });
+        // Touch has no Ctrl key: a long-press toggles the die into or out of the selection
+        const longPress = info.isTouch && performance.now() - info.startMs >= LONG_PRESS_MS;
+        this.callbacks.onTrayDieClick(info.dieId, { ctrl: info.ctrl || longPress, shift: info.shift });
       }
     }
   };

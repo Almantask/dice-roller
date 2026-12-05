@@ -5,9 +5,17 @@ import type { CameraPose, RollingStage, StageVisuals } from '../stages/stageType
 
 export type CameraPreset = 'angled' | 'closeup' | 'overhead';
 
+/** Vertical field of view in landscape. */
+const BASE_FOV_DEG = 44;
+/** Below this width/height ratio the field of view widens to keep the stage in frame. */
+const PORTRAIT_FOV_REF_ASPECT = 0.9;
+const MAX_PORTRAIT_FOV_DEG = 76;
+
 export class SceneManager {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
+  private viewInsetTop = 0;
+  private viewInsetBottom = 0;
   public readonly renderer: THREE.WebGLRenderer;
   public stageVisuals: StageVisuals;
   public readonly diceLayer = new THREE.Group();
@@ -60,7 +68,7 @@ export class SceneManager {
     this.scene.fog = new THREE.FogExp2('#0c0907', 0.018);
 
     this.camera = new THREE.PerspectiveCamera(
-      44,
+      BASE_FOV_DEG,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.15,
       65
@@ -360,11 +368,15 @@ export class SceneManager {
     return next;
   }
 
-  private handleCanvasWheel = (ev: WheelEvent): void => {
-    ev.preventDefault();
-    const delta = ev.deltaY > 0 ? 0.08 : -0.08;
+  /** Zooms the camera in (negative delta) or out (positive delta). */
+  public zoomBy(delta: number): void {
     this.zoomFactor = THREE.MathUtils.clamp(this.zoomFactor + delta, 0.36, 1.22);
     this.markSceneDirty();
+  }
+
+  private handleCanvasWheel = (ev: WheelEvent): void => {
+    ev.preventDefault();
+    this.zoomBy(ev.deltaY > 0 ? 0.08 : -0.08);
   };
 
   private updateCameraFraming(): void {
@@ -486,11 +498,49 @@ export class SceneManager {
     return true;
   }
 
-  private handleResize = (): void => {
+  /**
+   * Vertical field of view for a viewport shape. Landscape keeps the base 44°; on a portrait
+   * phone the view widens so the stage still fits across the narrow screen, capped to limit
+   * edge stretching.
+   */
+  private static fovForAspect(aspect: number): number {
+    if (aspect >= PORTRAIT_FOV_REF_ASPECT) return BASE_FOV_DEG;
+    const halfTan =
+      (Math.tan(THREE.MathUtils.degToRad(BASE_FOV_DEG / 2)) * PORTRAIT_FOV_REF_ASPECT) / Math.max(0.2, aspect);
+    return Math.min(MAX_PORTRAIT_FOV_DEG, THREE.MathUtils.radToDeg(2 * Math.atan(halfTan)));
+  }
+
+  /**
+   * Tells the camera how much of the screen the HUD covers at the top and bottom, so that on a
+   * portrait phone the stage is centred in the visible gap rather than behind the dice dock.
+   */
+  public setViewInsets(topPx: number, bottomPx: number): void {
+    if (topPx === this.viewInsetTop && bottomPx === this.viewInsetBottom) return;
+    this.viewInsetTop = topPx;
+    this.viewInsetBottom = bottomPx;
+    this.applyProjection();
+    this.markSceneDirty();
+  }
+
+  private applyProjection(): void {
     const w = window.innerWidth;
     const h = Math.max(1, window.innerHeight);
     this.camera.aspect = w / h;
+    this.camera.fov = SceneManager.fovForAspect(this.camera.aspect);
+    const shift = Math.round((this.viewInsetBottom - this.viewInsetTop) / 2);
+    if (this.camera.aspect < PORTRAIT_FOV_REF_ASPECT && shift !== 0) {
+      // Rendering a window shifted down the virtual image moves the scene up on screen
+      this.camera.setViewOffset(w, h, 0, shift, w, h);
+    } else {
+      this.camera.clearViewOffset();
+    }
     this.camera.updateProjectionMatrix();
+  }
+
+  private handleResize = (): void => {
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    this.applyProjection();
     this.renderer.setSize(w, h);
     this.updateCameraFraming();
     this.markSceneDirty();

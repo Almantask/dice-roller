@@ -1118,3 +1118,373 @@ body {
 :root[data-graphics='performance'] .modal-panel {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
 }
+
+/* =========================================================================
+   TOUCH & MOBILE — compact layout for phones and small tablets
+   ========================================================================= */
+
+/* Let the canvas own every finger gesture (drag, flick, pinch) instead of the page */
+#canvas-container canvas {
+  touch-action: none;
+}
+
+/* No double-tap-to-zoom delay on HUD controls */
+button,
+input,
+summary {
+  touch-action: manipulation;
+}
+
+/* Controls that only exist in the compact layout */
+.menu-toggle,
+.dock-options-toggle,
+.hint-touch {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .hint-keys {
+    display: none;
+  }
+
+  .hint-touch {
+    display: inline;
+  }
+}
+
+/* Bigger hit areas wherever the main pointer is a finger */
+@media (pointer: coarse) {
+  .step-btn {
+    width: 32px;
+    height: 30px;
+    font-size: 1rem;
+  }
+
+  .mod-stepper button {
+    padding: 7px 12px;
+  }
+
+  .mini-btn {
+    padding: 6px 10px;
+    font-size: 0.72rem;
+  }
+
+  .skin-btn {
+    padding: 8px 10px;
+  }
+
+  .adv-btn,
+  .formula-apply-btn {
+    padding: 8px 10px;
+  }
+
+  .preset-chip {
+    padding: 7px 10px;
+  }
+}
+
+@media (max-width: 760px), (max-height: 520px) {
+  /* ---- Top bar: brand + Menu + Chronicle; everything else behind the Menu ---- */
+  .top-bar {
+    padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px
+      calc(10px + env(safe-area-inset-left));
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .brand-block {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .brand-rosette {
+    width: 26px;
+    height: 26px;
+  }
+
+  .brand-title {
+    font-size: 0.86rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .top-controls {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .top-bar:not(.menu-open) .top-controls > :not(.mobile-keep) {
+    display: none;
+  }
+
+  /* Open menu: a full-width panel of stages, skins and settings */
+  .top-bar.menu-open {
+    flex-wrap: wrap;
+    background: rgba(16, 11, 8, 0.97);
+    max-height: 100dvh;
+    overflow-y: auto;
+  }
+
+  .top-bar.menu-open .top-controls {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    width: 100%;
+    padding-bottom: 4px;
+  }
+
+  .top-bar.menu-open .menu-toggle {
+    order: -2;
+  }
+
+  .top-bar.menu-open #btn-history {
+    order: -1;
+    margin-right: auto;
+  }
+
+  .top-bar.menu-open .skin-group {
+    width: 100%;
+  }
+
+  .top-bar.menu-open .stage-group .stage-btn {
+    flex: 1 1 0;
+    justify-content: center;
+  }
+
+  .top-bar.menu-open .icon-btn:not(.mobile-keep) {
+    flex: 1 1 calc(50% - 6px);
+    justify-content: center;
+  }
+
+  :root[data-theme='light'] .top-bar.menu-open {
+    background: rgba(248, 242, 229, 0.98);
+  }
+
+  .icon-btn {
+    padding: 7px 10px;
+    white-space: nowrap;
+  }
+
+  .wide-label {
+    display: none;
+  }
+
+  /* ---- Result & shake banners ---- */
+  .result-banner {
+    max-width: calc(100vw - 16px);
+    padding: 8px 12px;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  .result-total-box {
+    padding-right: 10px;
+  }
+
+  .result-total-num {
+    font-size: 1.7rem;
+  }
+
+  .result-formula-line small {
+    display: none;
+  }
+
+  .result-groups-line {
+    font-size: 0.7rem;
+    gap: 4px;
+  }
+
+  .shake-banner {
+    max-width: calc(100vw - 16px);
+    margin-top: 6px;
+    padding: 6px 12px;
+    font-size: 0.72rem;
+    text-align: center;
+    border-radius: 12px;
+  }
+
+  /* ---- Roll history: a near full-screen sheet ---- */
+  .history-drawer {
+    top: calc(50px + env(safe-area-inset-top));
+    right: 8px;
+    left: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+  }
+
+  .history-drawer.closed {
+    transform: translateY(24px);
+  }
+
+  .drawer-title {
+    font-size: 0.8rem;
+  }
+
+  /* ---- Bottom dock ---- */
+  .bottom-dock {
+    padding: 10px calc(8px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom))
+      calc(8px + env(safe-area-inset-left));
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  /* Formula, presets, advantage & modifier fold away behind the "Formula" button */
+  .formula-bar-row {
+    display: none;
+    gap: 6px;
+  }
+
+  .bottom-dock.options-open .formula-bar-row {
+    display: flex;
+  }
+
+  .formula-input-group {
+    flex: 1 1 100%;
+  }
+
+  .formula-input {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    font-size: 16px; /* 16px stops iOS zooming the page on focus */
+  }
+
+  .preset-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .preset-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .preset-chip {
+    flex-shrink: 0;
+  }
+
+  .dock-main-row {
+    flex-direction: column;
+    flex-wrap: nowrap; /* a wrapping column would size the rack to its full content width */
+    align-items: stretch;
+    gap: 6px;
+    max-width: none;
+    min-width: 0;
+  }
+
+  /* One swipeable row of dice instead of a tall wrapped grid */
+  .dice-rack {
+    min-width: 0;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    gap: 6px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+  }
+
+  .dice-rack::-webkit-scrollbar {
+    display: none;
+  }
+
+  .die-tile {
+    flex: 0 0 74px;
+    scroll-snap-align: start;
+  }
+
+  .action-cluster {
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .cast-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 9px 10px;
+  }
+
+  .shake-btn {
+    flex: 0 0 auto;
+    padding: 9px 12px;
+    align-self: stretch;
+  }
+
+  .utility-col {
+    flex-direction: row;
+    flex: 1 1 100%;
+  }
+
+  .utility-col .mini-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    white-space: nowrap;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .dock-options-toggle {
+    display: inline-block;
+  }
+
+  .mini-btn.active {
+    border-color: var(--amber-glow);
+    color: var(--crit-gold);
+  }
+
+  .hint-strip {
+    font-size: 0.64rem;
+  }
+
+  /* ---- Fairness modal ---- */
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .modal-panel {
+    padding: 14px;
+    max-height: 92dvh;
+  }
+
+  .audit-results {
+    font-size: 0.62rem;
+    overflow-x: auto;
+    white-space: pre;
+  }
+}
+
+/* Phone held sideways: little height, so the cast buttons sit beside the dice */
+@media (max-height: 520px) and (orientation: landscape) {
+  .dock-main-row {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .dice-rack {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .action-cluster {
+    flex: 0 0 auto;
+    width: 300px;
+  }
+
+  .hint-strip {
+    display: none;
+  }
+}
