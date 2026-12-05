@@ -13,6 +13,8 @@
     "test:watch": "vitest",
     "android:sync": "vite build && cap sync android",
     "android:release": "vite build && cap sync android && node scripts/android-gradle.mjs assembleRelease",
+    "android:deliver": "node scripts/android-deliver.mjs",
+    "android:build": "npm run android:release && npm run android:deliver",
     "android:open": "cap open android"
   },
   "dependencies": {

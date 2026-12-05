@@ -49,6 +49,7 @@ The same app, with the same Rapier physics and CSPRNG fairness, ships as an Andr
 
 ```bash
 npm run android:release   # web build → cap sync → signed release APK
+npm run android:build     # the same, then copy the APK to C:\Android Builds (or ANDROID_BUILDS_DIR)
 npm run android:open      # open the project in Android Studio
 ```
 
