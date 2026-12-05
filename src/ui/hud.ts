@@ -25,25 +25,18 @@ import {
   type DicePoolCounts,
   type GraphicsMode,
   type PoolDieType,
-  type RollAdvantageMode,
   type RollRecord,
   type ThemeMode,
 } from '../types';
 
 export interface HudCallbacks {
   onAdjustDieCount: (dieType: PoolDieType, delta: number) => void;
-  onApplyFormulaPool: (
-    counts: DicePoolCounts,
-    modifier: number,
-    advantageMode?: RollAdvantageMode
-  ) => void;
+  onApplyFormulaPool: (counts: DicePoolCounts) => void;
   onClearPool: () => void;
   onSelectAllTray: () => void;
   onReturnDiceToTray: () => void;
   onCastSelected: () => void;
   onToggleShakeMode: () => void;
-  onSetModifier: (mod: number) => void;
-  onSetAdvantageMode: (mode: RollAdvantageMode) => void;
   onSetMaterialSkin: (skin: DiceMaterialSkin, applyToAll: boolean) => void;
   onApplyMixedSkins: () => void;
   onToggleThemeMode: () => ThemeMode;
@@ -62,8 +55,6 @@ export interface HudViewModel {
   selectedPoolCounts: DicePoolCounts;
   selectedPhysicalCount: number;
   totalStagedPhysicalCount: number;
-  modifier: number;
-  advantageMode: RollAdvantageMode;
   skin: DiceMaterialSkin;
   hasMixedSkins: boolean;
   themeMode: ThemeMode;
@@ -99,10 +90,6 @@ function castMethodLabel(method: RollRecord['castMethod']): string {
 /** `n` with exactly `digits` decimals in the given locale (a decimal comma in Lithuanian), no grouping. */
 function fixed(n: number, digits: number, locale: string | undefined): string {
   return n.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
-}
-
-function signed(n: number): string {
-  return n >= 0 ? `+${n}` : String(n);
 }
 
 interface AuditRow {
@@ -141,6 +128,9 @@ function getDieSvgPath(dt: PoolDieType): string {
 
 export class SamogitianHud {
   private historyOpen = false;
+  /** True while the HUD is faded out so the view belongs to the rolling dice. */
+  private rollFocus = false;
+  private measureLayoutInsets: (() => void) | null = null;
   private latestState: HudViewModel | null = null;
 
   private resultBannerEl!: HTMLElement;
@@ -153,9 +143,7 @@ export class SamogitianHud {
   private castBtnEl!: HTMLButtonElement;
   private castBtnSubEl!: HTMLElement;
   private shakeBtnEl!: HTMLButtonElement;
-  private modLabelEl!: HTMLElement;
   private formulaInputEl!: HTMLInputElement;
-  private advBtns = new Map<RollAdvantageMode, HTMLButtonElement>();
   private skinBtns = new Map<DiceMaterialSkin, HTMLButtonElement>();
   private dieTileRefs = new Map<PoolDieType, DieTileRefs>();
   private mixedSkinBtnEl!: HTMLButtonElement;
@@ -333,24 +321,8 @@ export class SamogitianHud {
           </div>
 
           <div class="preset-chips">
-            <button class="preset-chip" data-preset="1d20">1d20</button>
-            <button class="preset-chip" data-preset="1d20+1d4">1d20+1d4</button>
-            <button class="preset-chip" data-preset="2d6+1d8+3">2d6+1d8+3</button>
+            <button class="preset-chip" data-preset="1d4" data-i18n="preset.guidance"></button>
             <button class="preset-chip" data-preset="8d6" data-i18n="preset.fireball"></button>
-            <button class="preset-chip" data-preset="4d6">4d6</button>
-            <button class="preset-chip" data-preset="1d100">d100</button>
-          </div>
-
-          <div class="adv-group" data-i18n-title="adv.groupTitle">
-            <button class="adv-btn adv" data-adv="advantage" data-i18n="adv.advantage"></button>
-            <button class="adv-btn norm active" data-adv="normal" data-i18n="adv.normal"></button>
-            <button class="adv-btn dis" data-adv="disadvantage" data-i18n="adv.disadvantage"></button>
-          </div>
-
-          <div class="mod-stepper" data-i18n-title="mod.title">
-            <button id="mod-dec">−</button>
-            <span class="mod-label" id="mod-label"></span>
-            <button id="mod-inc">+</button>
           </div>
         </div>
 
@@ -371,11 +343,6 @@ export class SamogitianHud {
               <button class="mini-btn dock-options-toggle" id="btn-dock-options" aria-expanded="false" data-i18n-title="dock.optionsTitle"></button>
             </div>
           </div>
-        </div>
-
-        <div class="hint-strip">
-          <span class="hint-keys" data-i18n-html="hint.keysHtml"></span>
-          <span class="hint-touch" data-i18n-html="hint.touchHtml"></span>
         </div>
       </footer>
 
@@ -405,7 +372,6 @@ export class SamogitianHud {
     this.castBtnEl = this.root.querySelector('#btn-cast')!;
     this.castBtnSubEl = this.root.querySelector('#cast-btn-sub')!;
     this.shakeBtnEl = this.root.querySelector('#btn-shake')!;
-    this.modLabelEl = this.root.querySelector('#mod-label')!;
     this.formulaInputEl = this.root.querySelector('#formula-input')!;
     this.fairnessModalEl = this.root.querySelector('#fairness-modal')!;
     this.auditOutputEl = this.root.querySelector('#audit-output')!;
@@ -475,28 +441,11 @@ export class SamogitianHud {
     this.mixedSkinBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-mixed-skins')!;
     this.mixedSkinBtnEl.addEventListener('click', () => this.callbacks.onApplyMixedSkins());
 
-    // Advantage buttons
-    this.root.querySelectorAll<HTMLButtonElement>('.adv-btn').forEach((btn) => {
-      const mode = btn.dataset.adv as RollAdvantageMode;
-      this.advBtns.set(mode, btn);
-      btn.addEventListener('click', () => this.callbacks.onSetAdvantageMode(mode));
-    });
-
-    // Modifier buttons
-    this.root.querySelector('#mod-dec')!.addEventListener('click', () => {
-      const cur = this.latestState?.modifier ?? 0;
-      this.callbacks.onSetModifier(Math.max(-99, cur - 1));
-    });
-    this.root.querySelector('#mod-inc')!.addEventListener('click', () => {
-      const cur = this.latestState?.modifier ?? 0;
-      this.callbacks.onSetModifier(Math.min(99, cur + 1));
-    });
-
     // Formula input & presets
     const applyFormula = () => {
       const parsed = parseDiceFormula(this.formulaInputEl.value);
       if (parsed) {
-        this.callbacks.onApplyFormulaPool(parsed.counts, parsed.modifier, parsed.advantageMode);
+        this.callbacks.onApplyFormulaPool(parsed.counts);
         this.formulaInputEl.style.borderColor = '';
       } else {
         this.formulaInputEl.style.borderColor = '#e05246';
@@ -514,10 +463,9 @@ export class SamogitianHud {
       chip.addEventListener('click', () => {
         const expr = chip.dataset.preset ?? '1d20';
         this.formulaInputEl.value = expr;
+        this.formulaInputEl.style.borderColor = '';
         const parsed = parseDiceFormula(expr);
-        if (parsed) {
-          this.callbacks.onApplyFormulaPool(parsed.counts, parsed.modifier, parsed.advantageMode ?? 'normal');
-        }
+        if (parsed) this.callbacks.onApplyFormulaPool(parsed.counts);
       });
     });
 
@@ -635,10 +583,16 @@ export class SamogitianHud {
     const brand = this.root.querySelector<HTMLElement>('.brand-block')!;
     const dockMain = this.root.querySelector<HTMLElement>('.dock-main-row')!;
     const measure = () => {
+      if (this.rollFocus) {
+        // The HUD is faded out: the dice get the whole screen
+        report(0, 0);
+        return;
+      }
       const top = Math.max(0, Math.round(brand.getBoundingClientRect().bottom + 6));
       const bottom = Math.max(0, Math.round(window.innerHeight - dockMain.getBoundingClientRect().top + 10));
       report(top, bottom);
     };
+    this.measureLayoutInsets = measure;
     if (typeof ResizeObserver !== 'undefined') {
       const observer = new ResizeObserver(measure);
       observer.observe(brand);
@@ -646,6 +600,20 @@ export class SamogitianHud {
     }
     window.addEventListener('resize', measure);
     measure();
+  }
+
+  /**
+   * Fades the whole HUD out (true) so the screen belongs to the rolling dice, or back in (false).
+   * The roll result banner stays outside this, so a finished roll's total shows at once.
+   */
+  public setRollFocus(active: boolean): void {
+    if (this.rollFocus === active) return;
+    this.rollFocus = active;
+    this.root.classList.toggle('roll-focus', active);
+    if (active && this.root.contains(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur(); // Keys go back to the dice, not a hidden button
+    }
+    this.measureLayoutInsets?.();
   }
 
   private setCameraLabel(mode: HudViewModel['cameraPreset']): void {
@@ -692,11 +660,6 @@ export class SamogitianHud {
       refs.incBtn.disabled = total >= MAX_PER_DIE_TYPE;
     }
 
-    // Modifier & Advantage
-    this.modLabelEl.textContent = t('mod.label', { value: signed(vm.modifier) });
-    for (const [mode, btn] of this.advBtns.entries()) {
-      btn.classList.toggle('active', mode === vm.advantageMode);
-    }
     for (const [skin, btn] of this.skinBtns.entries()) {
       btn.classList.toggle('active', !vm.hasMixedSkins && skin === vm.skin);
     }
@@ -710,7 +673,7 @@ export class SamogitianHud {
 
     // Cast & Shake buttons
     const canAct = vm.selectedPhysicalCount > 0 && !vm.isRolling;
-    const expr = formatPoolFormula(vm.selectedPoolCounts, vm.modifier, vm.advantageMode);
+    const expr = formatPoolFormula(vm.selectedPoolCounts);
 
     if (vm.shakeModeActive) {
       this.castBtnEl.disabled = false;
@@ -736,27 +699,13 @@ export class SamogitianHud {
 
   public showRollResult(record: RollRecord): void {
     this.shownResult = record;
-    this.resultBannerEl.classList.remove('hidden', 'nat20', 'nat1');
-    if (record.hasNat20) this.resultBannerEl.classList.add('nat20');
-    else if (record.hasNat1) this.resultBannerEl.classList.add('nat1');
-
-    const critHtml = record.hasNat20
-      ? `<div class="result-crit-tag nat20">${t('result.nat20')}</div>`
-      : record.hasNat1
-        ? `<div class="result-crit-tag nat1">${t('result.nat1')}</div>`
-        : '';
+    this.resultBannerEl.classList.remove('hidden');
 
     const groupsHtml = record.groups
       .map((g) => {
         const vals = g.values
           .map((v) => {
-            const cls = v.dropped
-              ? 'dropped'
-              : v.isCritSuccess
-                ? 'crit-val'
-                : v.isCritFailure
-                  ? 'fumble-val'
-                  : '';
+            const cls = v.dropped ? 'dropped' : '';
             const note = v.note
               ? v.note.kind === 'tensDie'
                 ? t('d100.tensDie')
@@ -770,20 +719,14 @@ export class SamogitianHud {
       })
       .join('');
 
-    const modText =
-      record.modifier !== 0
-        ? ` <span class="group-chip">${t('result.mod', { value: signed(record.modifier) })}</span>`
-        : '';
-
     this.resultBannerEl.innerHTML = `
       <div class="result-total-box">
         <div class="result-total-label">${t('result.total')}</div>
         <div class="result-total-num">${record.total}</div>
       </div>
       <div class="result-details">
-        ${critHtml}
         <div class="result-formula-line">${record.formula} <small style="color:var(--text-muted);font-weight:400;">(${castMethodLabel(record.castMethod)} · CSPRNG #${record.batchDigestHex.slice(0, 8)})</small></div>
-        <div class="result-groups-line">${groupsHtml}${modText}</div>
+        <div class="result-groups-line">${groupsHtml}</div>
       </div>
     `;
   }
@@ -800,8 +743,6 @@ export class SamogitianHud {
     this.statsStripEl.innerHTML = `
       <div><div class="stat-cell-label">${t('history.statCasts')}</div><div class="stat-cell-val">${stats.totalCasts}</div></div>
       <div><div class="stat-cell-label">${t('history.statD20Avg')}</div><div class="stat-cell-val">${stats.d20Mean?.toLocaleString(getLocale()) ?? '—'}</div></div>
-      <div><div class="stat-cell-label">${t('history.statNat20')}</div><div class="stat-cell-val" style="color:var(--crit-gold)">${stats.nat20Count}</div></div>
-      <div><div class="stat-cell-label">${t('history.statNat1')}</div><div class="stat-cell-val" style="color:var(--crit-ash)">${stats.nat1Count}</div></div>
     `;
 
     if (records.length === 0) {
@@ -813,7 +754,7 @@ export class SamogitianHud {
     const fragment = document.createDocumentFragment();
     for (const rec of records) {
       const card = document.createElement('div');
-      card.className = `history-card${rec.hasNat20 ? ' nat20' : rec.hasNat1 ? ' nat1' : ''}`;
+      card.className = 'history-card';
       const timeStr = new Date(rec.timestamp).toLocaleTimeString(getLocale() ?? [], {
         hour: '2-digit',
         minute: '2-digit',
@@ -824,13 +765,7 @@ export class SamogitianHud {
         .map((g) => {
           const vals = g.values
             .map((v) => {
-              const cls = v.dropped
-                ? 'dropped'
-                : v.isCritSuccess
-                  ? 'crit-val'
-                  : v.isCritFailure
-                    ? 'fumble-val'
-                    : '';
+              const cls = v.dropped ? 'dropped' : '';
               return `<span class="${cls}">${v.label}</span>`;
             })
             .join(', ');

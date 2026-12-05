@@ -253,16 +253,6 @@ body {
   pointer-events: none;
 }
 
-.result-banner.nat20 {
-  border-color: var(--crit-gold);
-  box-shadow: 0 0 28px rgba(255, 193, 77, 0.42), inset 0 0 22px rgba(255, 193, 77, 0.18);
-}
-
-.result-banner.nat1 {
-  border-color: var(--crit-ash);
-  box-shadow: 0 0 24px rgba(110, 150, 195, 0.35);
-}
-
 .result-total-box {
   text-align: center;
   padding-right: 16px;
@@ -291,21 +281,6 @@ body {
   min-width: 0;
 }
 
-.result-crit-tag {
-  font-family: var(--font-display);
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.result-crit-tag.nat20 {
-  color: var(--crit-gold);
-}
-
-.result-crit-tag.nat1 {
-  color: var(--crit-ash);
-}
-
 .result-formula-line {
   font-size: 0.8rem;
   color: var(--text-flax);
@@ -331,16 +306,6 @@ body {
 .group-chip .dropped {
   text-decoration: line-through;
   opacity: 0.48;
-}
-
-.group-chip .crit-val {
-  color: var(--crit-gold);
-  font-weight: 700;
-}
-
-.group-chip .fumble-val {
-  color: var(--crit-ash);
-  font-weight: 700;
 }
 
 /* Shake Mode Banner Hint */
@@ -417,7 +382,7 @@ body {
 
 .stats-strip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
   padding: 8px 12px;
   background: rgba(0, 0, 0, 0.28);
@@ -462,15 +427,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 5px;
-}
-
-.history-card.nat20 {
-  border-color: rgba(255, 209, 102, 0.65);
-  background: rgba(255, 193, 77, 0.06);
-}
-
-.history-card.nat1 {
-  border-color: rgba(130, 163, 199, 0.55);
 }
 
 .history-card-top {
@@ -638,69 +594,6 @@ body {
 .preset-chip:hover {
   color: var(--crit-gold);
   border-color: var(--border-bronze-bright);
-}
-
-.adv-group {
-  display: flex;
-  background: rgba(12, 9, 7, 0.85);
-  border: 1px solid var(--border-bronze);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.adv-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  padding: 5px 9px;
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.adv-btn.active.adv {
-  background: rgba(54, 128, 72, 0.42);
-  color: #a8f0b8;
-}
-
-.adv-btn.active.norm {
-  background: rgba(201, 147, 75, 0.25);
-  color: var(--crit-gold);
-}
-
-.adv-btn.active.dis {
-  background: rgba(142, 41, 32, 0.5);
-  color: #ffb4ab;
-}
-
-.mod-stepper {
-  display: inline-flex;
-  align-items: center;
-  background: rgba(12, 9, 7, 0.85);
-  border: 1px solid var(--border-bronze);
-  border-radius: 6px;
-  overflow: hidden;
-  font-size: 0.75rem;
-}
-
-.mod-stepper button {
-  background: transparent;
-  border: none;
-  color: var(--crit-gold);
-  padding: 4px 8px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.mod-stepper button:hover {
-  background: rgba(201, 147, 75, 0.22);
-}
-
-.mod-label {
-  padding: 0 7px;
-  font-weight: 700;
-  min-width: 48px;
-  text-align: center;
 }
 
 /* Main Pool & Action Row */
@@ -887,22 +780,6 @@ body {
   gap: 4px;
 }
 
-.hint-strip {
-  font-size: 0.69rem;
-  color: var(--text-muted);
-  text-align: center;
-  letter-spacing: 0.02em;
-}
-
-.hint-strip kbd {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(201, 147, 75, 0.3);
-  border-radius: 3px;
-  padding: 0 4px;
-  font-size: 0.65rem;
-  color: var(--text-flax);
-}
-
 /* Fairness Audit Modal */
 .modal-backdrop {
   position: fixed;
@@ -989,9 +866,7 @@ body {
 }
 
 :root[data-theme='light'] .skin-group,
-:root[data-theme='light'] .formula-input-group,
-:root[data-theme='light'] .adv-group,
-:root[data-theme='light'] .mod-stepper {
+:root[data-theme='light'] .formula-input-group {
   background: rgba(252, 248, 239, 0.94);
 }
 
@@ -1051,16 +926,6 @@ body {
   background: rgba(251, 246, 235, 0.94);
 }
 
-:root[data-theme='light'] .adv-btn.active.adv {
-  background: rgba(46, 125, 64, 0.22);
-  color: #195927;
-}
-
-:root[data-theme='light'] .adv-btn.active.dis {
-  background: rgba(158, 42, 32, 0.2);
-  color: #8a1c14;
-}
-
 :root[data-theme='light'] .die-tile {
   background: linear-gradient(180deg, rgba(253, 249, 240, 0.96), rgba(238, 227, 206, 0.97));
 }
@@ -1077,10 +942,6 @@ body {
 :root[data-theme='light'] .shake-btn.active {
   background: linear-gradient(180deg, #9e2f23 0%, #681a12 100%);
   color: #fff6e5;
-}
-
-:root[data-theme='light'] .hint-strip kbd {
-  background: rgba(125, 86, 38, 0.12);
 }
 
 :root[data-theme='light'] .modal-backdrop {
@@ -1179,19 +1040,8 @@ summary {
 
 /* Controls that only exist in the compact layout */
 .menu-toggle,
-.dock-options-toggle,
-.hint-touch {
+.dock-options-toggle {
   display: none;
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .hint-keys {
-    display: none;
-  }
-
-  .hint-touch {
-    display: inline;
-  }
 }
 
 /* Bigger hit areas wherever the main pointer is a finger */
@@ -1200,10 +1050,6 @@ summary {
     width: 32px;
     height: 30px;
     font-size: 1rem;
-  }
-
-  .mod-stepper button {
-    padding: 7px 12px;
   }
 
   .mini-btn {
@@ -1215,7 +1061,6 @@ summary {
     padding: 8px 10px;
   }
 
-  .adv-btn,
   .formula-apply-btn {
     padding: 8px 10px;
   }
@@ -1393,7 +1238,7 @@ summary {
     align-items: stretch;
   }
 
-  /* Formula, presets, advantage & modifier fold away behind the "Formula" button */
+  /* Formula and presets fold away behind the "Formula" button */
   .formula-bar-row {
     display: none;
     gap: 6px;
@@ -1501,10 +1346,6 @@ summary {
     color: var(--crit-gold);
   }
 
-  .hint-strip {
-    font-size: 0.64rem;
-  }
-
   /* ---- Fairness modal ---- */
   .modal-backdrop {
     padding: 8px;
@@ -1539,7 +1380,60 @@ summary {
     width: 300px;
   }
 
-  .hint-strip {
-    display: none;
+}
+
+/* =========================================================================
+   ROLL FOCUS — while dice roll, the HUD fades away so the view belongs to the dice
+   ========================================================================= */
+.top-bar,
+.bottom-dock,
+.shake-banner,
+.motion-hint {
+  transition:
+    opacity 0.45s ease,
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+
+#hud-root.roll-focus > :not(.result-banner) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none !important;
+}
+
+#hud-root.roll-focus > :not(.result-banner) * {
+  pointer-events: none !important;
+}
+
+/* Hide after the fade has finished; show at once when coming back */
+#hud-root.roll-focus > .top-bar,
+#hud-root.roll-focus > .bottom-dock,
+#hud-root.roll-focus > .shake-banner,
+#hud-root.roll-focus > .motion-hint {
+  transition:
+    opacity 0.45s ease,
+    transform 0.45s cubic-bezier(0.4, 0, 1, 1),
+    visibility 0s linear 0.45s;
+}
+
+#hud-root.roll-focus > .history-drawer {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    visibility 0s linear 0.2s;
+}
+
+#hud-root.roll-focus > .top-bar {
+  transform: translateY(-24px);
+}
+
+#hud-root.roll-focus > .bottom-dock {
+  transform: translateY(32px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #hud-root.roll-focus > .top-bar,
+  #hud-root.roll-focus > .bottom-dock {
+    transform: none;
   }
 }

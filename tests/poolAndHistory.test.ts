@@ -26,8 +26,8 @@ function makeProof(
 }
 
 describe('Multi-Dice Pool Formula Parser, Evaluator & Persistent Roll History', () => {
-  it('parses mixed die types, quantities, modifiers, and advantage notation cleanly', () => {
-    const p1 = parseDiceFormula('2d8 + 3d6 + 1d4 + 5');
+  it('parses mixed die types and quantities, and rejects modifiers and advantage notation', () => {
+    const p1 = parseDiceFormula('2d8 + 3d6 + 1d4');
     expect(p1).not.toBeNull();
     expect(p1!.counts).toEqual({
       d4: 1,
@@ -38,15 +38,12 @@ describe('Multi-Dice Pool Formula Parser, Evaluator & Persistent Roll History', 
       d12: 0,
       d20: 0,
     });
-    expect(p1!.modifier).toBe(5);
-    expect(formatPoolFormula(p1!.counts, p1!.modifier, 'normal')).toBe('2d8 + 3d6 + 1d4 + 5');
+    expect(formatPoolFormula(p1!.counts)).toBe('2d8 + 3d6 + 1d4');
+    expect(parseDiceFormula('d20 + d%')!.counts).toMatchObject({ d20: 1, d100: 1 });
 
-    const pAdv = parseDiceFormula('2d20kh1 + 1d4 - 2');
-    expect(pAdv).not.toBeNull();
-    expect(pAdv!.advantageMode).toBe('advantage');
-    expect(pAdv!.counts.d20).toBe(1);
-    expect(pAdv!.counts.d4).toBe(1);
-    expect(pAdv!.modifier).toBe(-2);
+    expect(parseDiceFormula('2d8 + 5')).toBeNull();
+    expect(parseDiceFormula('1d20 - 1')).toBeNull();
+    expect(parseDiceFormula('2d20kh1')).toBeNull();
   });
 
   it('evaluates d100 pairs (including 00 + 0 = 100), mixed pools, and Advantage d20 drops', () => {

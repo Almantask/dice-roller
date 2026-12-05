@@ -81,62 +81,23 @@ export function formatPoolFormula(
 }
 
 /**
- * Parses user-typed D&D notation such as "2d8 + 3d6 + 1d4 + 3", "8d6", "d20 + d4 - 1", or "2d20kh1 + 5".
+ * Parses user-typed dice notation such as "2d8 + 3d6 + 1d4", "8d6" or "d20 + d4". Flat modifiers
+ * and advantage notation (kh1/kl1) are not supported.
  */
-export function parseDiceFormula(input: string): {
-  counts: DicePoolCounts;
-  modifier: number;
-  advantageMode?: RollAdvantageMode;
-} | null {
+export function parseDiceFormula(input: string): { counts: DicePoolCounts } | null {
   const cleaned = input.trim().toLowerCase().replace(/\s+/g, '');
   if (!cleaned) return null;
 
   const counts = createEmptyPoolCounts();
-  let modifier = 0;
-  let advantageMode: RollAdvantageMode | undefined;
-  let matchedAnyDie = false;
-
-  // Tokenize by +/- terms
-  const tokens = cleaned.match(/[+-]?[^+-]+/g);
-  if (!tokens) return null;
-
-  for (const rawToken of tokens) {
-    const sign = rawToken.startsWith('-') ? -1 : 1;
-    const body = rawToken.replace(/^[+-]/, '');
-    if (!body) return null;
-
-    // Match NdS with optional kh1/kl1
-    const dieMatch = body.match(/^(\d*)d(4|6|8|100|10|12|20|%)(kh1|kl1)?$/);
-    if (dieMatch) {
-      if (sign < 0) return null; // Negative dice count invalid in staging pool
-      const qty = dieMatch[1] ? parseInt(dieMatch[1], 10) : 1;
-      if (!Number.isFinite(qty) || qty <= 0 || qty > MAX_PER_DIE_TYPE) return null;
-      const rawSides = dieMatch[2]!;
-      const dieType = (rawSides === '%' ? 'd100' : `d${rawSides}`) as PoolDieType;
-      counts[dieType] = Math.min(MAX_PER_DIE_TYPE, counts[dieType] + qty);
-      matchedAnyDie = true;
-
-      if (dieType === 'd20' && dieMatch[3] === 'kh1') {
-        advantageMode = 'advantage';
-        counts.d20 = 1; // Advantage mode auto-rolls 2d20 from 1d20 selection
-      } else if (dieType === 'd20' && dieMatch[3] === 'kl1') {
-        advantageMode = 'disadvantage';
-        counts.d20 = 1;
-      }
-      continue;
-    }
-
-    // Flat integer modifier
-    const modMatch = body.match(/^\d+$/);
-    if (modMatch) {
-      modifier += sign * parseInt(body, 10);
-      continue;
-    }
-
-    return null;
+  for (const term of cleaned.split('+')) {
+    const dieMatch = term.match(/^(\d*)d(4|6|8|100|10|12|20|%)$/);
+    if (!dieMatch) return null;
+    const qty = dieMatch[1] ? parseInt(dieMatch[1], 10) : 1;
+    if (!Number.isFinite(qty) || qty <= 0 || qty > MAX_PER_DIE_TYPE) return null;
+    const rawSides = dieMatch[2]!;
+    const dieType = (rawSides === '%' ? 'd100' : `d${rawSides}`) as PoolDieType;
+    counts[dieType] = Math.min(MAX_PER_DIE_TYPE, counts[dieType] + qty);
   }
-
-  if (!matchedAnyDie) return null;
 
   // Clamp total physical dice to MAX_PHYSICAL_DICE
   while (countPhysicalDiceInPool(counts) > MAX_PHYSICAL_DICE) {
@@ -148,8 +109,7 @@ export function parseDiceFormula(input: string): {
     break;
   }
 
-  modifier = Math.max(-99, Math.min(99, modifier));
-  return { counts, modifier, advantageMode };
+  return { counts };
 }
 
 export interface EvaluateBatchInput {

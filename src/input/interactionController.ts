@@ -16,9 +16,19 @@ export interface InteractionCallbacks {
   onSingleDieGrabMove: (dieId: string, hoverPos: THREE.Vector3, dtSec: number) => void;
   onSingleDieThrow: (dieId: string, releasePos: THREE.Vector3, flickVelocity: THREE.Vector3) => void;
   onSingleDieCancelToTray: (dieId: string) => void;
-  /** Two-finger pinch: positive delta zooms out, negative zooms in. */
-  onPinchZoom: (delta: number) => void;
+  /**
+   * Two-finger pinch: positive delta zooms out, negative zooms in, towards the screen point
+   * between the fingers.
+   */
+  onPinchZoom: (delta: number, clientX: number, clientY: number) => void;
+  /** Orbits the camera: yaw turns around the vertical, pitch tilts (radians). */
+  onOrbit: (yawRad: number, pitchRad: number) => void;
 }
+
+/** Orbit radians per pixel dragged. */
+const ORBIT_RAD_PER_PX = 0.0065;
+/** A drag on empty space starts orbiting once it moves this many pixels. */
+const ORBIT_SLOP_PX = 4;
 
 /** Holding a finger on a die this long without moving toggles it, like Ctrl+Click. */
 const LONG_PRESS_MS = 450;
@@ -36,8 +46,10 @@ interface VelocitySample {
  * - Click & Ctrl+Click / Shift+Click multi-selection in the Gelda tray
  * - Mouse movement inertia while Shake Mode is active + clicking arena to pour onto table
  * - Dragging & flick-throwing any single die with velocity tracking
- * - Touch: tap selects, long-press toggles (multi-select), two-finger pinch zooms,
- *   and in Shake Mode a finger drag shakes while a tap on the table pours
+ * - Touch: tap selects, long-press toggles (multi-select), two-finger pinch zooms, twist turns
+ *   and a two-finger drag up or down tilts the view; in Shake Mode a finger drag shakes while a
+ *   tap on the table pours
+ * - Orbit: dragging empty space (or right-dragging anywhere) turns and tilts the view
  *
  * Performance optimizations:
  * - Caches canvas bounding rect (zero layout reads on pointermove)
@@ -81,6 +93,10 @@ export class InteractionController {
   // Touch points currently down on the canvas, for pinch-zoom
   private activeTouches = new Map<number, { x: number; y: number }>();
   private pinchStartDist = 0;
+  private pinchPrevAngle = 0;
+  private pinchPrevMidY = 0;
+  /** Orbit drag on empty space or with the right mouse button. */
+  private orbitDrag: { pointerId: number; lastX: number; lastY: number; active: boolean } | null = null;
   /** Shake Mode tap-to-pour tracking for touch (a drag shakes instead). */
   private shakeTouchStart: { pointerId: number; x: number; y: number } | null = null;
 
@@ -102,6 +118,7 @@ export class InteractionController {
     this.proxyMesh.matrixAutoUpdate = false;
 
     this.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.domElement.addEventListener('contextmenu', this.suppressContextMenu);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerCancel);
@@ -218,13 +235,30 @@ export class InteractionController {
     }
   }
 
-  private touchDistance(): number {
-    const pts = [...this.activeTouches.values()];
-    if (pts.length < 2) return 0;
-    return Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+  /** Distance, angle and midpoint of the first two touches, or null with fewer than two. */
+  private twoTouchGeometry(): { dist: number; angle: number; midX: number; midY: number } | null {
+    const it = this.activeTouches.values();
+    const a = it.next().value;
+    const b = it.next().value;
+    if (!a || !b) return null;
+    return {
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+    };
   }
 
+  private suppressContextMenu = (ev: MouseEvent): void => {
+    ev.preventDefault();
+  };
+
   private onPointerDown = (ev: PointerEvent): void => {
+    if (ev.button === 2) {
+      // Right-drag orbits the view, over dice or not
+      this.orbitDrag = { pointerId: ev.pointerId, lastX: ev.clientX, lastY: ev.clientY, active: false };
+      return;
+    }
     if (ev.button !== 0) return;
     this.callbacks.onAudioUnlock();
     const isTouch = ev.pointerType === 'touch';
@@ -232,9 +266,13 @@ export class InteractionController {
     if (isTouch) {
       this.activeTouches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (this.activeTouches.size >= 2) {
-        // A second finger turns the gesture into a pinch: drop any pending tap, grab or pour
-        this.pinchStartDist = this.touchDistance();
+        // A second finger turns the gesture into pinch, twist and tilt: drop any pending tap, grab, orbit or pour
+        const g = this.twoTouchGeometry()!;
+        this.pinchStartDist = g.dist;
+        this.pinchPrevAngle = g.angle;
+        this.pinchPrevMidY = g.midY;
         this.pointerDownInfo = null;
+        this.orbitDrag = null;
         this.shakeTouchStart = null;
         if (this.activeGrabDieId) {
           const dieId = this.activeGrabDieId;
@@ -258,6 +296,10 @@ export class InteractionController {
     }
 
     const hitDieId = this.raycastDie(ev.clientX, ev.clientY);
+    if (!hitDieId) {
+      // Empty space: a drag orbits the view
+      this.orbitDrag = { pointerId: ev.pointerId, lastX: ev.clientX, lastY: ev.clientY, active: false };
+    }
     this.pointerDownInfo = {
       pointerId: ev.pointerId,
       dieId: hitDieId,
@@ -274,15 +316,37 @@ export class InteractionController {
     if (ev.pointerType === 'touch' && this.activeTouches.has(ev.pointerId)) {
       this.activeTouches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (this.activeTouches.size >= 2) {
-        const dist = this.touchDistance();
-        if (this.pinchStartDist > 0 && dist > 0) {
-          const ratio = dist / this.pinchStartDist;
-          if (Math.abs(ratio - 1) > 0.06) {
+        const g = this.twoTouchGeometry();
+        if (g && this.pinchStartDist > 0 && g.dist > 0) {
+          const ratio = g.dist / this.pinchStartDist;
+          if (Math.abs(ratio - 1) > 0.02) {
             // Fingers apart zooms in (negative delta), together zooms out
-            this.callbacks.onPinchZoom((1 - ratio) * 0.9);
-            this.pinchStartDist = dist;
+            this.callbacks.onPinchZoom(-Math.log(ratio) / 1.6, g.midX, g.midY);
+            this.pinchStartDist = g.dist;
           }
+          // Twisting the fingers turns the view; moving both up or down tilts it
+          let dAngle = g.angle - this.pinchPrevAngle;
+          if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+          else if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+          const dMidY = g.midY - this.pinchPrevMidY;
+          if (dAngle !== 0 || dMidY !== 0) this.callbacks.onOrbit(dAngle, dMidY * ORBIT_RAD_PER_PX);
+          this.pinchPrevAngle = g.angle;
+          this.pinchPrevMidY = g.midY;
         }
+        return;
+      }
+    }
+
+    if (this.orbitDrag && ev.pointerId === this.orbitDrag.pointerId) {
+      const o = this.orbitDrag;
+      if (!o.active && Math.hypot(ev.clientX - o.lastX, ev.clientY - o.lastY) >= ORBIT_SLOP_PX) {
+        o.active = true;
+      }
+      if (o.active) {
+        this.callbacks.onOrbit(-(ev.clientX - o.lastX) * ORBIT_RAD_PER_PX, (ev.clientY - o.lastY) * ORBIT_RAD_PER_PX);
+        o.lastX = ev.clientX;
+        o.lastY = ev.clientY;
+        this.domElement.style.cursor = 'grabbing';
         return;
       }
     }
@@ -348,7 +412,17 @@ export class InteractionController {
     this.hoverDirty = true;
   };
 
+  /** Ends an orbit drag by this pointer. True when the pointer was orbiting (not a tap). */
+  private endOrbitDrag(pointerId: number): boolean {
+    const o = this.orbitDrag;
+    if (!o || o.pointerId !== pointerId) return false;
+    this.orbitDrag = null;
+    if (o.active) this.domElement.style.cursor = 'default';
+    return o.active;
+  }
+
   private onPointerCancel = (ev: PointerEvent): void => {
+    this.endOrbitDrag(ev.pointerId);
     this.activeTouches.delete(ev.pointerId);
     if (this.activeTouches.size < 2) this.pinchStartDist = 0;
     if (this.shakeTouchStart?.pointerId === ev.pointerId) this.shakeTouchStart = null;
@@ -365,6 +439,10 @@ export class InteractionController {
     const wasPinching = this.activeTouches.size >= 2;
     this.activeTouches.delete(ev.pointerId);
     if (this.activeTouches.size < 2) this.pinchStartDist = 0;
+    if (this.endOrbitDrag(ev.pointerId)) {
+      if (this.pointerDownInfo?.pointerId === ev.pointerId) this.pointerDownInfo = null;
+      return;
+    }
     if (wasPinching) return;
 
     if (this.shakeTouchStart && this.shakeTouchStart.pointerId === ev.pointerId) {

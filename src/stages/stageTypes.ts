@@ -23,7 +23,7 @@ export interface RollingStage {
   physics: StagePhysics;
   /** Where dice wait before a roll, plus the optional Shake Mode container. */
   staging: StagingArea;
-  /** Where settled dice rest; used for focus, flash light and contact shadows. */
+  /** Where settled dice rest; used for focus and contact shadows. */
   restRegion: StageRestRegion;
   input: StageInputZones;
   camera: StageCameraRig;

@@ -22,8 +22,8 @@ describe('UI translations', () => {
   });
 
   it('fills placeholders', () => {
-    expect(t('mod.label', { value: '+3' }, 'en')).toBe('Mod +3');
-    expect(t('mod.label', { value: '+3' }, 'lt')).toBe('Mod. +3');
+    expect(t('cast.pour', { formula: '8d6' }, 'en')).toBe('Pour 8d6');
+    expect(t('cast.pour', { formula: '8d6' }, 'lt')).toBe('Berti 8d6');
   });
 
   it('gives every Shake Mode container an English name', () => {

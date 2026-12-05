@@ -561,7 +561,6 @@ export interface DieVisualInstance {
   amberInclusions: THREE.Group;
   contactShadow: THREE.Mesh;
   selectionRing: THREE.Mesh;
-  critPillar: THREE.Mesh;
 }
 
 const CONTACT_PLANE_GEOM = new THREE.PlaneGeometry(1.38, 1.38);
@@ -569,8 +568,6 @@ CONTACT_PLANE_GEOM.rotateX(-Math.PI / 2);
 
 const RING_GEOM = new THREE.RingGeometry(0.64, 0.77, 32);
 RING_GEOM.rotateX(-Math.PI / 2);
-
-const PILLAR_GEOM = new THREE.CylinderGeometry(0.68, 0.76, 1.8, 20, 1, true);
 
 export function createDieVisualInstance(
   id: string,
@@ -616,19 +613,6 @@ export function createDieVisualInstance(
   selectionRing.visible = false;
   root.add(selectionRing);
 
-  const pillarMat = new THREE.MeshBasicMaterial({
-    color: 0xffb84d,
-    transparent: true,
-    opacity: 0.0,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const critPillar = new THREE.Mesh(PILLAR_GEOM, pillarMat);
-  critPillar.position.y = 0.7;
-  critPillar.visible = false;
-  root.add(critPillar);
-
   return {
     id,
     kind,
@@ -639,7 +623,6 @@ export function createDieVisualInstance(
     amberInclusions,
     contactShadow,
     selectionRing,
-    critPillar,
   };
 }
 
@@ -669,5 +652,4 @@ export function updateDieVisualQuality(
 export function disposeDieVisualInstance(instance: DieVisualInstance): void {
   (instance.contactShadow.material as THREE.Material).dispose();
   (instance.selectionRing.material as THREE.Material).dispose();
-  (instance.critPillar.material as THREE.Material).dispose();
 }
