@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { BalticAudioEngine } from './audio/balticAudio';
 import { InteractionController } from './input/interactionController';
 import { MotionCastController, type MotionRelease } from './input/motionCastController';
-import { knock } from './input/haptics';
+import { canVibrate, knock, tableKnockStrength } from './input/haptics';
 import {
   type DieThrowSpec,
   type PreSimulatedRollBatch,
@@ -791,9 +791,10 @@ class SamogitianDiceApp {
     this.pourFromShakeMode({ velocity: release.velocity, spin: release.spin });
   }
 
-  /** A knock in the hand (0..1 strength), only while the phone's motion drives the tray. */
-  private vibrate(strength: number): void {
-    if (!this.motion.isReceiving) return;
+  /** A knock in the hand (0..1 strength). By default, only while the phone's motion drives the tray. */
+  private vibrate(strength: number, requireMotion = true): void {
+    if (requireMotion && !this.motion.isReceiving) return;
+    if (!canVibrate()) return;
     const now = performance.now();
     if (now - this.lastHapticMs < HAPTIC_MIN_GAP_MS) return;
     this.lastHapticMs = now;
@@ -1204,6 +1205,7 @@ class SamogitianDiceApp {
       const t = this.activeRoll.elapsedSec;
       const { batch } = this.activeRoll;
 
+      let strongestTableKnock = 0;
       while (
         this.activeRoll.nextImpactIndex < batch.impacts.length &&
         batch.impacts[this.activeRoll.nextImpactIndex]!.time <= t
@@ -1211,7 +1213,12 @@ class SamogitianDiceApp {
         const imp = batch.impacts[this.activeRoll.nextImpactIndex]!;
         const impSkin = imp.dieId ? (this.diceById.get(imp.dieId)?.skin ?? this.skin) : this.skin;
         this.audio.playImpact(imp, impSkin);
+        const knockStrength = tableKnockStrength(imp);
+        if (knockStrength > strongestTableKnock) strongestTableKnock = knockStrength;
         this.activeRoll.nextImpactIndex += 1;
+      }
+      if (strongestTableKnock > 0) {
+        this.vibrate(strongestTableKnock, false);
       }
 
       let followY = 0;

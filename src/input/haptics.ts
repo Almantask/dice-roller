@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import type { CollisionImpactEvent } from '../types';
 
 /**
  * Knocks felt in the hand. In the Android app they go to the native vibrator through the app's
@@ -61,6 +62,18 @@ export function setHapticLevel(value: number): void {
 export function browserKnockMs(strength: number, hapticLevel: number): number {
   const ms = Math.round((15 + clamp01(strength) * 35) * clamp01(hapticLevel));
   return ms < 5 ? 0 : ms;
+}
+
+/** How hard a die's impact while falling/rolling on the table is felt; 0 for none. */
+export function tableKnockStrength(
+  ev: Pick<CollisionImpactEvent, 'surface' | 'intensity'>
+): number {
+  const intensity = clamp01(ev.intensity);
+  if (ev.surface === 'die') {
+    return intensity > 0.35 ? intensity * 0.5 : 0;
+  }
+  if (intensity < 0.12) return 0;
+  return Math.min(1, 0.15 + intensity * 0.85);
 }
 
 /** One knock; `strength` 0..1 is how hard the hit was, scaled by the player's setting. */
