@@ -1,5 +1,16 @@
 import { drawUnbiasedIndex } from '../crypto/csprng';
 import {
+  getLang,
+  getLocale,
+  localName,
+  onLangChange,
+  setLang,
+  stageDescription,
+  t,
+  type Lang,
+  type MessageKey,
+} from '../i18n';
+import {
   MAX_PER_DIE_TYPE,
   POOL_DIE_TYPES,
   formatPoolFormula,
@@ -81,8 +92,24 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+function castMethodLabel(method: RollRecord['castMethod']): string {
+  return t(`method.${method}` as MessageKey);
+}
+
+function signed(n: number): string {
+  return n >= 0 ? `+${n}` : String(n);
+}
+
+interface AuditRow {
+  die: string;
+  df: number;
+  chiSq: number;
+  maxDevPct: number;
+}
+
 interface DieTileRefs {
   tile: HTMLElement;
+  topEl: HTMLElement;
   countEl: HTMLElement;
   selEl: HTMLElement;
   decBtn: HTMLButtonElement;
@@ -128,12 +155,20 @@ export class SamogitianHud {
   private dieTileRefs = new Map<PoolDieType, DieTileRefs>();
   private mixedSkinBtnEl!: HTMLButtonElement;
   private themeBtnEl!: HTMLButtonElement;
-  private graphicsBtnEl!: HTMLButtonElement;
+  private graphicsBtns = new Map<GraphicsMode, HTMLButtonElement>();
   private cameraBtnEl!: HTMLButtonElement;
   private stageBtns = new Map<string, HTMLButtonElement>();
   private shownStageId: string | null = null;
   private fairnessModalEl!: HTMLElement;
   private auditOutputEl!: HTMLElement;
+  private muteBtnEl!: HTMLButtonElement;
+  private menuBtnEl!: HTMLButtonElement;
+  private topBarEl!: HTMLElement;
+  private dockEl!: HTMLElement;
+  private dockOptionsBtnEl!: HTMLButtonElement;
+  private muted = false;
+  private shownResult: RollRecord | null = null;
+  private lastAudit: { rows: AuditRow[]; perDie: number; elapsedMs: number } | null = null;
 
   constructor(
     private readonly root: HTMLElement,
@@ -142,6 +177,66 @@ export class SamogitianHud {
   ) {
     this.buildDom();
     this.historyStore.subscribe(() => this.renderHistory());
+    this.applyLanguage();
+    onLangChange(() => this.applyLanguage());
+  }
+
+  /** Writes every label in the current language. Runs at start-up and on each language switch. */
+  private applyLanguage(): void {
+    document.documentElement.lang = getLang();
+    this.root.querySelectorAll<HTMLButtonElement>('.seg-btn[data-lang]').forEach((btn) => {
+      const on = btn.dataset.lang === getLang();
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    document.title = t('meta.title');
+
+    const each = (attr: string, fn: (el: HTMLElement, key: MessageKey) => void) =>
+      this.root.querySelectorAll<HTMLElement>(`[data-${attr}]`).forEach((el) => {
+        fn(el, el.getAttribute(`data-${attr}`) as MessageKey);
+      });
+    each('i18n', (el, key) => (el.textContent = t(key)));
+    each('i18n-html', (el, key) => (el.innerHTML = t(key)));
+    each('i18n-title', (el, key) => (el.title = t(key)));
+    each('i18n-aria', (el, key) => el.setAttribute('aria-label', t(key)));
+    each('i18n-placeholder', (el, key) => el.setAttribute('placeholder', t(key)));
+
+    for (const stage of STAGES) {
+      const btn = this.stageBtns.get(stage.id);
+      if (!btn) continue;
+      btn.querySelector('.stage-name')!.textContent = localName(stage);
+      btn.title = t('stage.buttonTitle', {
+        name: localName(stage),
+        baltic: stage.balticName,
+        description: stageDescription(stage),
+      });
+    }
+    for (const skin of DICE_SKIN_CATALOG) {
+      const btn = this.skinBtns.get(skin.id);
+      if (!btn) continue;
+      btn.querySelector('.skin-name')!.textContent = localName(skin);
+      btn.title = t('skin.buttonTitle', { name: localName(skin), baltic: skin.balticName });
+    }
+    for (const [dt, refs] of this.dieTileRefs) {
+      refs.topEl.title = t('die.tileTitle', { die: dt });
+      refs.decBtn.setAttribute('aria-label', t('die.remove', { die: dt }));
+      refs.incBtn.setAttribute('aria-label', t('die.add', { die: dt }));
+    }
+
+    this.muteBtnEl.textContent = t(this.muted ? 'sound.muted' : 'sound.on');
+    this.menuBtnEl.textContent = t(this.topBarEl.classList.contains('menu-open') ? 'menu.close' : 'menu.open');
+    this.dockOptionsBtnEl.textContent = t(
+      this.dockEl.classList.contains('options-open') ? 'dock.optionsOpen' : 'dock.optionsClosed'
+    );
+    this.renderAudit();
+
+    // Labels that depend on live state
+    this.shownStageId = null;
+    if (this.latestState) this.updateState(this.latestState);
+    else this.setCameraLabel('angled');
+    if (this.shownResult && !this.resultBannerEl.classList.contains('hidden')) {
+      this.showRollResult(this.shownResult);
+    }
     this.renderHistory();
   }
 
@@ -158,60 +253,64 @@ export class SamogitianHud {
           </svg>
           <div>
             <h1 class="brand-title">ŽEMAIČIŲ KAULIUKAI</h1>
-            <div class="brand-subtitle">Samogitia · XIVth Century Sacred Bog-Oak D&amp;D Dice Table</div>
+            <div class="brand-subtitle" data-i18n="brand.subtitle"></div>
           </div>
         </div>
 
         <div class="top-controls" id="top-controls">
-          <button class="icon-btn menu-toggle mobile-keep" id="btn-menu" aria-expanded="false" aria-controls="top-controls" title="Stages, dice skins &amp; settings">☰ Menu</button>
-          <div class="skin-group stage-group" id="stage-group" role="group" aria-label="Rolling stage (T cycles)">
+          <button class="icon-btn menu-toggle mobile-keep" id="btn-menu" aria-expanded="false" aria-controls="top-controls" data-i18n-title="menu.title"></button>
+          <div class="skin-group stage-group" id="stage-group" role="group" data-i18n-aria="stage.groupLabel">
             ${STAGES.map(
               (s) => `
-              <button class="skin-btn stage-btn" data-stage="${s.id}" title="${escapeHtml(`${s.name} (${s.balticName}) — ${s.description} · T: next stage`)}">
+              <button class="skin-btn stage-btn" data-stage="${s.id}">
                 ${stageIconSvg(s, 'stage-icon')}
-                <span>${escapeHtml(s.name)}</span>
+                <span class="stage-name"></span>
               </button>`
             ).join('')}
           </div>
-          <div class="skin-group" id="skin-group" title="Click a skin to apply to selected dice (Shift+Click to apply to all)">
+          <div class="skin-group" id="skin-group" data-i18n-title="skin.groupTitle">
             ${DICE_SKIN_CATALOG.map(
               (s) => `
-              <button class="skin-btn" data-skin="${s.id}" title="${s.name} (${s.balticName}) — Click: apply to selected dice · Shift+Click: apply to all">
+              <button class="skin-btn" data-skin="${s.id}">
                 <span class="swatch-orb" style="background:${s.swatchCss}"></span>
-                <span>${s.name}</span>
+                <span class="skin-name"></span>
               </button>`
             ).join('')}
-            <button class="skin-btn mixed-btn" id="btn-mixed-skins" title="Assign distinct Samogitian craft skins across die types at once">
-              ✦ Mixed Set
-            </button>
+            <button class="skin-btn mixed-btn" id="btn-mixed-skins" data-i18n="skin.mixed" data-i18n-title="skin.mixedTitle"></button>
           </div>
-          <button class="icon-btn graphics-btn" id="btn-graphics" title="Switch between Best Visuals (refractive amber, soft shadows, hearth glow) and Performance Mode (no shadows, single-pass shaders, lower poly/textures, zero idle GPU)">✦ Best Visuals</button>
-          <button class="icon-btn" id="btn-theme" title="Toggle Light (Sunlit Grove) and Dark (Sacred Hearth) Mode">☀ Light</button>
-          <button class="icon-btn" id="btn-camera" title="Switch Camera Angle">View: Angled</button>
-          <button class="icon-btn" id="btn-mute" title="Toggle Procedural Foley Audio">Sound: On</button>
-          <button class="icon-btn" id="btn-fairness" title="Inspect CSPRNG Fairness & Run Statistical Test">Fairness Proof</button>
-          <button class="icon-btn mobile-keep" id="btn-history" title="Open Persistent Roll History (Metimų Metraštis)">
-            Chronicle <span class="badge-count" id="history-count-badge">0</span>
+          <div class="seg-toggle graphics-toggle" id="graphics-toggle" role="group" data-i18n-title="graphics.title" data-i18n-aria="graphics.groupLabel">
+            <button class="seg-btn" data-graphics="visuals" data-i18n="graphics.visuals"></button>
+            <button class="seg-btn perf" data-graphics="performance" data-i18n="graphics.performance"></button>
+          </div>
+          <button class="icon-btn" id="btn-theme" data-i18n-title="theme.title"></button>
+          <button class="icon-btn" id="btn-camera" data-i18n-title="camera.title"></button>
+          <button class="icon-btn" id="btn-mute" data-i18n-title="sound.title"></button>
+          <button class="icon-btn" id="btn-fairness" data-i18n="fairness.button" data-i18n-title="fairness.buttonTitle"></button>
+          <div class="seg-toggle lang-toggle" id="lang-toggle" role="group" aria-label="Language / Kalba">
+            <span class="seg-icon" aria-hidden="true">🌐</span>
+            <button class="seg-btn" data-lang="en" title="English" lang="en">EN</button>
+            <button class="seg-btn" data-lang="lt" title="Lietuvių" lang="lt">LT</button>
+          </div>
+          <button class="icon-btn mobile-keep" id="btn-history" data-i18n-title="history.buttonTitle">
+            <span data-i18n="history.button"></span> <span class="badge-count" id="history-count-badge">0</span>
           </button>
         </div>
       </header>
 
-      <div id="shake-banner" class="shake-banner" style="display:none;">
-        Tray Shake Mode Active — Move mouse vigorously to rattle dice in the Gelda · Click the Oak Table or press Space to Drop!
-      </div>
+      <div id="shake-banner" class="shake-banner" style="display:none;"></div>
 
       <div id="result-banner" class="result-banner hidden pointer-auto"></div>
 
       <aside id="history-drawer" class="history-drawer closed pointer-auto">
         <div class="drawer-header">
-          <span class="drawer-title">METIMŲ METRAŠTIS · Roll History</span>
-          <button class="mini-btn" id="btn-close-history">Close</button>
+          <span class="drawer-title" data-i18n="history.title"></span>
+          <button class="mini-btn" id="btn-close-history" data-i18n="common.close"></button>
         </div>
         <div class="stats-strip" id="stats-strip"></div>
         <div class="history-list" id="history-list"></div>
         <div class="drawer-footer">
-          <button class="mini-btn" id="btn-export-md">Copy Markdown</button>
-          <button class="mini-btn" id="btn-clear-history">Clear History</button>
+          <button class="mini-btn" id="btn-export-md" data-i18n="history.copyMarkdown"></button>
+          <button class="mini-btn" id="btn-clear-history" data-i18n="history.clear"></button>
         </div>
       </aside>
 
@@ -222,30 +321,30 @@ export class SamogitianHud {
               id="formula-input"
               class="formula-input"
               type="text"
-              placeholder="e.g. 2d8 + 3d6 + 1d4 + 3"
-              aria-label="Dice Formula"
+              data-i18n-placeholder="formula.placeholder"
+              data-i18n-aria="formula.ariaLabel"
             />
-            <button id="formula-apply" class="formula-apply-btn">Stage Pool</button>
+            <button id="formula-apply" class="formula-apply-btn" data-i18n="formula.apply"></button>
           </div>
 
           <div class="preset-chips">
             <button class="preset-chip" data-preset="1d20">1d20</button>
             <button class="preset-chip" data-preset="1d20+1d4">1d20+1d4</button>
             <button class="preset-chip" data-preset="2d6+1d8+3">2d6+1d8+3</button>
-            <button class="preset-chip" data-preset="8d6">8d6 Fireball</button>
+            <button class="preset-chip" data-preset="8d6" data-i18n="preset.fireball"></button>
             <button class="preset-chip" data-preset="4d6">4d6</button>
             <button class="preset-chip" data-preset="1d100">d100</button>
           </div>
 
-          <div class="adv-group" title="d20 Roll Mode">
-            <button class="adv-btn adv" data-adv="advantage">Advantage</button>
-            <button class="adv-btn norm active" data-adv="normal">Normal</button>
-            <button class="adv-btn dis" data-adv="disadvantage">Disadvantage</button>
+          <div class="adv-group" data-i18n-title="adv.groupTitle">
+            <button class="adv-btn adv" data-adv="advantage" data-i18n="adv.advantage"></button>
+            <button class="adv-btn norm active" data-adv="normal" data-i18n="adv.normal"></button>
+            <button class="adv-btn dis" data-adv="disadvantage" data-i18n="adv.disadvantage"></button>
           </div>
 
-          <div class="mod-stepper" title="Flat Roll Modifier">
+          <div class="mod-stepper" data-i18n-title="mod.title">
             <button id="mod-dec">−</button>
-            <span class="mod-label" id="mod-label">Mod +0</span>
+            <span class="mod-label" id="mod-label"></span>
             <button id="mod-inc">+</button>
           </div>
         </div>
@@ -255,49 +354,37 @@ export class SamogitianHud {
 
           <div class="action-cluster">
             <button id="btn-cast" class="cast-btn">
-              CAST SELECTED
-              <span id="cast-btn-sub" class="cast-btn-sub">Space / Enter</span>
+              <span id="cast-btn-sub" class="cast-btn-sub"></span>
             </button>
 
-            <button id="btn-shake" class="shake-btn" title="Toggle Tray Shake Mode (Shortcut: S)">
-              SHAKE IN TRAY
-            </button>
+            <button id="btn-shake" class="shake-btn"></button>
 
             <div class="utility-col">
-              <button class="mini-btn" id="btn-select-all" title="Select all dice in Gelda tray (Ctrl+A)">Select All</button>
-              <button class="mini-btn" id="btn-return-tray" title="Gather table dice back into tray">Gather<span class="wide-label"> to Tray</span></button>
-              <button class="mini-btn" id="btn-clear-pool" title="Reset pool counts to zero">Clear<span class="wide-label"> Pool</span></button>
-              <button class="mini-btn dock-options-toggle" id="btn-dock-options" aria-expanded="false" title="Formula, presets, advantage &amp; modifier">Formula ▴</button>
+              <button class="mini-btn" id="btn-select-all" data-i18n="dock.selectAll" data-i18n-title="dock.selectAllTitle"></button>
+              <button class="mini-btn" id="btn-return-tray" data-i18n-html="dock.gatherHtml" data-i18n-title="dock.gatherTitle"></button>
+              <button class="mini-btn" id="btn-clear-pool" data-i18n-html="dock.clearHtml" data-i18n-title="dock.clearTitle"></button>
+              <button class="mini-btn dock-options-toggle" id="btn-dock-options" aria-expanded="false" data-i18n-title="dock.optionsTitle"></button>
             </div>
           </div>
         </div>
 
         <div class="hint-strip">
-          <span class="hint-keys">Choose counts per die above · <kbd>Click</kbd> select · <kbd>Ctrl+Click</kbd> multi-select · <kbd>Drag &amp; Flick</kbd> mouse throw · <kbd>S</kbd> Shake Mode · <kbd>T</kbd> Next Stage · <kbd>Wheel</kbd> Macro Zoom</span>
-          <span class="hint-touch"><kbd>Tap</kbd> select · <kbd>Hold</kbd> multi-select · <kbd>Drag &amp; Flick</kbd> throw · <kbd>Pinch</kbd> zoom</span>
+          <span class="hint-keys" data-i18n-html="hint.keysHtml"></span>
+          <span class="hint-touch" data-i18n-html="hint.touchHtml"></span>
         </div>
       </footer>
 
       <div id="fairness-modal" class="modal-backdrop hidden pointer-auto">
         <div class="modal-panel">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <h2 class="modal-title">Provably Random &amp; Un-Gameable Physics Architecture</h2>
-            <button class="mini-btn" id="btn-close-fairness">Close</button>
+            <h2 class="modal-title" data-i18n="audit.title"></h2>
+            <button class="mini-btn" id="btn-close-fairness" data-i18n="common.close"></button>
           </div>
           <div class="modal-body">
-            <p>
-              Every cast draws authoritative face targets strictly from <code>window.crypto.getRandomValues()</code>
-              using rejection sampling (zero 2<sup>32</sup> modulo bias). A 120 Hz headless Rapier3D simulation computes
-              the genuine rigid-body trajectory, rejects cocked poses without re-drawing the committed random targets,
-              and conjugates each isohedral polyhedron by its exact proper rotational symmetry group
-              (<em>SO(3)</em>, det = +1) during initial free flight before locking rigidly across all bounces.
-            </p>
-            <p>
-              Gentle zero-velocity drops, scripted mouse macros, and colliding against already-settled table dice have
-              <strong>zero statistical influence</strong> over rolled outcomes.
-            </p>
-            <button class="icon-btn" id="btn-run-selftest">Run Live 140,000-Roll Chi-Squared Self-Test</button>
-            <div id="audit-output" class="audit-results">Click above to benchmark live Web Crypto uniformity across d4, d6, d8, d10, d12, d20, and d100.</div>
+            <p data-i18n-html="audit.body1Html"></p>
+            <p data-i18n-html="audit.body2Html"></p>
+            <button class="icon-btn" id="btn-run-selftest" data-i18n="audit.run"></button>
+            <div id="audit-output" class="audit-results"></div>
           </div>
         </div>
       </div>
@@ -324,19 +411,19 @@ export class SamogitianHud {
       tile.className = 'die-tile';
       tile.dataset.dietype = dt;
       tile.innerHTML = `
-        <div class="die-tile-top" title="Left-click: +1 ${dt} · Right-click: -1 ${dt} · Scroll wheel to adjust">
+        <div class="die-tile-top">
           <svg class="die-svg" viewBox="0 0 24 24">${getDieSvgPath(dt)}</svg>
           <span class="die-name">${dt}</span>
         </div>
         <div class="die-stepper">
-          <button class="step-btn dec" aria-label="Remove ${dt}">−</button>
+          <button class="step-btn dec">−</button>
           <span class="step-count" id="count-${dt}">0</span>
-          <button class="step-btn inc" aria-label="Add ${dt}">+</button>
+          <button class="step-btn inc">+</button>
         </div>
         <div class="sel-sub" id="sel-${dt}"></div>
       `;
 
-      const topArea = tile.querySelector('.die-tile-top')!;
+      const topArea = tile.querySelector<HTMLElement>('.die-tile-top')!;
       topArea.addEventListener('click', () => this.callbacks.onAdjustDieCount(dt, 1));
       topArea.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -357,6 +444,7 @@ export class SamogitianHud {
 
       this.dieTileRefs.set(dt, {
         tile,
+        topEl: topArea,
         countEl: tile.querySelector<HTMLElement>(`#count-${dt}`)!,
         selEl: tile.querySelector<HTMLElement>(`#sel-${dt}`)!,
         decBtn,
@@ -436,9 +524,12 @@ export class SamogitianHud {
     this.root.querySelector('#btn-clear-pool')!.addEventListener('click', () => this.callbacks.onClearPool());
 
     // Top bar toggles
-    this.graphicsBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-graphics')!;
-    this.graphicsBtnEl.addEventListener('click', () => {
-      this.callbacks.onToggleGraphicsMode();
+    this.root.querySelectorAll<HTMLButtonElement>('.seg-btn[data-graphics]').forEach((btn) => {
+      const mode = btn.dataset.graphics as GraphicsMode;
+      this.graphicsBtns.set(mode, btn);
+      btn.addEventListener('click', () => {
+        if (this.latestState?.graphicsMode !== mode) this.callbacks.onToggleGraphicsMode();
+      });
     });
 
     this.themeBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-theme')!;
@@ -451,31 +542,35 @@ export class SamogitianHud {
       this.setCameraLabel(this.callbacks.onToggleCamera());
     });
 
-    const muteBtn = this.root.querySelector<HTMLButtonElement>('#btn-mute')!;
-    muteBtn.addEventListener('click', () => {
-      const muted = this.callbacks.onToggleMute();
-      muteBtn.textContent = muted ? 'Sound: Muted' : 'Sound: On';
-      muteBtn.classList.toggle('active', !muted);
+    this.muteBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-mute')!;
+    this.muteBtnEl.addEventListener('click', () => {
+      this.muted = this.callbacks.onToggleMute();
+      this.muteBtnEl.textContent = t(this.muted ? 'sound.muted' : 'sound.on');
+      this.muteBtnEl.classList.toggle('active', !this.muted);
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('.seg-btn[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => setLang(btn.dataset.lang as Lang));
     });
 
     // Compact-layout toggles (only shown on narrow screens)
-    const topBar = this.root.querySelector<HTMLElement>('.top-bar')!;
-    const menuBtn = this.root.querySelector<HTMLButtonElement>('#btn-menu')!;
+    const topBar = (this.topBarEl = this.root.querySelector<HTMLElement>('.top-bar')!);
+    const menuBtn = (this.menuBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-menu')!);
     const setMenuOpen = (open: boolean) => {
       topBar.classList.toggle('menu-open', open);
       menuBtn.classList.toggle('active', open);
       menuBtn.setAttribute('aria-expanded', String(open));
-      menuBtn.textContent = open ? '✕ Close' : '☰ Menu';
+      menuBtn.textContent = t(open ? 'menu.close' : 'menu.open');
     };
     menuBtn.addEventListener('click', () => setMenuOpen(!topBar.classList.contains('menu-open')));
 
-    const dock = this.root.querySelector<HTMLElement>('.bottom-dock')!;
-    const dockOptionsBtn = this.root.querySelector<HTMLButtonElement>('#btn-dock-options')!;
+    const dock = (this.dockEl = this.root.querySelector<HTMLElement>('.bottom-dock')!);
+    const dockOptionsBtn = (this.dockOptionsBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-dock-options')!);
     dockOptionsBtn.addEventListener('click', () => {
       const open = dock.classList.toggle('options-open');
       dockOptionsBtn.classList.toggle('active', open);
       dockOptionsBtn.setAttribute('aria-expanded', String(open));
-      dockOptionsBtn.textContent = open ? 'Formula ▾' : 'Formula ▴';
+      dockOptionsBtn.textContent = t(open ? 'dock.optionsOpen' : 'dock.optionsClosed');
     });
 
     // History Drawer
@@ -491,14 +586,13 @@ export class SamogitianHud {
     this.root.querySelector('#btn-close-history')!.addEventListener('click', toggleHist);
 
     this.root.querySelector('#btn-export-md')!.addEventListener('click', async () => {
-      const md = this.historyStore.exportAsMarkdown();
+      const md = this.historyStore.exportAsMarkdown((key) => t(key), getLocale());
       try {
         await navigator.clipboard.writeText(md);
         const btn = this.root.querySelector<HTMLButtonElement>('#btn-export-md')!;
-        const prev = btn.textContent;
-        btn.textContent = 'Copied!';
+        btn.textContent = t('history.copied');
         setTimeout(() => {
-          btn.textContent = prev;
+          btn.textContent = t('history.copyMarkdown');
         }, 1400);
       } catch {
         // Fallback ignore
@@ -550,8 +644,7 @@ export class SamogitianHud {
   }
 
   private setCameraLabel(mode: HudViewModel['cameraPreset']): void {
-    const label = mode === 'angled' ? 'Angled' : mode === 'closeup' ? 'Close-Up' : 'Overhead';
-    this.cameraBtnEl.textContent = `View: ${label}`;
+    this.cameraBtnEl.textContent = t('camera.label', { view: t(`camera.${mode}`) });
   }
 
   public updateState(vm: HudViewModel): void {
@@ -565,11 +658,11 @@ export class SamogitianHud {
     if (this.shownStageId !== vm.stageId) {
       this.shownStageId = vm.stageId;
       const stage = getStage(vm.stageId);
-      const container = stage.staging.shaker?.balticName ?? stage.staging.name;
-      this.shakeBannerEl.textContent = isCoarsePointer()
-        ? `Shake Mode — Drag your finger to rattle dice in the ${container} · Tap the ${stage.name} to Drop!`
-        : `Shake Mode Active — Move mouse vigorously to rattle dice in the ${container} · ` +
-          `Click the ${stage.name} or press Space to Drop!`;
+      const container = stage.staging.shaker?.balticName ?? localName(stage.staging);
+      this.shakeBannerEl.textContent = t(isCoarsePointer() ? 'shake.bannerTouch' : 'shake.bannerMouse', {
+        container,
+        stage: localName(stage),
+      });
     }
     this.setCameraLabel(vm.cameraPreset);
     this.shakeBtnEl.style.display = vm.stageHasShaker ? '' : 'none';
@@ -583,9 +676,9 @@ export class SamogitianHud {
       refs.countEl.textContent = String(total);
       refs.tile.classList.toggle('has-dice', total > 0);
       if (total > 0 && sel !== total) {
-        refs.selEl.textContent = `${sel}/${total} sel`;
+        refs.selEl.textContent = t('die.partSelected', { selected: sel, total });
       } else if (sel > 0) {
-        refs.selEl.textContent = `selected`;
+        refs.selEl.textContent = t('die.allSelected');
       } else {
         refs.selEl.textContent = '';
       }
@@ -595,7 +688,7 @@ export class SamogitianHud {
     }
 
     // Modifier & Advantage
-    this.modLabelEl.textContent = `Mod ${vm.modifier >= 0 ? `+${vm.modifier}` : vm.modifier}`;
+    this.modLabelEl.textContent = t('mod.label', { value: signed(vm.modifier) });
     for (const [mode, btn] of this.advBtns.entries()) {
       btn.classList.toggle('active', mode === vm.advantageMode);
     }
@@ -603,10 +696,12 @@ export class SamogitianHud {
       btn.classList.toggle('active', !vm.hasMixedSkins && skin === vm.skin);
     }
     this.mixedSkinBtnEl.classList.toggle('active', vm.hasMixedSkins);
-    this.themeBtnEl.textContent = vm.themeMode === 'dark' ? '☀ Light Mode' : '☾ Dark Mode';
-    const isPerf = vm.graphicsMode === 'performance';
-    this.graphicsBtnEl.textContent = isPerf ? '⚡ Performance' : '✦ Best Visuals';
-    this.graphicsBtnEl.classList.toggle('perf-active', isPerf);
+    this.themeBtnEl.textContent = t(vm.themeMode === 'dark' ? 'theme.toLight' : 'theme.toDark');
+    for (const [mode, btn] of this.graphicsBtns) {
+      const on = mode === vm.graphicsMode;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
 
     // Cast & Shake buttons
     const canAct = vm.selectedPhysicalCount > 0 && !vm.isRolling;
@@ -614,35 +709,36 @@ export class SamogitianHud {
 
     if (vm.shakeModeActive) {
       this.castBtnEl.disabled = false;
-      this.castBtnEl.firstChild!.textContent = 'DROP ON TABLE ';
-      this.castBtnSubEl.textContent = `Pour ${expr}`;
+      this.castBtnEl.firstChild!.textContent = `${t('cast.drop')} `;
+      this.castBtnSubEl.textContent = t('cast.pour', { formula: expr });
       this.shakeBtnEl.classList.add('active');
-      this.shakeBtnEl.textContent = 'STOP SHAKING';
+      this.shakeBtnEl.textContent = t('shake.stop');
       this.shakeBannerEl.style.display = 'block';
     } else {
       this.castBtnEl.disabled = !canAct;
-      this.castBtnEl.firstChild!.textContent = vm.isRolling ? 'CASTING... ' : 'CAST SELECTED ';
-      this.castBtnSubEl.textContent = vm.selectedPhysicalCount > 0 ? expr : 'Select or add dice';
+      this.castBtnEl.firstChild!.textContent = `${t(vm.isRolling ? 'cast.rolling' : 'cast.idle')} `;
+      this.castBtnSubEl.textContent = vm.selectedPhysicalCount > 0 ? expr : t('cast.empty');
       const overCapacity = vm.shakeCapacity !== null && vm.selectedPhysicalCount > vm.shakeCapacity;
       this.shakeBtnEl.disabled = !canAct || overCapacity;
       this.shakeBtnEl.title = overCapacity
-        ? `This shaker holds up to ${vm.shakeCapacity} dice — Cast larger pools instead`
-        : 'Toggle Shake Mode (Shortcut: S)';
+        ? t('shake.overCapacity', { max: vm.shakeCapacity ?? 0 })
+        : t('shake.title');
       this.shakeBtnEl.classList.remove('active');
-      this.shakeBtnEl.textContent = 'SHAKE IN TRAY';
+      this.shakeBtnEl.textContent = t('shake.start');
       this.shakeBannerEl.style.display = 'none';
     }
   }
 
   public showRollResult(record: RollRecord): void {
+    this.shownResult = record;
     this.resultBannerEl.classList.remove('hidden', 'nat20', 'nat1');
     if (record.hasNat20) this.resultBannerEl.classList.add('nat20');
     else if (record.hasNat1) this.resultBannerEl.classList.add('nat1');
 
     const critHtml = record.hasNat20
-      ? `<div class="result-crit-tag nat20">✦ PERKŪNO KIRTIS · NATURAL 20 ✦</div>`
+      ? `<div class="result-crit-tag nat20">${t('result.nat20')}</div>`
       : record.hasNat1
-        ? `<div class="result-crit-tag nat1">❖ VĖLIŲ ŠEŠĖLIS · NATURAL 1 ❖</div>`
+        ? `<div class="result-crit-tag nat1">${t('result.nat1')}</div>`
         : '';
 
     const groupsHtml = record.groups
@@ -666,17 +762,17 @@ export class SamogitianHud {
 
     const modText =
       record.modifier !== 0
-        ? ` <span class="group-chip">Mod: ${record.modifier > 0 ? `+${record.modifier}` : record.modifier}</span>`
+        ? ` <span class="group-chip">${t('result.mod', { value: signed(record.modifier) })}</span>`
         : '';
 
     this.resultBannerEl.innerHTML = `
       <div class="result-total-box">
-        <div class="result-total-label">Total</div>
+        <div class="result-total-label">${t('result.total')}</div>
         <div class="result-total-num">${record.total}</div>
       </div>
       <div class="result-details">
         ${critHtml}
-        <div class="result-formula-line">${record.formula} <small style="color:var(--text-muted);font-weight:400;">(${record.castMethod} · CSPRNG #${record.batchDigestHex.slice(0, 8)})</small></div>
+        <div class="result-formula-line">${record.formula} <small style="color:var(--text-muted);font-weight:400;">(${castMethodLabel(record.castMethod)} · CSPRNG #${record.batchDigestHex.slice(0, 8)})</small></div>
         <div class="result-groups-line">${groupsHtml}${modText}</div>
       </div>
     `;
@@ -692,14 +788,14 @@ export class SamogitianHud {
     this.historyBadgeEl.textContent = String(records.length);
 
     this.statsStripEl.innerHTML = `
-      <div><div class="stat-cell-label">Casts</div><div class="stat-cell-val">${stats.totalCasts}</div></div>
-      <div><div class="stat-cell-label">d20 Avg</div><div class="stat-cell-val">${stats.d20Mean ?? '—'}</div></div>
-      <div><div class="stat-cell-label">Nat 20</div><div class="stat-cell-val" style="color:var(--crit-gold)">${stats.nat20Count}</div></div>
-      <div><div class="stat-cell-label">Nat 1</div><div class="stat-cell-val" style="color:var(--crit-ash)">${stats.nat1Count}</div></div>
+      <div><div class="stat-cell-label">${t('history.statCasts')}</div><div class="stat-cell-val">${stats.totalCasts}</div></div>
+      <div><div class="stat-cell-label">${t('history.statD20Avg')}</div><div class="stat-cell-val">${stats.d20Mean ?? '—'}</div></div>
+      <div><div class="stat-cell-label">${t('history.statNat20')}</div><div class="stat-cell-val" style="color:var(--crit-gold)">${stats.nat20Count}</div></div>
+      <div><div class="stat-cell-label">${t('history.statNat1')}</div><div class="stat-cell-val" style="color:var(--crit-ash)">${stats.nat1Count}</div></div>
     `;
 
     if (records.length === 0) {
-      this.historyListEl.innerHTML = `<div class="history-empty">No casts recorded yet. Roll dice on the Sacred Oak Table to inscribe your chronicle.</div>`;
+      this.historyListEl.innerHTML = `<div class="history-empty">${t('history.empty')}</div>`;
       return;
     }
 
@@ -708,7 +804,7 @@ export class SamogitianHud {
     for (const rec of records) {
       const card = document.createElement('div');
       card.className = `history-card${rec.hasNat20 ? ' nat20' : rec.hasNat1 ? ' nat1' : ''}`;
-      const timeStr = new Date(rec.timestamp).toLocaleTimeString([], {
+      const timeStr = new Date(rec.timestamp).toLocaleTimeString(getLocale() ?? [], {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
@@ -734,7 +830,7 @@ export class SamogitianHud {
 
       const recStage = rec.stageId ? STAGES.find((s) => s.id === rec.stageId) : undefined;
       const stageTag = recStage
-        ? `<span class="stage-pill" title="${escapeHtml(`Cast on the ${recStage.name} (${recStage.balticName})`)}">${stageIconSvg(recStage, 'stage-icon')}</span>`
+        ? `<span class="stage-pill" title="${escapeHtml(t('stage.historyTitle', { name: localName(recStage), baltic: recStage.balticName }))}">${stageIconSvg(recStage, 'stage-icon')}</span>`
         : '';
 
       const proofLines = rec.fairnessProofs
@@ -744,7 +840,7 @@ export class SamogitianHud {
       card.innerHTML = `
         <div class="history-card-top">
           <span>#${rec.rollNumber} · ${timeStr}</span>
-          <span class="history-card-tags">${stageTag}<span class="method-pill">${rec.castMethod}</span></span>
+          <span class="history-card-tags">${stageTag}<span class="method-pill">${castMethodLabel(rec.castMethod)}</span></span>
         </div>
         <div class="history-card-main">
           <span class="history-formula">${rec.formula}</span>
@@ -753,12 +849,12 @@ export class SamogitianHud {
         <div class="result-groups-line">${groupsHtml}</div>
         <div class="history-actions">
           <details class="proof-details">
-            <summary>CSPRNG Proof (${rec.batchDigestHex.slice(0, 8)})</summary>
+            <summary>${t('history.proof', { digest: rec.batchDigestHex.slice(0, 8) })}</summary>
             <div class="proof-code">${proofLines}</div>
           </details>
           <div style="display:flex;gap:4px;">
-            <button class="mini-btn btn-load-pool" title="Stage these exact dice & quantities in tray">Load Pool</button>
-            <button class="mini-btn btn-reroll" title="Cast this exact pool again">Re-Roll</button>
+            <button class="mini-btn btn-load-pool" title="${escapeHtml(t('history.loadPoolTitle'))}">${t('history.loadPool')}</button>
+            <button class="mini-btn btn-reroll" title="${escapeHtml(t('history.rerollTitle'))}">${t('history.reroll')}</button>
           </div>
         </div>
       `;
@@ -787,7 +883,7 @@ export class SamogitianHud {
       { label: 'd100', sides: 100 },
     ];
     const N = 20_000;
-    const lines: string[] = [`Executed 7 × ${N.toLocaleString()} = 140,000 Web Crypto CSPRNG draws:`];
+    const rows: AuditRow[] = [];
 
     for (const s of specs) {
       const counts = new Int32Array(s.sides);
@@ -803,13 +899,36 @@ export class SamogitianHud {
         const dev = Math.abs(diff / N) * 100;
         if (dev > maxDevPct) maxDevPct = dev;
       }
-      const df = s.sides - 1;
-      lines.push(
-        `  ${s.label.padEnd(5)} | df=${String(df).padStart(2)} | χ²=${chiSq.toFixed(2).padStart(6)} | max face dev=${maxDevPct.toFixed(2)}% | PASS`
-      );
+      rows.push({ die: s.label, df: s.sides - 1, chiSq, maxDevPct });
     }
-    const elapsed = (performance.now() - t0).toFixed(1);
-    lines.push(`\nCompleted in ${elapsed} ms — Zero modulo bias, cryptographically uniform.`);
+    this.lastAudit = { rows, perDie: N, elapsedMs: performance.now() - t0 };
+    this.renderAudit();
+  }
+
+  /** Shows the last self-test in the current language, or the prompt to run one. */
+  private renderAudit(): void {
+    const audit = this.lastAudit;
+    if (!audit) {
+      this.auditOutputEl.textContent = t('audit.prompt');
+      return;
+    }
+    const locale = getLocale();
+    const lines = [
+      t('audit.header', {
+        perDie: audit.perDie.toLocaleString(locale),
+        total: (audit.perDie * audit.rows.length).toLocaleString(locale),
+      }),
+      ...audit.rows.map(
+        (r) =>
+          `  ${t('audit.row', {
+            die: r.die.padEnd(5),
+            df: String(r.df).padStart(2),
+            chi: r.chiSq.toFixed(2).padStart(6),
+            dev: r.maxDevPct.toFixed(2),
+          })}`
+      ),
+      `\n${t('audit.footer', { ms: audit.elapsedMs.toFixed(1) })}`,
+    ];
     this.auditOutputEl.textContent = lines.join('\n');
   }
 }

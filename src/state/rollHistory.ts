@@ -1,3 +1,4 @@
+import { EN, type MessageKey } from '../i18n/en';
 import type { RollRecord } from '../types';
 
 const STORAGE_KEY = 'zemaiciu_kauliukai_chronicle_v1';
@@ -146,15 +147,17 @@ export class RollHistoryStore {
     };
   }
 
-  public exportAsMarkdown(): string {
+  /** Markdown table of the history; `translate` picks the language (English by default). */
+  public exportAsMarkdown(translate: (key: MessageKey) => string = (key) => EN[key], locale?: string): string {
+    const tr = translate;
     const lines = [
-      '# Žemaičių Kauliukai — Metimų Metraštis (Roll Chronicle)',
+      `# ${tr('md.title')}`,
       '',
-      '| # | Time | Method | Formula | Breakdown | Total | CSPRNG Digest |',
+      `| # | ${tr('md.colTime')} | ${tr('md.colMethod')} | ${tr('md.colFormula')} | ${tr('md.colBreakdown')} | ${tr('md.colTotal')} | ${tr('md.colDigest')} |`,
       '|---:|:---|:---|:---|:---|---:|:---|',
     ];
     for (const rec of this.records) {
-      const timeStr = new Date(rec.timestamp).toLocaleTimeString();
+      const timeStr = new Date(rec.timestamp).toLocaleTimeString(locale ?? []);
       const breakdown = rec.groups
         .map(
           (g) =>
@@ -164,7 +167,7 @@ export class RollHistoryStore {
         )
         .join(' · ');
       lines.push(
-        `| ${rec.rollNumber} | ${timeStr} | ${rec.castMethod} | \`${rec.formula}\` | ${breakdown} | **${rec.total}** | \`${rec.batchDigestHex}\` |`
+        `| ${rec.rollNumber} | ${timeStr} | ${tr(`method.${rec.castMethod}`)} | \`${rec.formula}\` | ${breakdown} | **${rec.total}** | \`${rec.batchDigestHex}\` |`
       );
     }
     return lines.join('\n');
