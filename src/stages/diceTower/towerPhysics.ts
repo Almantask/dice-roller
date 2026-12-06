@@ -26,7 +26,11 @@ const ENTRY_HALF_X = L.shaftHalfW - 0.75;
 const ENTRY_Z_MIN = L.shaftZBack + 0.7;
 const ENTRY_Z_MAX = L.shaftZFront - 0.7;
 const ENTRY_Y_MIN = L.shaftTopY + 0.35;
-const ENTRY_Y_MAX = L.hopperTopY + 0.6;
+/** Dice may enter just over the rim (the lid sits at hopperTopY + 2.1) and fall in at speed. */
+const ENTRY_Y_MAX = L.hopperTopY + 1.2;
+/** Where the hop delivers them: around the rim, so they slam in from above. */
+const ENTRY_DRAW_Y_MIN = L.hopperTopY - 0.2;
+const ENTRY_DRAW_Y_MAX = L.hopperTopY + 1.0;
 
 const rotZ = new THREE.Quaternion();
 const rotX = new THREE.Quaternion();
@@ -171,12 +175,13 @@ function towerEntryKinematics(
   const lateral = 1 + attempt * 0.12;
   const pos = new THREE.Vector3(
     drawCryptoRange(-ENTRY_HALF_X, ENTRY_HALF_X),
-    drawCryptoRange(ENTRY_Y_MIN + 0.15, ENTRY_Y_MAX - 0.2),
+    drawCryptoRange(ENTRY_DRAW_Y_MIN, ENTRY_DRAW_Y_MAX),
     drawCryptoRange(ENTRY_Z_MIN, ENTRY_Z_MAX)
   );
+  // Thrown in hard, but slow enough that every symmetry blend ends behind the opaque planks
   const linVel = new THREE.Vector3(
     drawCryptoRange(-1.1, 1.1) * lateral,
-    drawCryptoRange(-3.2, -1.2),
+    drawCryptoRange(-6.0, -3.4),
     drawCryptoRange(-0.6, 0.6) * lateral
   );
   if (spec.preferredVelocity) {

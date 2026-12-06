@@ -189,7 +189,10 @@ Commit the uncommitted graphics-mode changes (`proceduralTextures.ts`, `sceneMan
 - Entry delay is a new optional `EntryKinematics.entryDelaySec`: the die is held (disabled) until then and its symmetry
   blend is timed from its own entry. A test checks the blend ends above the lattice (invariant 3).
 - Stagger is a fixed 0.3 s, so a 30-die cascade takes about 9 s to enter (`maxSimSteps` 1920 = 16 s). Shorter gaps jammed the
-  baffles. Every die first waits at its origin, then makes a 0.4 s spinning hop into the hopper (playback only).
+  baffles. Every die first waits at its origin, then makes a 0.28-0.4 s spinning hop into the hopper (playback only,
+  `src/stages/entryHop.ts`): it leaps out in front of the tower, climbs over the hopper rim and drops in, each die with
+  its own speed, height, swing and spin. The stage's `entryHop` route keeps the hop clear of the walls and the kaušas;
+  dice enter the sim around the rim at 3.4-6 units/s downwards, slow enough that the blend still ends behind the planks.
 - Shaft is 4.0 × 2.35 inside with 2-unit baffle gaps. The bottom is a 32° exit chute out through the gate plus a 10° apron
   into the yard; chute, apron and baffles are slick (min-combined friction); the yard floor is smooth (0.2).
 - The yard is 11 × 7.8. `isValidRest` now gets the full position, so a die left in the shaft counts as a failed rest.

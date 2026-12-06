@@ -6,6 +6,7 @@ import { MotionCastController, type MotionRelease } from './input/motionCastCont
 import { canVibrate, knock, tableKnockStrength } from './input/haptics';
 import {
   type DieThrowSpec,
+  PHYSICS_HZ,
   type PreSimulatedRollBatch,
   ShakerSimulator,
   sampleTrackPoseAtTime,
@@ -29,6 +30,14 @@ import {
 } from './scene/diceMeshes';
 import { SceneManager } from './scene/sceneManager';
 import { AVAILABLE_STAGES, DEFAULT_STAGE, getStage } from './stages/registry';
+import {
+  type EntryHopPlan,
+  type EntryHopStyle,
+  createEntryHopPlan,
+  drawEntryHopStyle,
+  entryHopPoseInto,
+  planEntryHop,
+} from './stages/entryHop';
 import type { RollingStage, ShakerRelease } from './stages/stageTypes';
 import { RollHistoryStore } from './state/rollHistory';
 import type {
@@ -74,6 +83,9 @@ interface RuntimeDie {
   lastShakeSpin: THREE.Vector3;
   /** Where the die was when its roll began (start of a delayed entry's hop). */
   rollOrigin: THREE.Vector3;
+  /** This roll's look of the hop into a delayed entry, and the hop solved from it. */
+  hopStyle: EntryHopStyle;
+  hopPlan: EntryHopPlan;
 }
 
 const MIXED_SKIN_BY_POOL_TYPE: Record<PoolDieType, DiceMaterialSkin> = {
@@ -87,12 +99,6 @@ const MIXED_SKIN_BY_POOL_TYPE: Record<PoolDieType, DiceMaterialSkin> = {
 };
 
 const IDENTITY_QUAT = new THREE.Quaternion();
-/**
- * A die whose entry into the sim is delayed (the tower's staggered cascade) waits where it was
- * and spends this long hopping from there to its entry point.
- */
-const ENTRY_HOP_SEC = 0.4;
-const HOP_SPIN_AXIS = new THREE.Vector3(0.8, 0.25, 0.55).normalize();
 
 class SamogitianDiceApp {
   private sceneManager!: SceneManager;
@@ -125,7 +131,7 @@ class SamogitianDiceApp {
   private readonly tempSlotPos = new THREE.Vector3();
   private readonly tempGrabQuat = new THREE.Quaternion();
   private readonly tempHopStart = new THREE.Vector3();
-  private readonly tempHopQuat = new THREE.Quaternion();
+  private readonly tempHopVel = new THREE.Vector3();
   private readonly tempReleasePos = new THREE.Vector3();
   private readonly tempReleaseQuat = new THREE.Quaternion();
   private readonly frameMin = new THREE.Vector3();
@@ -309,6 +315,8 @@ class SamogitianDiceApp {
       lastShakeVel: new THREE.Vector3(),
       lastShakeSpin: new THREE.Vector3(),
       rollOrigin: new THREE.Vector3(),
+      hopStyle: drawEntryHopStyle(),
+      hopPlan: createEntryHopPlan(),
     };
     this.diceById.set(id, die);
     this.permanentDiceCount += 1;
@@ -972,6 +980,7 @@ class SamogitianDiceApp {
 
     const batch = simulateFairRollBatch(specs, obstacles, this.stage.physics);
     batch.impacts.sort((a, b) => a.time - b.time);
+    this.planEntryHops(batch);
 
     this.activeRoll = {
       batch,
@@ -1053,20 +1062,38 @@ class SamogitianDiceApp {
   }
 
   /**
-   * Before a delayed die enters the sim it waits at its roll origin (e.g. its shelf slot), then hops
-   * in a spinning arc to its entry point. The spin is a whole turn, so the die lands in exactly the
-   * pose the sim starts from; its symmetry blend only begins after entry.
+   * A die whose entry into the sim is delayed (the tower's staggered cascade) waits at its roll
+   * origin (e.g. its shelf slot), then hops into the pose the sim starts it from. Each die draws
+   * its own speed, height and spin, and the stage's route keeps it clear of the apparatus.
    */
+  private planEntryHops(batch: PreSimulatedRollBatch): void {
+    for (const track of batch.tracks) {
+      if (track.entryDelaySec <= 0) continue;
+      const die = this.diceById.get(track.id);
+      if (!die) continue;
+      const f = Math.min(Math.round(track.entryDelaySec * PHYSICS_HZ), track.frameCount - 2);
+      const p = track.positions;
+      this.tempHopStart.set(p[f * 3]!, p[f * 3 + 1]!, p[f * 3 + 2]!);
+      this.tempHopVel
+        .set(p[f * 3 + 3]!, p[f * 3 + 4]!, p[f * 3 + 5]!)
+        .sub(this.tempHopStart)
+        .multiplyScalar(PHYSICS_HZ);
+      drawEntryHopStyle(die.hopStyle);
+      planEntryHop(
+        die.rollOrigin,
+        this.tempHopStart,
+        this.tempHopVel,
+        die.hopStyle,
+        Math.min(die.hopStyle.durationSec, track.entryDelaySec),
+        this.stage.entryHop,
+        die.hopPlan
+      );
+    }
+  }
+
+  /** Before entry the die waits at its origin, then hops; die.pos/visualQuat hold the entry pose. */
   private applyEntryHop(die: RuntimeDie, entryDelaySec: number, t: number): void {
-    // die.pos currently holds the held entry pose (the track's first frame)
-    this.tempHopStart.copy(die.pos);
-    const hop = Math.min(ENTRY_HOP_SEC, entryDelaySec);
-    const s = THREE.MathUtils.clamp((t - (entryDelaySec - hop)) / hop, 0, 1);
-    const arcHeight = 1.0 + die.rollOrigin.distanceTo(this.tempHopStart) * 0.08;
-    die.pos.lerpVectors(die.rollOrigin, this.tempHopStart, s);
-    die.pos.y += arcHeight * 4 * s * (1 - s);
-    this.tempHopQuat.setFromAxisAngle(HOP_SPIN_AXIS, s * Math.PI * 2);
-    die.visualQuat.premultiply(this.tempHopQuat);
+    entryHopPoseInto(die.hopPlan, entryDelaySec - t, die.pos, die.visualQuat);
   }
 
   private syncHud(): void {

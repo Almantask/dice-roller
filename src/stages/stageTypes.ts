@@ -31,8 +31,30 @@ export interface RollingStage {
   /** Release position for the `i`-th die of an `n`-die "Cast Selected". */
   castStartPositionInto(i: number, n: number, out: THREE.Vector3): THREE.Vector3;
 
+  /**
+   * Route of the playback-only hop that carries a delayed die from where it waited into its entry
+   * point, so it flies around the apparatus instead of through it. Omit for a plain arc.
+   */
+  entryHop?: EntryHopRoute;
+
   /** Builds the stage's 3D scene. Only called in the browser. */
   buildVisuals(theme: ThemeMode, mode: GraphicsMode): StageVisuals;
+}
+
+/**
+ * A hop into an open-topped apparatus entered from above (the tower's hopper): the die first swings
+ * out in front of it (+z), climbs above its top, then drops in through the mouth. All distances are
+ * for the die's centre, already allowing for the largest die's radius.
+ */
+export interface EntryHopRoute {
+  /** Height above the apparatus's highest edge. */
+  clearY: number;
+  /** In front of the apparatus and everything hanging beside it: the die climbs at least this far out. */
+  frontZ: number;
+  /** The die is out at `frontZ` before it climbs past this height (where the apparatus flares out). */
+  swingByY: number;
+  /** The opening the die drops through: inside it the die may be lower than `clearY`. */
+  mouth: { centerX: number; centerZ: number; halfX: number; halfZ: number };
 }
 
 export interface EntryKinematics {

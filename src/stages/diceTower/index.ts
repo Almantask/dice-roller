@@ -6,6 +6,12 @@ import { TOWER_PHYSICS } from './towerPhysics';
 import { createTowerVisuals } from './towerVisuals';
 
 const TOWER_OUTER_HALF_W = L.shaftHalfW + L.wallT;
+/** The largest die's circumradius plus a little: how far a hopping die's centre keeps off the wood. */
+const HOP_DIE_CLEARANCE = 0.72;
+/** Front edge of the bronze rim on the hopper mouth. */
+const HOPPER_RIM_FRONT_Z = L.shaftZFront + L.wallT + L.hopperFlare + 0.17;
+/** Front of the kaušas hanging beside the hopper. */
+const SCOOP_FRONT_Z = L.scoopRestZ + L.scoopHalfD + 0.22;
 
 /** On the drag plane: the tower's base, where a released die is dropped into the hopper. */
 function isOverTowerBase(p: THREE.Vector3): boolean {
@@ -58,6 +64,19 @@ export const DICE_TOWER_STAGE: RollingStage = {
   castStartPositionInto(_i, _n, out) {
     // The hopper mouth; entry kinematics jitter and stagger each die from here
     return out.set(0, L.shaftTopY + 0.8, L.shaftCenterZ);
+  },
+
+  // Dice leap off the shelves, climb in front of the tower, arc over the rim and drop into the hopper
+  entryHop: {
+    clearY: L.hopperTopY + 0.17 + HOP_DIE_CLEARANCE,
+    frontZ: Math.max(HOPPER_RIM_FRONT_Z, SCOOP_FRONT_Z) + HOP_DIE_CLEARANCE,
+    swingByY: L.shaftTopY - 0.2 - HOP_DIE_CLEARANCE,
+    mouth: {
+      centerX: 0,
+      centerZ: L.shaftCenterZ,
+      halfX: L.shaftHalfW + L.hopperFlare - HOP_DIE_CLEARANCE,
+      halfZ: L.shaftHalfD + L.hopperFlare - HOP_DIE_CLEARANCE,
+    },
   },
 
   buildVisuals: createTowerVisuals,
