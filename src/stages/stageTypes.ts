@@ -37,8 +37,47 @@ export interface RollingStage {
    */
   entryHop?: EntryHopRoute;
 
+  /**
+   * A throwing arm the player draws back and lets go (the catapult). It replaces Shake Mode: the
+   * staging group is the arm, the dice wait in its bucket and ride it until they are released.
+   */
+  launcher?: StageLauncher;
+
   /** Builds the stage's 3D scene. Only called in the browser. */
   buildVisuals(theme: ThemeMode, mode: GraphicsMode): StageVisuals;
+}
+
+/** One shot of a launcher: how far its arm was drawn back and how it was drawn. */
+export interface LaunchShot {
+  /** How far the arm was drawn back, 0..1 (more is a faster swing and a longer throw). */
+  power: number;
+  /** Seconds the arm takes to wind back to `power` before it fires; 0 when drawn back by hand. */
+  windUpSec: number;
+}
+
+/**
+ * A throwing arm drawn back by hand and released (the catapult). Its poses are fixed functions of
+ * the shot (no randomness), so playback and the fair sim agree on when the dice leave the bucket.
+ * All poses are of the staging group, whose rest pose is `StagingVisuals.restPos` with no rotation.
+ */
+export interface StageLauncher {
+  /** Arm drawn back by `power` (0 = at rest). */
+  drawnPoseInto(power: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void;
+  /** Arm `tSec` after a shot starts: winds back, swings, strikes the crossbar and returns to rest. */
+  shotPoseInto(tSec: number, shot: LaunchShot, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void;
+  /** Seconds from the start of a shot until the dice leave the bucket (their entry into the sim). */
+  releaseSec(shot: LaunchShot): number;
+  /** Seconds from the start of a shot until the arm is back at rest. */
+  shotDurationSec(shot: LaunchShot): number;
+  /** Shot fired by Cast and the keyboard, where nobody draws the arm by hand. */
+  defaultShot: LaunchShot;
+  /** Weakest hand-drawn shot that fires; a smaller pull lets the arm spring back unfired. */
+  minPower: number;
+  /** Pressing within `grabRadius` of this point (the loaded bucket at rest) takes hold of the arm. */
+  grabCenter: THREE.Vector3;
+  grabRadius: number;
+  /** Power of a drag from `start` to `current`, both on the horizontal plane through `grabCenter`. */
+  powerFromDrag(start: THREE.Vector3, current: THREE.Vector3): number;
 }
 
 /**

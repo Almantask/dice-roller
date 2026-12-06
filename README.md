@@ -17,6 +17,7 @@ A 3D rigid-body physics Dungeons & Dragons polyhedral dice roller themed around 
   - **Cast All**: press **Cast All** (`Space` / `Enter`) to throw every die in the pool.
   - **Shake in Tray & Drop (`S`)**: Toggle **Shake Mode**, rattle all the dice inside the leather-lined *Gelda* trough with your mouse, and click the oak table (or press `Space`) to pour them out.
   - **Single-Die Mouse Grab & Flick**: Drag any single die onto the table and flick-release to hurl it along your mouse trajectory.
+  - **Catapult (*Katapulta*)**: on the catapult stage the dice wait heaped in the bucket of a timber catapult. Grab the bucket with the mouse or a finger, draw it back (away from the field or towards you) and let go: the further you draw it, the faster the arm swings and the further the dice fly down the fenced field. `Space` fires at three-quarter draw.
 - **Camera & Roll Focus**:
   - Drag empty space (or right-drag) to orbit the view; on touch, twist two fingers to turn and drag them up or down to tilt. Pinch or scroll to zoom from the whole table down to a single die face, homing in on the die nearest the zoom point. The camera button resets the view.
   - While dice roll, the HUD fades away and the camera gets the whole screen; it returns a few seconds after the dice settle.
@@ -45,7 +46,7 @@ The same app, with the same Rapier physics and CSPRNG fairness, ships as an Andr
 - **Cast like a real cast.** Swing the phone towards the table and flick your wrist. The dice leave at the release point with your hand's speed and aim. Tipping the tray steeply forward pours them out instead.
 - **Follow camera.** The camera follows the cast and keeps every die in frame while the dice roll, then frames all of them where they settled.
 - After a roll, shake once to gather the dice back into the tray, then shake again to pick it up. If you hold the phone still for 3 s, the tray goes back down.
-- The app offers two stages: the **Open Table** and the **Dice Tower** (*Pilies Bokštas*). The website keeps all of them.
+- The app offers three stages: the **Open Table**, the **Dice Tower** (*Pilies Bokštas*) and the finger-drawn **Catapult** (*Katapulta*). The website keeps all of them.
 
 ```bash
 npm run android:release   # web build → cap sync → signed release APK

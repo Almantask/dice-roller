@@ -41,6 +41,8 @@ export const EN = {
   'shake.bannerTouch': 'Shake Mode — Drag your finger to rattle dice in the {container} · Tap the {stage} to Drop!',
   'shake.bannerMouse':
     'Shake Mode Active — Move mouse vigorously to rattle dice in the {container} · Click the {stage} or press Space to Drop!',
+  'launcher.bannerTouch': 'Catapult — Touch the bucket of dice, drag it back and let go to fire',
+  'launcher.bannerMouse': 'Catapult — Grab the bucket of dice, drag it back and let go to fire · Space fires at three-quarter pull',
 
   'history.title': 'METIMŲ METRAŠTIS · Roll History',
   'common.close': 'Close',
@@ -96,6 +98,7 @@ export const EN = {
   'method.cast': 'cast',
   'method.shaken': 'shaken',
   'method.thrown': 'thrown',
+  'method.launched': 'catapulted',
 
   'audit.title': 'Provably Random & Un-Gameable Physics Architecture',
   'audit.body1Html':

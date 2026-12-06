@@ -271,3 +271,23 @@ Commit the uncommitted graphics-mode changes (`proceduralTextures.ts`, `sceneMan
 3. ~~First stage after the extraction~~: **decided 2026-12-04: Dice Tower** (Phase 3), then Rolling Bowl, then Horn Cup.
 
 All open decisions are settled. The plan is ready to start with Phase 0.
+
+### Phase 6: Catapult (Katapulta), added 2026-12-06
+
+A timber catapult at the back of a fenced earthen field. It has no Shake Mode: the dice wait heaped in its bucket
+(one layer up to 16, then a 16 + 9 + 4 + 1 pyramid), and the player draws the arm back by the bucket and lets go.
+
+- `RollingStage.launcher` (`StageLauncher`): the staging group is the arm, turning about its axle. Its poses are fixed
+  functions of the shot (`LaunchShot`: power 0..1 and a wind-up time), so playback and the sim agree on the release.
+  `DieThrowSpec.launch` carries the shot into the stage's entry kinematics.
+- Drawing: `InteractionController` takes hold of the arm when a press lands within `grabRadius` of the loaded bucket,
+  and maps the drag on a horizontal plane to power (back, away from the field, or towards the viewer). Below
+  `minPower` the arm springs back unfired. Cast / `Space` fire `defaultShot` (0.75, with a 0.55 s wind-up).
+- Swing: constant angular acceleration from the drawn angle to the 48° release, braking to the crossbar at 76°.
+  The release speed is 10.5 + 7 × power; the throw leaves at about 42°.
+- Sim: the catapult has no colliders. Every die enters when the arm lets go, at its heap slot spread out ×1.65 about
+  the heap's centre (the sim keeps entries 1.32 apart), with the bucket's speed (more further out on the arm), crypto
+  jitter and the standard spin. Playback shows the dice riding the bucket until then and eases the spread in over 0.35 s.
+- The field's side and far walls are invisible up to the lid, so a full draw can never throw a die out; the back
+  palisade is 1.5 high (the dice fly over it). Settles 1, 6 and 30-die shots at the weakest and full draw.
+- Offered in the phone app too (finger drawn).

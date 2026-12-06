@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BaseShapeKind } from '../math/polyhedra';
 import { getCoarseRaycastGeometry } from '../scene/diceMeshes';
-import type { StageInputZones } from '../stages/stageTypes';
+import type { StageInputZones, StageLauncher } from '../stages/stageTypes';
 
 export interface InteractionCallbacks {
   onAudioUnlock: () => void;
@@ -21,6 +21,14 @@ export interface InteractionCallbacks {
   onPinchZoom: (delta: number, clientX: number, clientY: number) => void;
   /** Orbits the camera: yaw turns around the vertical, pitch tilts (radians). */
   onOrbit: (yawRad: number, pitchRad: number) => void;
+  /** The launcher's bucket was pressed: true when its arm can be drawn back now. */
+  onLaunchDrawStart: () => boolean;
+  /** The arm is being drawn back by this much (0..1). */
+  onLaunchDraw: (power: number) => void;
+  /** Let go of the drawn arm. */
+  onLaunchRelease: (power: number) => void;
+  /** The draw was interrupted (a second finger, a cancelled pointer): the arm springs back unfired. */
+  onLaunchCancel: () => void;
 }
 
 /** Orbit radians per pixel dragged. */
@@ -92,6 +100,10 @@ export class InteractionController {
   private shakeTouchStart: { pointerId: number; x: number; y: number } | null = null;
 
   private activeGrabDieId: string | null = null;
+  /** The stage's launcher (the catapult), drawn back by dragging its bucket. */
+  private launcher: StageLauncher | null = null;
+  private launchDrag: { pointerId: number; start: THREE.Vector3; power: number } | null = null;
+  private launchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private grabPos = new THREE.Vector3();
   private velocityHistory: VelocitySample[] = [];
   private lastMoveMs = 0;
@@ -124,6 +136,40 @@ export class InteractionController {
   /** Switches the input zones when the rolling stage changes. */
   public setStageZones(zones: StageInputZones): void {
     this.zones = zones;
+  }
+
+  /** Switches the launcher (or none) when the rolling stage changes. */
+  public setLauncher(launcher: StageLauncher | null): void {
+    if (this.launchDrag) this.cancelLaunchDraw();
+    this.launcher = launcher;
+    if (launcher) this.launchPlane.constant = -launcher.grabCenter.y;
+  }
+
+  private projectOntoLaunchPlane(clientX: number, clientY: number, out: THREE.Vector3): boolean {
+    this.updateNdc(clientX, clientY);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    return this.raycaster.ray.intersectPlane(this.launchPlane, out) !== null;
+  }
+
+  /** Takes hold of the launcher's arm if the press is on its bucket. */
+  private tryStartLaunchDraw(ev: PointerEvent): boolean {
+    const l = this.launcher;
+    if (!l) return false;
+    this.updateNdc(ev.clientX, ev.clientY);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    if (this.raycaster.ray.distanceToPoint(l.grabCenter) > l.grabRadius) return false;
+    const start = new THREE.Vector3();
+    if (!this.projectOntoLaunchPlane(ev.clientX, ev.clientY, start)) return false;
+    if (!this.callbacks.onLaunchDrawStart()) return false;
+    this.launchDrag = { pointerId: ev.pointerId, start, power: 0 };
+    this.domElement.style.cursor = 'grabbing';
+    return true;
+  }
+
+  private cancelLaunchDraw(): void {
+    this.launchDrag = null;
+    this.domElement.style.cursor = 'default';
+    this.callbacks.onLaunchCancel();
   }
 
   public setShakeMode(active: boolean): void {
@@ -192,7 +238,7 @@ export class InteractionController {
    * Returns true if hoveredDieId changed (so Performance Mode knows to re-render).
    */
   public flushHoverRaycast(): boolean {
-    if (!this.hoverDirty || this.shakeModeActive || this.activeGrabDieId) {
+    if (!this.hoverDirty || this.shakeModeActive || this.activeGrabDieId || this.launchDrag) {
       return false;
     }
     this.hoverDirty = false;
@@ -265,6 +311,7 @@ export class InteractionController {
         this.pointerDownInfo = null;
         this.orbitDrag = null;
         this.shakeTouchStart = null;
+        if (this.launchDrag) this.cancelLaunchDraw();
         if (this.activeGrabDieId) {
           const dieId = this.activeGrabDieId;
           this.activeGrabDieId = null;
@@ -285,6 +332,9 @@ export class InteractionController {
       }
       return;
     }
+
+    // The launcher's bucket (dice and all) is the handle of its arm
+    if (this.tryStartLaunchDraw(ev)) return;
 
     const hitDieId = this.raycastDie(ev.clientX, ev.clientY);
     if (!hitDieId) {
@@ -322,6 +372,14 @@ export class InteractionController {
         }
         return;
       }
+    }
+
+    if (this.launchDrag && ev.pointerId === this.launchDrag.pointerId) {
+      if (this.launcher && this.projectOntoLaunchPlane(ev.clientX, ev.clientY, this.intersectPoint)) {
+        this.launchDrag.power = this.launcher.powerFromDrag(this.launchDrag.start, this.intersectPoint);
+        this.callbacks.onLaunchDraw(this.launchDrag.power);
+      }
+      return;
     }
 
     if (this.orbitDrag && ev.pointerId === this.orbitDrag.pointerId) {
@@ -408,6 +466,7 @@ export class InteractionController {
     if (this.activeTouches.size < 2) this.pinchStartDist = 0;
     if (this.shakeTouchStart?.pointerId === ev.pointerId) this.shakeTouchStart = null;
     if (this.pointerDownInfo?.pointerId === ev.pointerId) this.pointerDownInfo = null;
+    if (this.launchDrag?.pointerId === ev.pointerId) this.cancelLaunchDraw();
     if (this.activeGrabDieId) {
       const dieId = this.activeGrabDieId;
       this.activeGrabDieId = null;
@@ -425,6 +484,14 @@ export class InteractionController {
       return;
     }
     if (wasPinching) return;
+
+    if (this.launchDrag && this.launchDrag.pointerId === ev.pointerId) {
+      const { power } = this.launchDrag;
+      this.launchDrag = null;
+      this.domElement.style.cursor = 'default';
+      this.callbacks.onLaunchRelease(power);
+      return;
+    }
 
     if (this.shakeTouchStart && this.shakeTouchStart.pointerId === ev.pointerId) {
       const start = this.shakeTouchStart;

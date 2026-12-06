@@ -1,3 +1,4 @@
+import { CATAPULT_STAGE } from './catapult';
 import { DICE_TOWER_STAGE } from './diceTower';
 import { OAK_TABLE_STAGE } from './oakTable';
 import { OPEN_TABLE_STAGE } from './openTable';
@@ -5,10 +6,16 @@ import { ROLLING_BOWL_STAGE } from './rollingBowl';
 import type { RollingStage } from './stageTypes';
 
 /** Every rolling stage (also used to name stages in old roll history records). */
-export const STAGES: readonly RollingStage[] = [OAK_TABLE_STAGE, DICE_TOWER_STAGE, ROLLING_BOWL_STAGE, OPEN_TABLE_STAGE];
+export const STAGES: readonly RollingStage[] = [
+  OAK_TABLE_STAGE,
+  DICE_TOWER_STAGE,
+  ROLLING_BOWL_STAGE,
+  OPEN_TABLE_STAGE,
+  CATAPULT_STAGE,
+];
 
-/** The phone app offers only motion casting onto the open table and rolling from the tower. */
-const NATIVE_STAGES: readonly RollingStage[] = [OPEN_TABLE_STAGE, DICE_TOWER_STAGE];
+/** The phone app offers motion casting onto the open table, the tower, and the finger-drawn catapult. */
+const NATIVE_STAGES: readonly RollingStage[] = [OPEN_TABLE_STAGE, DICE_TOWER_STAGE, CATAPULT_STAGE];
 
 /** True inside the Capacitor Android/iOS shell (not in a browser). */
 export function isNativeApp(): boolean {

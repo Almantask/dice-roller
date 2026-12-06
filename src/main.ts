@@ -38,7 +38,7 @@ import {
   entryHopPoseInto,
   planEntryHop,
 } from './stages/entryHop';
-import type { RollingStage, ShakerRelease } from './stages/stageTypes';
+import type { LaunchShot, RollingStage, ShakerRelease } from './stages/stageTypes';
 import { RollHistoryStore } from './state/rollHistory';
 import type {
   CastMethod,
@@ -63,6 +63,10 @@ const STAGE_URL_PARAM = 'stage';
 const HAPTIC_MIN_GAP_MS = 70;
 /** How long the HUD stays hidden after the dice settle, so the result can be taken in (ms). */
 const HUD_RESTORE_DELAY_MS = 2500;
+/** After a launcher lets go, the heap's spread-out start in the sim is eased in over this long (s). */
+const LAUNCH_SPREAD_EASE_SEC = 0.35;
+/** Shortest move from a die's place into the launcher's bucket when a shot starts (s). */
+const LAUNCH_GATHER_MIN_SEC = 0.15;
 
 type DieLocation = 'tray' | 'shaking' | 'rolling' | 'table' | 'grabbed';
 
@@ -85,6 +89,13 @@ interface RuntimeDie {
   /** This roll's look of the hop into a delayed entry, and the hop solved from it. */
   hopStyle: EntryHopStyle;
   hopPlan: EntryHopPlan;
+  /** Launcher shots: the die's place in the bucket in the arm's rest frame, and its turn there. */
+  launchLocal: THREE.Vector3;
+  launchLocalQuat: THREE.Quaternion;
+  /** Its world turn when the shot began (it moves from rollOrigin into the bucket from there). */
+  launchOriginQuat: THREE.Quaternion;
+  /** Where it left the bucket minus where the sim started it (the heap is spread out in the sim). */
+  launchOffset: THREE.Vector3;
 }
 
 const MIXED_SKIN_BY_POOL_TYPE: Record<PoolDieType, DiceMaterialSkin> = {
@@ -134,6 +145,15 @@ class SamogitianDiceApp {
   private readonly tempReleaseQuat = new THREE.Quaternion();
   private readonly frameMin = new THREE.Vector3();
   private readonly frameMax = new THREE.Vector3();
+  private readonly tempArmPos = new THREE.Vector3();
+  private readonly tempArmQuat = new THREE.Quaternion();
+  private readonly tempRidePos = new THREE.Vector3();
+  private readonly tempRideQuat = new THREE.Quaternion();
+
+  /** How far the player holds the launcher's arm drawn back (0..1), or null when not holding it. */
+  private launchDrawPower: number | null = null;
+  /** Quarter steps of the draw already felt as a knock, so each step is felt once. */
+  private launchDrawStep = 0;
 
   // Active roll playback state
   private activeRoll: {
@@ -142,6 +162,10 @@ class SamogitianDiceApp {
     elapsedSec: number;
     nextImpactIndex: number;
     trayPourAnimSec: number;
+    /** A launcher shot (the catapult): its arm is posed from the roll clock. */
+    launch?: LaunchShot;
+    /** When the arm strikes its crossbar (s), until the thump has been played. */
+    launchThumpSec?: number;
   } | null = null;
 
   private lastFrameTimeMs = performance.now();
@@ -201,6 +225,8 @@ class SamogitianDiceApp {
         canGrabDie: (dieId) => {
           if (this.activeRoll || this.shakeModeActive) return false;
           const d = this.diceById.get(dieId);
+          // A launcher's bucket is the handle of its arm: its dice are thrown together, not one by one
+          if (d?.location === 'tray' && this.stage.launcher) return false;
           return Boolean(d && (d.location === 'tray' || d.location === 'table'));
         },
         onSingleDieGrabStart: (dieId) => this.startSingleDieGrab(dieId),
@@ -210,9 +236,14 @@ class SamogitianDiceApp {
         onSingleDieCancelToTray: (dieId) => this.cancelGrabToTray(dieId),
         onPinchZoom: (delta, x, y) => this.sceneManager.zoomBy(delta, x, y),
         onOrbit: (yaw, pitch) => this.sceneManager.orbitBy(yaw, pitch),
+        onLaunchDrawStart: () => this.launchDrawStart(),
+        onLaunchDraw: (power) => this.launchDraw(power),
+        onLaunchRelease: (power) => this.launchRelease(power),
+        onLaunchCancel: () => this.launchCancel(),
       },
       this.stage.input
     );
+    this.interaction.setLauncher(this.stage.launcher ?? null);
 
     this.sceneManager.setDieFocusPicker((near, out) => this.nearestVisibleDie(near, out));
 
@@ -311,6 +342,10 @@ class SamogitianDiceApp {
       rollOrigin: new THREE.Vector3(),
       hopStyle: drawEntryHopStyle(),
       hopPlan: createEntryHopPlan(),
+      launchLocal: new THREE.Vector3(),
+      launchLocalQuat: new THREE.Quaternion(),
+      launchOriginQuat: new THREE.Quaternion(),
+      launchOffset: new THREE.Vector3(),
     };
     this.diceById.set(id, die);
     this.permanentDiceCount += 1;
@@ -578,6 +613,8 @@ class SamogitianDiceApp {
     this.stage = next;
     this.sceneManager.setStage(next);
     this.interaction.setStageZones(next.input);
+    this.launchDrawPower = null;
+    this.interaction.setLauncher(next.launcher ?? null);
 
     for (const d of this.dice) d.location = 'tray';
     this.relayoutTraySlots(); // Snaps every die straight into its new slot
@@ -846,6 +883,10 @@ class SamogitianDiceApp {
 
   private castAllDice(method: CastMethod): void {
     if (this.activeRoll) return;
+    if (this.stage.launcher) {
+      this.fireLauncher(this.stage.launcher.defaultShot);
+      return;
+    }
 
     const participants = [...this.dice];
     if (participants.length === 0) return;
@@ -862,11 +903,129 @@ class SamogitianDiceApp {
     this.beginRollExecution(participants, specs, method, this.stage.staging.releaseAnimation.playOnCast);
   }
 
+  // --- Launcher (catapult): draw the arm back by its bucket, let go ---
+
+  /** The bucket was pressed: gather the dice into it and take hold of the arm. */
+  private launchDrawStart(): boolean {
+    if (!this.stage.launcher || this.activeRoll || this.shakeModeActive) return false;
+    if (this.dice.length === 0 || this.dice.some((d) => d.location === 'grabbed')) return false;
+    this.audio.unlock();
+    if (this.dice.some((d) => d.location !== 'tray')) this.returnAllToTray();
+    this.hud.hideRollResult();
+    this.launchDrawPower = 0;
+    this.launchDrawStep = 0;
+    this.syncHud();
+    return true;
+  }
+
+  private launchDraw(power: number): void {
+    if (this.launchDrawPower === null) return;
+    this.launchDrawPower = power;
+    // Feel the arm creak back, a knock for every quarter drawn
+    const step = Math.floor(power * 4 + 1e-6);
+    if (step > this.launchDrawStep) this.vibrate(0.15 + step * 0.08, false);
+    this.launchDrawStep = step;
+  }
+
+  private launchRelease(power: number): void {
+    if (this.launchDrawPower === null) return;
+    this.launchDrawPower = null;
+    const launcher = this.stage.launcher;
+    if (!launcher || power < launcher.minPower) {
+      // Too little pull: the arm springs back unfired
+      this.syncHud();
+      return;
+    }
+    this.fireLauncher({ power, windUpSec: 0 });
+  }
+
+  private launchCancel(): void {
+    if (this.launchDrawPower === null) return;
+    this.launchDrawPower = null;
+    this.syncHud();
+  }
+
+  /**
+   * Fires the launcher with every die: each is (or first moves) into its place in the bucket and
+   * rides the swinging arm until the arm lets go, where the fair sim takes over.
+   */
+  private fireLauncher(shot: LaunchShot): void {
+    const launcher = this.stage.launcher;
+    if (!launcher || this.activeRoll || this.dice.length === 0) return;
+    if (this.shakeModeActive) this.stopShakeModeToTray();
+    this.launchDrawPower = null;
+
+    const staging = this.sceneManager.stageVisuals.staging;
+    const restPos = staging.restPos;
+    const armNowPos = staging.group.position;
+    const armNowQuat = staging.group.quaternion;
+    launcher.shotPoseInto(launcher.releaseSec(shot), shot, this.tempArmPos, this.tempArmQuat);
+
+    const participants = [...this.dice];
+    const specs: DieThrowSpec[] = participants.map((d) => {
+      this.stage.staging.slotPositionInto(d.traySlotIndex, this.permanentDiceCount, d.launchLocal);
+      if (d.location === 'tray') {
+        // In the bucket, d.pos is relative to the arm at rest: it starts from where it is drawn now
+        d.rollOrigin.copy(d.pos).sub(restPos).applyQuaternion(armNowQuat).add(armNowPos);
+        d.launchOriginQuat.multiplyQuaternions(armNowQuat, d.visualQuat);
+      } else {
+        d.rollOrigin.copy(d.pos);
+        d.launchOriginQuat.copy(d.visualQuat);
+      }
+      d.launchLocalQuat.copy(d.visualQuat);
+      return {
+        id: d.id,
+        kind: d.kind,
+        startPos: d.launchLocal.clone().sub(restPos).applyQuaternion(this.tempArmQuat).add(this.tempArmPos),
+        startVisualQuat: this.tempArmQuat.clone().multiply(d.launchLocalQuat),
+        launch: shot,
+      };
+    });
+
+    this.beginRollExecution(participants, specs, 'launched', false, shot);
+    for (let i = 0; i < specs.length; i++) {
+      const track = this.activeRoll!.batch.tracks[i]!;
+      const die = this.diceById.get(track.id)!;
+      const p = track.positions;
+      die.launchOffset.set(specs[i]!.startPos.x - p[0]!, specs[i]!.startPos.y - p[1]!, specs[i]!.startPos.z - p[2]!);
+    }
+  }
+
+  /**
+   * Before a launched die leaves the bucket it rides the arm (moving in first if it was elsewhere);
+   * after, its sim track is shown with the heap's spread eased in. `die.pos` and `visualQuat` hold
+   * the track's pose on entry.
+   */
+  private applyLaunchPose(die: RuntimeDie, track: { entryDelaySec: number }, shot: LaunchShot, t: number): void {
+    const launcher = this.stage.launcher!;
+    if (t >= track.entryDelaySec) {
+      const u = (t - track.entryDelaySec) / LAUNCH_SPREAD_EASE_SEC;
+      if (u < 1) die.pos.addScaledVector(die.launchOffset, 1 - THREE.MathUtils.smootherstep(u, 0, 1));
+      return;
+    }
+    const restPos = this.sceneManager.stageVisuals.staging.restPos;
+    launcher.shotPoseInto(t, shot, this.tempArmPos, this.tempArmQuat);
+    this.tempRidePos.copy(die.launchLocal).sub(restPos).applyQuaternion(this.tempArmQuat).add(this.tempArmPos);
+    this.tempRideQuat.multiplyQuaternions(this.tempArmQuat, die.launchLocalQuat);
+    const gatherSec = Math.min(track.entryDelaySec, Math.max(shot.windUpSec, LAUNCH_GATHER_MIN_SEC));
+    if (t < gatherSec) {
+      const s = THREE.MathUtils.smoothstep(t, 0, gatherSec);
+      const lift = Math.min(2, die.rollOrigin.distanceTo(this.tempRidePos) * 0.25);
+      die.pos.lerpVectors(die.rollOrigin, this.tempRidePos, s);
+      die.pos.y += Math.sin(Math.PI * s) * lift;
+      die.visualQuat.slerpQuaternions(die.launchOriginQuat, this.tempRideQuat, s);
+    } else {
+      die.pos.copy(this.tempRidePos);
+      die.visualQuat.copy(this.tempRideQuat);
+    }
+  }
+
   private beginRollExecution(
     participants: RuntimeDie[],
     specs: DieThrowSpec[],
     castMethod: CastMethod,
-    tiltTrayAnim: boolean
+    tiltTrayAnim: boolean,
+    launch?: LaunchShot
   ): void {
     this.audio.unlock();
     this.hud.hideRollResult();
@@ -889,12 +1048,13 @@ class SamogitianDiceApp {
 
     for (const p of participants) {
       p.location = 'rolling';
-      p.rollOrigin.copy(p.pos);
+      // A launched die's origin was set from where it is drawn in the bucket
+      if (!launch) p.rollOrigin.copy(p.pos);
     }
 
     const batch = simulateFairRollBatch(specs, obstacles, this.stage.physics);
     batch.impacts.sort((a, b) => a.time - b.time);
-    this.planEntryHops(batch);
+    if (!launch) this.planEntryHops(batch);
 
     this.activeRoll = {
       batch,
@@ -902,6 +1062,8 @@ class SamogitianDiceApp {
       elapsedSec: 0,
       nextImpactIndex: 0,
       trayPourAnimSec: tiltTrayAnim ? this.stage.staging.releaseAnimation.durationSec : 0,
+      launch,
+      launchThumpSec: launch && this.stage.launcher ? this.stage.launcher.releaseSec(launch) + 0.1 : undefined,
     };
 
     this.sceneManager.markShadowsDirty();
@@ -1026,6 +1188,11 @@ class SamogitianDiceApp {
       stageId: this.stage.id,
       stageHasShaker: Boolean(this.stage.staging.shaker),
       shakeCapacity: this.stage.staging.shaker?.maxDice ?? null,
+      launcherHint:
+        Boolean(this.stage.launcher) &&
+        !this.activeRoll &&
+        this.launchDrawPower === null &&
+        this.dice.some((d) => d.location === 'tray'),
       canSwitchStage: !this.activeRoll,
       cameraPreset: this.sceneManager.getCameraPreset(),
     });
@@ -1085,6 +1252,24 @@ class SamogitianDiceApp {
           }
         }
       }
+    } else if (this.activeRoll?.launch && this.stage.launcher) {
+      // The launcher's arm swings on the same clock as the dice riding it
+      hasMotion = true;
+      shadowsMoved = true;
+      this.stage.launcher.shotPoseInto(
+        this.activeRoll.elapsedSec + dtSec,
+        this.activeRoll.launch,
+        trayGroup.position,
+        trayGroup.quaternion
+      );
+    } else if (this.launchDrawPower !== null && this.stage.launcher) {
+      // Held by the player: the arm follows the draw closely, with a little give
+      hasMotion = true;
+      shadowsMoved = true;
+      this.stage.launcher.drawnPoseInto(this.launchDrawPower, this.tempArmPos, this.tempArmQuat);
+      const follow = Math.min(1, dtSec * 22);
+      trayGroup.position.lerp(this.tempArmPos, follow);
+      trayGroup.quaternion.slerp(this.tempArmQuat, follow);
     } else if (this.activeRoll && this.stage.physics.kinematicScript) {
       // Scripted apparatus (no current stage uses one): replay its pose on the same clock as the dice
       hasMotion = true;
@@ -1148,6 +1333,15 @@ class SamogitianDiceApp {
       if (strongestTableKnock > 0) {
         this.vibrate(strongestTableKnock, false);
       }
+      if (this.activeRoll.launchThumpSec !== undefined && t >= this.activeRoll.launchThumpSec) {
+        // The arm slams into its padded crossbar
+        this.activeRoll.launchThumpSec = undefined;
+        this.audio.playImpact(
+          { time: t, x: trayRest.x, y: trayRest.y + 3, z: trayRest.z, intensity: 1, surface: 'wood', dieKind: 'd20' },
+          this.skin
+        );
+        this.vibrate(0.9, false);
+      }
 
       let followY = 0;
       let followCount = 0;
@@ -1156,7 +1350,9 @@ class SamogitianDiceApp {
         const die = this.diceById.get(track.id);
         if (!die) continue;
         sampleTrackPoseAtTime(track, t, die.pos, die.visualQuat);
-        if (t < track.entryDelaySec) {
+        if (this.activeRoll.launch) {
+          this.applyLaunchPose(die, track, this.activeRoll.launch, t);
+        } else if (t < track.entryDelaySec) {
           this.applyEntryHop(die, track.entryDelaySec, t);
         } else {
           followY += die.pos.y;
@@ -1183,6 +1379,7 @@ class SamogitianDiceApp {
     const permanentCount = this.permanentDiceCount;
     const hoveredId = this.interaction.hoveredDieId;
     const isVisuals = this.graphicsMode === 'visuals';
+    const rideArm = Boolean(this.stage.launcher);
 
     for (let i = 0; i < this.dice.length; i++) {
       const d = this.dice[i]!;
@@ -1211,12 +1408,19 @@ class SamogitianDiceApp {
         }
       }
 
-      d.visual.root.position.copy(d.pos);
-      d.visual.mesh.quaternion.copy(d.visualQuat);
+      // A launcher's bucket dice ride its arm: their slots are kept relative to the arm at rest
+      const ridesArm = rideArm && d.location === 'tray';
+      if (ridesArm) {
+        d.visual.root.position.copy(d.pos).sub(trayRest).applyQuaternion(trayGroup.quaternion).add(trayGroup.position);
+        d.visual.mesh.quaternion.multiplyQuaternions(trayGroup.quaternion, d.visualQuat);
+      } else {
+        d.visual.root.position.copy(d.pos);
+        d.visual.mesh.quaternion.copy(d.visualQuat);
+      }
 
       // Grounding Contact Ambient-Occlusion Shadow beneath each die (culled when hidden; none in Performance)
       const contactMat = d.visual.contactShadow.material as THREE.MeshBasicMaterial;
-      if (!isVisuals || d.location === 'shaking' || !d.visual.root.visible) {
+      if (!isVisuals || d.location === 'shaking' || !d.visual.root.visible || ridesArm) {
         d.visual.contactShadow.visible = false;
       } else {
         const floorY =

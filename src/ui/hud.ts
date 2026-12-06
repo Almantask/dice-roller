@@ -63,6 +63,8 @@ export interface HudViewModel {
   stageHasShaker: boolean;
   /** Most dice the stage's shaker holds, or null for no limit. */
   shakeCapacity: number | null;
+  /** Show how to draw back the stage's launcher (the catapult) with dice loaded in it. */
+  launcherHint: boolean;
   canSwitchStage: boolean;
   cameraPreset: 'angled' | 'closeup' | 'overhead';
 }
@@ -624,10 +626,9 @@ export class SamogitianHud {
       this.shownStageId = vm.stageId;
       const stage = getStage(vm.stageId);
       const container = localName(stage.staging.shaker ?? stage.staging);
-      this.shakeBannerEl.textContent = t(isCoarsePointer() ? 'shake.bannerTouch' : 'shake.bannerMouse', {
-        container,
-        stage: localName(stage),
-      });
+      this.shakeBannerEl.textContent = stage.launcher
+        ? t(isCoarsePointer() ? 'launcher.bannerTouch' : 'launcher.bannerMouse')
+        : t(isCoarsePointer() ? 'shake.bannerTouch' : 'shake.bannerMouse', { container, stage: localName(stage) });
     }
     this.setCameraLabel(vm.cameraPreset);
     this.shakeBtnEl.style.display = vm.stageHasShaker ? '' : 'none';
@@ -677,7 +678,7 @@ export class SamogitianHud {
         : t('shake.title');
       this.shakeBtnEl.classList.remove('active');
       this.shakeBtnEl.textContent = t('shake.start');
-      this.shakeBannerEl.style.display = 'none';
+      this.shakeBannerEl.style.display = vm.launcherHint ? 'block' : 'none';
     }
   }
 

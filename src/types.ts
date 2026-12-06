@@ -76,7 +76,7 @@ export const DICE_SKIN_CATALOG: readonly DiceSkinInfo[] = [
 
 export type RollAdvantageMode = 'normal' | 'advantage' | 'disadvantage';
 
-export type CastMethod = 'cast' | 'shaken' | 'thrown';
+export type CastMethod = 'cast' | 'shaken' | 'thrown' | 'launched';
 
 export type DicePoolCounts = Record<PoolDieType, number>;
 

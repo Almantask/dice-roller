@@ -6,7 +6,7 @@ import { findSymmetryRotation } from '../math/symmetryGroups';
 import type { CollisionImpactEvent, CsprngDrawProof, PhysicalDieKind } from '../types';
 import { GELDA_SHAKER } from '../stages/oakTable/geldaStaging';
 import { OAK_TABLE_PHYSICS } from '../stages/oakTable/oakTablePhysics';
-import type { ShakerPoseTarget, StagePhysics, StagingShaker } from '../stages/stageTypes';
+import type { LaunchShot, ShakerPoseTarget, StagePhysics, StagingShaker } from '../stages/stageTypes';
 import { type LockedDieObstacle, createDieColliderDesc } from './rapierWorld';
 
 export const PHYSICS_HZ = 120;
@@ -33,6 +33,8 @@ export interface DieThrowSpec {
   startVisualQuat: THREE.Quaternion;
   preferredVelocity?: THREE.Vector3; // Provided on mouse flick or tray pour
   preferredSpin?: THREE.Vector3;
+  /** A launcher shot (the catapult): how far its arm was drawn back, used by the stage's entry. */
+  launch?: LaunchShot;
 }
 
 export interface SimulatedDieTrack {
