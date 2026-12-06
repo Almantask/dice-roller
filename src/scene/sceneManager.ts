@@ -10,6 +10,13 @@ const BASE_FOV_DEG = 44;
 /** Below this width/height ratio the field of view widens to keep the stage in frame. */
 const PORTRAIT_FOV_REF_ASPECT = 0.9;
 const MAX_PORTRAIT_FOV_DEG = 76;
+/**
+ * On a portrait phone the angled view of a fixed-camera stage moves this far towards the overhead
+ * one (0..1) and this much closer, so the stage fills more of the tall screen instead of leaving
+ * empty sky above it. The edges of a wide stage may be cropped a little.
+ */
+const PORTRAIT_LIFT = 0.7;
+const PORTRAIT_CLOSER = 0.97;
 
 /** Closest the camera gets to what it looks at: near enough for one die face to fill the screen. */
 const MIN_CAMERA_DISTANCE = 0.95;
@@ -537,8 +544,20 @@ export class SceneManager {
       this.cameraTargetLookAt.set(fx, rig.closeup.lookAtY, fz);
     } else {
       this.applyCameraPose(this.preset === 'overhead' ? rig.overhead : rig.angled, zoomPullback);
+      if (this.preset === 'angled' && aspect < PORTRAIT_FOV_REF_ASPECT && !rig.frameAll) {
+        // Portrait: look down more steeply and from closer (frame-all stages frame themselves)
+        const angledPos = this.tempPortraitPos.copy(this.baseTargetPos);
+        const angledLook = this.tempPortraitLook.copy(this.cameraTargetLookAt);
+        this.applyCameraPose(rig.overhead, zoomPullback);
+        this.baseTargetPos.lerpVectors(angledPos, this.baseTargetPos, PORTRAIT_LIFT);
+        this.cameraTargetLookAt.lerpVectors(angledLook, this.cameraTargetLookAt, PORTRAIT_LIFT);
+        this.baseTargetPos.sub(this.cameraTargetLookAt).multiplyScalar(PORTRAIT_CLOSER).add(this.cameraTargetLookAt);
+      }
     }
   }
+
+  private readonly tempPortraitPos = new THREE.Vector3();
+  private readonly tempPortraitLook = new THREE.Vector3();
 
   private applyCameraPose(pose: CameraPose, zoomPullback: number): void {
     this.baseTargetPos.set(

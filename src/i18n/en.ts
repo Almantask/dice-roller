@@ -7,6 +7,12 @@ export const EN = {
   'menu.open': '☰ Menu',
   'menu.close': '✕ Close',
   'menu.title': 'Stages, dice skins & settings',
+  'settings.open': '⚙ Settings',
+  'settings.title': 'Dice material, graphics, sound & language',
+  'settings.stage': 'Rolling stage',
+  'settings.dice': 'Dice material',
+  'settings.display': 'Graphics',
+  'settings.other': 'Sound & more',
 
   'stage.groupLabel': 'Rolling stage (T cycles)',
   'stage.buttonTitle': '{name} ({baltic}) — {description} · T: next stage',
@@ -53,7 +59,6 @@ export const EN = {
   'history.empty': 'No casts recorded yet. Roll dice on the Sacred Oak Table to inscribe your chronicle.',
   'history.statCasts': 'Casts',
   'history.statD20Avg': 'd20 Avg',
-  'history.proof': 'CSPRNG Proof ({digest})',
   'history.loadPool': 'Load Pool',
   'history.loadPoolTitle': 'Stage these exact dice & quantities in tray',
   'history.reroll': 'Re-Roll',
@@ -65,7 +70,7 @@ export const EN = {
   'preset.guidance': '1d20+1d4 Guidance',
   'preset.fireball': '8d6 Fireball',
 
-  'die.tileTitle': 'Left-click: +1 {die} · Right-click: -1 {die} · Scroll wheel to adjust',
+  'die.tileTitle': 'Click: +1 {die} · Right-click: −1 {die}',
   'die.remove': 'Remove {die}',
   'die.add': 'Add {die}',
 

@@ -58,6 +58,11 @@ import { HapticsControl } from './ui/hapticsControl';
 const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
 const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
 const STAGE_STORAGE_KEY = 'zemaiciu_kauliukai_stage_v1';
+const POOL_STORAGE_KEY = 'zemaiciu_kauliukai_pool_v1';
+/** Set once the player has rolled or gathered the dice: the how-to hints never show again. */
+const HINTS_DONE_STORAGE_KEY = 'zemaiciu_kauliukai_hints_done_v1';
+/** How long the player must leave the dice alone before a how-to hint appears. */
+const HINT_IDLE_MS = 5000;
 const STAGE_URL_PARAM = 'stage';
 /** Shortest gap between two haptic knocks from dice rattling in the tray (ms). */
 const HAPTIC_MIN_GAP_MS = 70;
@@ -161,6 +166,12 @@ class SamogitianDiceApp {
   private motionHint!: MotionHint;
   private lastHapticMs = 0;
   private hudRestoreTimer: number | null = null;
+  /** True once the player has rolled or gathered: hints stay away for good. */
+  private hintsDone = false;
+  /** True once the player has been idle long enough for a hint to appear. */
+  private hintIdleReached = false;
+  private hintTimer: number | null = null;
+  private savedPoolJson = '';
 
   private dice: RuntimeDie[] = [];
   private diceById = new Map<string, RuntimeDie>();
@@ -303,13 +314,9 @@ class SamogitianDiceApp {
     // Android sends readings straight away; iOS only after a tap grants access (the hint offers it)
     this.motion.listen();
 
-    // Stage an inviting starter Samogitian D&D pool: 1d20 + 1d8 + 2d6 + 1d4, ready to roll
-    const starter = createEmptyPoolCounts();
-    starter.d20 = 1;
-    starter.d8 = 1;
-    starter.d6 = 2;
-    starter.d4 = 1;
-    this.applyFullPool(starter);
+    // The pool the player last chose, or a single d20: the roll a new player needs first
+    this.applyFullPool(this.readSavedPool() ?? SamogitianDiceApp.starterPool());
+    this.startHintIdleWatch();
 
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     this.isPageHidden = document.hidden;
@@ -500,6 +507,7 @@ class SamogitianDiceApp {
 
   private returnAllToTray(): void {
     if (this.activeRoll) return;
+    this.markHintsDone();
     if (this.shakeModeActive) {
       this.stopShakeModeToTray();
       return;
@@ -617,6 +625,89 @@ class SamogitianDiceApp {
     const next: GraphicsMode = this.graphicsMode === 'visuals' ? 'performance' : 'visuals';
     this.applyGraphicsMode(next);
     return next;
+  }
+
+  // --- Saved dice pool ---
+
+  private static starterPool(): DicePoolCounts {
+    const pool = createEmptyPoolCounts();
+    pool.d20 = 1;
+    return pool;
+  }
+
+  /** The pool saved by the last visit, or null if there is none (or it is empty or broken). */
+  private readSavedPool(): DicePoolCounts | null {
+    try {
+      const raw = window.localStorage.getItem(POOL_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const pool = createEmptyPoolCounts();
+      for (const dt of POOL_DIE_TYPES) {
+        const n = (parsed as Record<string, unknown>)[dt];
+        if (typeof n === 'number' && Number.isInteger(n) && n > 0) pool[dt] = Math.min(MAX_PER_DIE_TYPE, n);
+      }
+      const physical = countPhysicalDiceInPool(pool);
+      if (physical === 0 || physical > MAX_PHYSICAL_DICE) return null;
+      return pool;
+    } catch {
+      return null;
+    }
+  }
+
+  private savePool(): void {
+    const json = JSON.stringify(this.computeTotalPoolCounts());
+    if (json === this.savedPoolJson) return;
+    this.savedPoolJson = json;
+    try {
+      window.localStorage.setItem(POOL_STORAGE_KEY, json);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  // --- How-to hints ---
+
+  /** Shows the hints only after the player has left the dice alone for a while, and only until the first roll. */
+  private startHintIdleWatch(): void {
+    try {
+      this.hintsDone = window.localStorage.getItem(HINTS_DONE_STORAGE_KEY) === '1';
+    } catch {
+      this.hintsDone = false;
+    }
+    if (this.hintsDone) return;
+    const restart = () => {
+      if (this.hintsDone || this.hintIdleReached) return;
+      if (this.hintTimer !== null) window.clearTimeout(this.hintTimer);
+      this.hintTimer = window.setTimeout(() => {
+        this.hintTimer = null;
+        this.hintIdleReached = true;
+        this.syncHud();
+      }, HINT_IDLE_MS);
+    };
+    for (const type of ['pointerdown', 'keydown'] as const) {
+      window.addEventListener(type, restart, { capture: true, passive: true });
+    }
+    restart();
+  }
+
+  private hintsVisible(): boolean {
+    return this.hintIdleReached && !this.hintsDone;
+  }
+
+  /** The player has rolled or gathered the dice: hide the hints and never show them again. */
+  private markHintsDone(): void {
+    if (this.hintsDone) return;
+    this.hintsDone = true;
+    if (this.hintTimer !== null) {
+      window.clearTimeout(this.hintTimer);
+      this.hintTimer = null;
+    }
+    try {
+      window.localStorage.setItem(HINTS_DONE_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage restrictions
+    }
   }
 
   // --- Rolling stages ---
@@ -818,6 +909,7 @@ class SamogitianDiceApp {
     let state: MotionHintState = null;
     const shaker = this.stage.staging.shaker;
     if (shaker && !this.activeRoll && MotionCastController.isAvailable()) {
+      // Only the live Shake Mode state shows at once; the how-to hints wait for an idle player
       if (!this.motion.isReceiving) {
         // A touch device with sensors gated behind a permission (iOS): offer the tap that allows it
         if (MotionCastController.needsPermission() && window.matchMedia?.('(pointer: coarse)').matches) state = 'enable';
@@ -826,6 +918,7 @@ class SamogitianDiceApp {
         else if (this.dice.some((d) => d.location === 'table')) state = 'gather';
         else if (this.dice.some((d) => d.location === 'tray')) state = 'idle';
       }
+      if (state !== 'shaking' && !this.hintsVisible()) state = null;
     }
     this.motionHint.set(state);
   }
@@ -1076,6 +1169,7 @@ class SamogitianDiceApp {
     launch?: LaunchShot
   ): void {
     this.audio.unlock();
+    this.markHintsDone();
     this.hud.hideRollResult();
     this.enterRollFocus();
 
@@ -1239,6 +1333,7 @@ class SamogitianDiceApp {
   }
 
   private syncHud(): void {
+    this.savePool();
     const skinSet = new Set<DiceMaterialSkin>();
     for (const d of this.dice) skinSet.add(d.skin);
 
@@ -1255,6 +1350,7 @@ class SamogitianDiceApp {
       stageHasShaker: Boolean(this.stage.staging.shaker),
       shakeCapacity: this.stage.staging.shaker?.maxDice ?? null,
       launcherHint:
+        this.hintsVisible() &&
         Boolean(this.stage.launcher) &&
         !this.activeRoll &&
         this.launchDrawPower === null &&

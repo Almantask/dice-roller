@@ -9,6 +9,12 @@ export const LT: Messages = {
   'menu.open': '☰ Meniu',
   'menu.close': '✕ Uždaryti',
   'menu.title': 'Metimo vietos, kauliukų medžiagos ir nustatymai',
+  'settings.open': '⚙ Nustatymai',
+  'settings.title': 'Kauliukų medžiaga, grafika, garsas ir kalba',
+  'settings.stage': 'Metimo vieta',
+  'settings.dice': 'Kauliukų medžiaga',
+  'settings.display': 'Grafika',
+  'settings.other': 'Garsas ir kita',
 
   'stage.groupLabel': 'Metimo vieta (T – kita)',
   'stage.buttonTitle': '{name} — {description} · T: kita vieta',
@@ -58,7 +64,6 @@ export const LT: Messages = {
   'history.empty': 'Metimų dar nėra. Meskite kauliukus ant šventojo ąžuolo stalo ir pradėkite savo metraštį.',
   'history.statCasts': 'Metimai',
   'history.statD20Avg': 'd20 vid.',
-  'history.proof': 'CSPRNG įrodymas ({digest})',
   'history.loadPool': 'Įkelti rinkinį',
   'history.loadPoolTitle': 'Paruošti tuos pačius kauliukus ir kiekius',
   'history.reroll': 'Mesti vėl',
@@ -70,7 +75,7 @@ export const LT: Messages = {
   'preset.guidance': '1d20+1d4 Vedimas',
   'preset.fireball': '8d6 Ugnies kamuolys',
 
-  'die.tileTitle': 'Kairysis spustelėjimas: +1 {die} · Dešinysis: −1 {die} · Ratuku keisti kiekį',
+  'die.tileTitle': 'Spustelėkite: +1 {die} · Dešinysis: −1 {die}',
   'die.remove': 'Pašalinti {die}',
   'die.add': 'Pridėti {die}',
 

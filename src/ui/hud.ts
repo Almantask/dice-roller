@@ -106,6 +106,9 @@ interface DieTileRefs {
   incBtn: HTMLButtonElement;
 }
 
+/** Order of the die tiles in the rack: by number of faces, the d100 pair last. */
+const RACK_ORDER: readonly PoolDieType[] = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'];
+
 function getDieSvgPath(dt: PoolDieType): string {
   switch (dt) {
     case 'd4':
@@ -250,6 +253,7 @@ export class SamogitianHud {
 
         <div class="top-controls" id="top-controls">
           <button class="icon-btn menu-toggle mobile-keep" id="btn-menu" aria-expanded="false" aria-controls="top-controls" data-i18n-title="menu.title"></button>
+          <div class="settings-label stage-label" data-i18n="settings.stage"></div>
           <div class="skin-group stage-group" id="stage-group" role="group" data-i18n-aria="stage.groupLabel">
             ${AVAILABLE_STAGES.map(
               (s) => `
@@ -259,28 +263,44 @@ export class SamogitianHud {
               </button>`
             ).join('')}
           </div>
-          <div class="skin-group" id="skin-group" data-i18n-title="skin.groupTitle">
-            ${DICE_SKIN_CATALOG.map(
-              (s) => `
-              <button class="skin-btn" data-skin="${s.id}">
-                <span class="swatch-orb" style="background:${s.swatchCss}"></span>
-                <span class="skin-name"></span>
-              </button>`
-            ).join('')}
-            <button class="skin-btn mixed-btn" id="btn-mixed-skins" data-i18n="skin.mixed" data-i18n-title="skin.mixedTitle"></button>
-          </div>
-          <div class="seg-toggle graphics-toggle" id="graphics-toggle" role="group" data-i18n-title="graphics.title" data-i18n-aria="graphics.groupLabel">
-            <button class="seg-btn" data-graphics="visuals" data-i18n="graphics.visuals"></button>
-            <button class="seg-btn perf" data-graphics="performance" data-i18n="graphics.performance"></button>
-          </div>
-          <button class="icon-btn" id="btn-theme" data-i18n-title="theme.title"></button>
-          <button class="icon-btn" id="btn-camera" data-i18n-title="camera.title"></button>
-          <button class="icon-btn" id="btn-mute" data-i18n-title="sound.title"></button>
-          <button class="icon-btn" id="btn-fairness" data-i18n="fairness.button" data-i18n-title="fairness.buttonTitle"></button>
-          <div class="seg-toggle lang-toggle" id="lang-toggle" role="group" aria-label="Language / Kalba">
-            <span class="seg-icon" aria-hidden="true">🌐</span>
-            <button class="seg-btn" data-lang="en" title="English" lang="en">EN</button>
-            <button class="seg-btn" data-lang="lt" title="Lietuvių" lang="lt">LT</button>
+          <button class="icon-btn settings-toggle" id="btn-settings" aria-expanded="false" aria-controls="settings-panel" data-i18n="settings.open" data-i18n-title="settings.title"></button>
+          <div class="settings-panel" id="settings-panel">
+            <div class="settings-section">
+              <div class="settings-label" data-i18n="settings.dice"></div>
+              <div class="skin-group" id="skin-group" data-i18n-title="skin.groupTitle">
+                ${DICE_SKIN_CATALOG.map(
+                  (s) => `
+                  <button class="skin-btn" data-skin="${s.id}">
+                    <span class="swatch-orb" style="background:${s.swatchCss}"></span>
+                    <span class="skin-name"></span>
+                  </button>`
+                ).join('')}
+                <button class="skin-btn mixed-btn" id="btn-mixed-skins" data-i18n="skin.mixed" data-i18n-title="skin.mixedTitle"></button>
+              </div>
+            </div>
+            <div class="settings-section">
+              <div class="settings-label" data-i18n="settings.display"></div>
+              <div class="settings-row">
+                <div class="seg-toggle graphics-toggle" id="graphics-toggle" role="group" data-i18n-title="graphics.title" data-i18n-aria="graphics.groupLabel">
+                  <button class="seg-btn" data-graphics="visuals" data-i18n="graphics.visuals"></button>
+                  <button class="seg-btn perf" data-graphics="performance" data-i18n="graphics.performance"></button>
+                </div>
+                <button class="icon-btn" id="btn-theme" data-i18n-title="theme.title"></button>
+                <button class="icon-btn" id="btn-camera" data-i18n-title="camera.title"></button>
+              </div>
+            </div>
+            <div class="settings-section">
+              <div class="settings-label" data-i18n="settings.other"></div>
+              <div class="settings-row">
+                <button class="icon-btn" id="btn-mute" data-i18n-title="sound.title"></button>
+                <button class="icon-btn" id="btn-fairness" data-i18n="fairness.button" data-i18n-title="fairness.buttonTitle"></button>
+                <div class="seg-toggle lang-toggle" id="lang-toggle" role="group" aria-label="Language / Kalba">
+                  <span class="seg-icon" aria-hidden="true">🌐</span>
+                  <button class="seg-btn" data-lang="en" title="English" lang="en">EN</button>
+                  <button class="seg-btn" data-lang="lt" title="Lietuvių" lang="lt">LT</button>
+                </div>
+              </div>
+            </div>
           </div>
           <button class="icon-btn mobile-keep" id="btn-history" data-i18n-title="history.buttonTitle">
             <span data-i18n="history.button"></span> <span class="badge-count" id="history-count-badge">0</span>
@@ -373,8 +393,8 @@ export class SamogitianHud {
     this.fairnessModalEl = this.root.querySelector('#fairness-modal')!;
     this.auditOutputEl = this.root.querySelector('#audit-output')!;
 
-    // Build the 7 die tiles in the rack
-    for (const dt of POOL_DIE_TYPES) {
+    // Build the 7 die tiles in the rack, smallest die first
+    for (const dt of RACK_ORDER) {
       const tile = document.createElement('div');
       tile.className = 'die-tile';
       tile.dataset.dietype = dt;
@@ -396,14 +416,6 @@ export class SamogitianHud {
         e.preventDefault();
         this.callbacks.onAdjustDieCount(dt, -1);
       });
-      tile.addEventListener(
-        'wheel',
-        (e) => {
-          e.preventDefault();
-          this.callbacks.onAdjustDieCount(dt, e.deltaY < 0 ? 1 : -1);
-        },
-        { passive: false }
-      );
       const decBtn = tile.querySelector<HTMLButtonElement>('.dec')!;
       const incBtn = tile.querySelector<HTMLButtonElement>('.inc')!;
       decBtn.addEventListener('click', () => this.callbacks.onAdjustDieCount(dt, -1));
@@ -510,6 +522,24 @@ export class SamogitianHud {
       menuBtn.textContent = t(open ? 'menu.close' : 'menu.open');
     };
     menuBtn.addEventListener('click', () => setMenuOpen(!topBar.classList.contains('menu-open')));
+
+    // Wide screens: the stages stay in the bar, everything else drops down from the gear button
+    const settingsBtn = this.root.querySelector<HTMLButtonElement>('#btn-settings')!;
+    const setSettingsOpen = (open: boolean) => {
+      topBar.classList.toggle('settings-open', open);
+      settingsBtn.classList.toggle('active', open);
+      settingsBtn.setAttribute('aria-expanded', String(open));
+    };
+    settingsBtn.addEventListener('click', () => setSettingsOpen(!topBar.classList.contains('settings-open')));
+    document.addEventListener('pointerdown', (e) => {
+      if (!topBar.classList.contains('settings-open')) return;
+      const target = e.target as Node;
+      const panel = this.root.querySelector('#settings-panel')!;
+      if (!panel.contains(target) && !settingsBtn.contains(target)) setSettingsOpen(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') setSettingsOpen(false);
+    });
 
     const dock = (this.dockEl = this.root.querySelector<HTMLElement>('.bottom-dock')!);
     const dockOptionsBtn = (this.dockOptionsBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-dock-options')!);
@@ -710,7 +740,7 @@ export class SamogitianHud {
         <div class="result-total-num">${record.total}</div>
       </div>
       <div class="result-details">
-        <div class="result-formula-line">${record.formula} <small style="color:var(--text-muted);font-weight:400;">(${castMethodLabel(record.castMethod)} · CSPRNG #${record.batchDigestHex.slice(0, 8)})</small></div>
+        <div class="result-formula-line">${record.formula}</div>
         <div class="result-groups-line">${groupsHtml}</div>
       </div>
       <button type="button" class="result-close" aria-label="${escapeHtml(t('common.close'))}" title="${escapeHtml(t('common.close'))}">×</button>
@@ -768,10 +798,6 @@ export class SamogitianHud {
         ? `<span class="stage-pill" title="${escapeHtml(t('stage.historyTitle', { name: localName(recStage), baltic: recStage.balticName }))}">${stageIconSvg(recStage, 'stage-icon')}</span>`
         : '';
 
-      const proofLines = rec.fairnessProofs
-        .map((p) => `${p.kind}: ${p.rawUint32Hex} -> ${p.faceValue}`)
-        .join('\n');
-
       card.innerHTML = `
         <div class="history-card-top">
           <span>#${rec.rollNumber} · ${timeStr}</span>
@@ -783,11 +809,7 @@ export class SamogitianHud {
         </div>
         <div class="result-groups-line">${groupsHtml}</div>
         <div class="history-actions">
-          <details class="proof-details">
-            <summary>${t('history.proof', { digest: rec.batchDigestHex.slice(0, 8) })}</summary>
-            <div class="proof-code">${proofLines}</div>
-          </details>
-          <div style="display:flex;gap:4px;">
+          <div style="display:flex;gap:4px;margin-left:auto;">
             <button class="mini-btn btn-load-pool" title="${escapeHtml(t('history.loadPoolTitle'))}">${t('history.loadPool')}</button>
             <button class="mini-btn btn-reroll" title="${escapeHtml(t('history.rerollTitle'))}">${t('history.reroll')}</button>
           </div>
