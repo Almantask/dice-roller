@@ -45,12 +45,13 @@ export const LT: Messages = {
   'shake.bannerMouse':
     'Purtymo režimas: {container} — smarkiai judinkite pelę, kad kauliukai barškėtų · Spustelėkite „{stage}“ arba paspauskite tarpą, kad išbertumėte!',
 
-  'launcher.bannerTouch': 'Katapulta — palieskite šaukštą su kauliukais, patraukite jį atgal ir paleiskite, kad iššautumėte',
+  'launcher.bannerTouch': 'Trebušetas — palieskite svaidyklės krepšį su kauliukais, patraukite jį atgal ir paleiskite, kad iššautumėte',
   'launcher.bannerMouse':
-    'Katapulta — nutempkite šaukštą su kauliukais atgal ir paleiskite, kad iššautumėte · Tarpas iššauna trys ketvirtadaliai įtempus',
+    'Trebušetas — nutempkite svaidyklės krepšį su kauliukais atgal ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
 
   'history.title': 'METIMŲ METRAŠTIS',
   'common.close': 'Uždaryti',
+  'common.rotatePortrait': 'Pasukite telefoną vertikaliai, kad galėtumėte mesti toliau.',
   'history.copyMarkdown': 'Kopijuoti Markdown',
   'history.copied': 'Nukopijuota!',
   'history.clear': 'Išvalyti istoriją',
@@ -103,7 +104,7 @@ export const LT: Messages = {
   'method.cast': 'metimas',
   'method.shaken': 'papurtymas',
   'method.thrown': 'sviedimas',
-  'method.launched': 'katapulta',
+  'method.launched': 'trebušetas',
 
   'audit.title': 'Įrodomai atsitiktinė ir neapgaunama fizikos architektūra',
   'audit.body1Html':
@@ -137,6 +138,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Paleiskite kauliukus aplink tekinto klevo dubens kraštą ir stebėkite, kaip jie spirale nusileidžia ant raižytos saulės.',
   'open-table':
     'Papurtykite kauliukus rankiniame padėkle ir svieskite juos ilgu tuščiu stalu; kamera seka kiekvieną kauliuką.',
-  catapult:
-    'Patraukite medinės katapultos šaukštą su kauliukais atgal ir paleiskite – kauliukai nuskris per aptvertą lauką.',
+  trebuchet:
+    'Patraukite trebušeto svaidyklės krepšį su kauliukais atgal ir paleiskite – kauliukai išskris aukštai ir nukris į aptvertą lauką.',
 };

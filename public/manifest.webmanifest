@@ -1,0 +1,10 @@
+{
+  "name": "Žemaičių Kauliukai",
+  "short_name": "Kauliukai",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c0907",
+  "theme_color": "#0d0a08"
+}
