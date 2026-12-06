@@ -146,7 +146,8 @@ export function createOpenTableVisuals(
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(L.tableCenterX, L.floorY, L.tableCenterZ);
-  floor.receiveShadow = true;
+  // No shadows on the floor: the slab casts none, so the tray and walls would print a stray dark patch under the table
+  floor.receiveShadow = false;
   arenaGroup.add(floor);
 
   // ---- Hand-held tray (Padėklas). Group origin = top of the leather pad (the shaker's floor) ----
