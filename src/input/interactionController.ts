@@ -5,9 +5,7 @@ import type { StageInputZones } from '../stages/stageTypes';
 
 export interface InteractionCallbacks {
   onAudioUnlock: () => void;
-  onTrayDieClick: (dieId: string, modifiers: { ctrl: boolean; shift: boolean }) => void;
-  onSelectAllTray: () => void;
-  onQuickCastSelected: () => void;
+  onQuickCast: () => void;
   onToggleShakeMode: () => void;
   onPourFromShakeMode: () => void;
   onCycleStage: () => void;
@@ -30,8 +28,6 @@ const ORBIT_RAD_PER_PX = 0.0065;
 /** A drag on empty space starts orbiting once it moves this many pixels. */
 const ORBIT_SLOP_PX = 4;
 
-/** Holding a finger on a die this long without moving toggles it, like Ctrl+Click. */
-const LONG_PRESS_MS = 450;
 /** A touch that moves less than this many pixels counts as a tap. */
 const TAP_SLOP_PX = 10;
 
@@ -43,10 +39,9 @@ interface VelocitySample {
 
 /**
  * Handles 3D raycasting for:
- * - Click & Ctrl+Click / Shift+Click multi-selection in the Gelda tray
  * - Mouse movement inertia while Shake Mode is active + clicking arena to pour onto table
  * - Dragging & flick-throwing any single die with velocity tracking
- * - Touch: tap selects, long-press toggles (multi-select), two-finger pinch zooms, twist turns
+ * - Touch: a finger drag on a die grabs it, two-finger pinch zooms, twist turns
  *   and a two-finger drag up or down tilts the view; in Shake Mode a finger drag shakes while a
  *   tap on the table pours
  * - Orbit: dragging empty space (or right-dragging anywhere) turns and tilts the view
@@ -84,10 +79,6 @@ export class InteractionController {
     dieId: string | null;
     startX: number;
     startY: number;
-    startMs: number;
-    isTouch: boolean;
-    ctrl: boolean;
-    shift: boolean;
   } | null = null;
 
   // Touch points currently down on the canvas, for pinch-zoom
@@ -305,10 +296,6 @@ export class InteractionController {
       dieId: hitDieId,
       startX: ev.clientX,
       startY: ev.clientY,
-      startMs: performance.now(),
-      isTouch,
-      ctrl: ev.ctrlKey || ev.metaKey,
-      shift: ev.shiftKey,
     };
   };
 
@@ -365,13 +352,7 @@ export class InteractionController {
 
     this.prevShakeNdc.copy(this.pointerNdc);
 
-    if (
-      this.pointerDownInfo &&
-      !this.activeGrabDieId &&
-      this.pointerDownInfo.dieId &&
-      !this.pointerDownInfo.ctrl &&
-      !this.pointerDownInfo.shift
-    ) {
+    if (this.pointerDownInfo && !this.activeGrabDieId && this.pointerDownInfo.dieId) {
       const dist = Math.hypot(
         ev.clientX - this.pointerDownInfo.startX,
         ev.clientY - this.pointerDownInfo.startY
@@ -483,13 +464,7 @@ export class InteractionController {
     }
 
     if (this.pointerDownInfo && ev.pointerId === this.pointerDownInfo.pointerId) {
-      const info = this.pointerDownInfo;
       this.pointerDownInfo = null;
-      if (info.dieId) {
-        // Touch has no Ctrl key: a long-press toggles the die into or out of the selection
-        const longPress = info.isTouch && performance.now() - info.startMs >= LONG_PRESS_MS;
-        this.callbacks.onTrayDieClick(info.dieId, { ctrl: info.ctrl || longPress, shift: info.shift });
-      }
     }
   };
 
@@ -499,18 +474,12 @@ export class InteractionController {
 
     this.callbacks.onAudioUnlock();
 
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') {
-      ev.preventDefault();
-      this.callbacks.onSelectAllTray();
-      return;
-    }
-
     if (ev.key === ' ' || ev.key === 'Enter') {
       ev.preventDefault();
       if (this.shakeModeActive) {
         this.callbacks.onPourFromShakeMode();
       } else {
-        this.callbacks.onQuickCastSelected();
+        this.callbacks.onQuickCast();
       }
       return;
     }

@@ -693,13 +693,6 @@ body {
   color: var(--text-flax);
 }
 
-.sel-sub {
-  font-size: 0.61rem;
-  color: var(--amber-glow);
-  line-height: 1;
-  height: 10px;
-}
-
 /* Cast & Shake Buttons */
 .action-cluster {
   display: flex;

@@ -503,7 +503,7 @@ export interface ShakeDiePose {
 }
 
 /**
- * Live interactive Rapier3D physics container for shaking selected dice inside a stage's
+ * Live interactive Rapier3D physics container for shaking dice inside a stage's
  * shaker (e.g. the carved Samogitian Gelda tray) in real time via mouse movements.
  */
 export class ShakerSimulator {
@@ -532,7 +532,7 @@ export class ShakerSimulator {
   private accumulator = 0;
 
   start(
-    selectedDice: {
+    dice: {
       id: string;
       kind: PhysicalDieKind;
       pos: THREE.Vector3;
@@ -556,8 +556,8 @@ export class ShakerSimulator {
     shaker.buildContainerColliders(world, trayBody);
 
     const local = new THREE.Vector3();
-    for (let i = 0; i < selectedDice.length; i++) {
-      const d = selectedDice[i]!;
+    for (let i = 0; i < dice.length; i++) {
+      const d = dice[i]!;
       shaker.initialDieLocalPositionInto(i, local);
 
       const bodyDesc = RAPIER.RigidBodyDesc.dynamic()

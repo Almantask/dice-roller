@@ -28,7 +28,7 @@ export interface RollingStage {
   input: StageInputZones;
   camera: StageCameraRig;
 
-  /** Release position for the `i`-th die of an `n`-die "Cast Selected". */
+  /** Release position for the `i`-th die of an `n`-die "Cast All". */
   castStartPositionInto(i: number, n: number, out: THREE.Vector3): THREE.Vector3;
 
   /**
@@ -137,7 +137,7 @@ export interface StagingArea {
 
 export interface StagingReleaseAnimation {
   durationSec: number;
-  /** Also played on "Cast Selected" (not only when pouring from Shake Mode). */
+  /** Also played on "Cast All" (not only when pouring from Shake Mode). */
   playOnCast: boolean;
   /** Pose of the staging container with `remainingSec` of the animation left. */
   poseInto(
@@ -159,7 +159,7 @@ export interface StagingShaker {
   holdLift: number;
   maxOffsetX: number;
   maxOffsetZ: number;
-  /** Most dice the container holds; larger selections can only be cast. Defaults to no limit. */
+  /** Most dice the container holds; larger pools can only be cast. Defaults to no limit. */
   maxDice?: number;
   /** Colliders attached to the kinematic container body, in its local frame. */
   buildContainerColliders(world: RAPIER.World, body: RAPIER.RigidBody): void;

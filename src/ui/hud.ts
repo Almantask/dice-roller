@@ -33,11 +33,10 @@ export interface HudCallbacks {
   onAdjustDieCount: (dieType: PoolDieType, delta: number) => void;
   onApplyFormulaPool: (counts: DicePoolCounts) => void;
   onClearPool: () => void;
-  onSelectAllTray: () => void;
   onReturnDiceToTray: () => void;
-  onCastSelected: () => void;
+  onCast: () => void;
   onToggleShakeMode: () => void;
-  onSetMaterialSkin: (skin: DiceMaterialSkin, applyToAll: boolean) => void;
+  onSetMaterialSkin: (skin: DiceMaterialSkin) => void;
   onApplyMixedSkins: () => void;
   onToggleThemeMode: () => ThemeMode;
   onToggleGraphicsMode: () => GraphicsMode;
@@ -52,8 +51,6 @@ export interface HudCallbacks {
 
 export interface HudViewModel {
   totalPoolCounts: DicePoolCounts;
-  selectedPoolCounts: DicePoolCounts;
-  selectedPhysicalCount: number;
   totalStagedPhysicalCount: number;
   skin: DiceMaterialSkin;
   hasMixedSkins: boolean;
@@ -103,7 +100,6 @@ interface DieTileRefs {
   tile: HTMLElement;
   topEl: HTMLElement;
   countEl: HTMLElement;
-  selEl: HTMLElement;
   decBtn: HTMLButtonElement;
   incBtn: HTMLButtonElement;
 }
@@ -337,7 +333,6 @@ export class SamogitianHud {
             <button id="btn-shake" class="shake-btn"></button>
 
             <div class="utility-col">
-              <button class="mini-btn" id="btn-select-all" data-i18n="dock.selectAll" data-i18n-title="dock.selectAllTitle"></button>
               <button class="mini-btn" id="btn-return-tray" data-i18n-html="dock.gatherHtml" data-i18n-title="dock.gatherTitle"></button>
               <button class="mini-btn" id="btn-clear-pool" data-i18n-html="dock.clearHtml" data-i18n-title="dock.clearTitle"></button>
               <button class="mini-btn dock-options-toggle" id="btn-dock-options" aria-expanded="false" data-i18n-title="dock.optionsTitle"></button>
@@ -391,7 +386,6 @@ export class SamogitianHud {
           <span class="step-count" id="count-${dt}">0</span>
           <button class="step-btn inc">+</button>
         </div>
-        <div class="sel-sub" id="sel-${dt}"></div>
       `;
 
       const topArea = tile.querySelector<HTMLElement>('.die-tile-top')!;
@@ -417,7 +411,6 @@ export class SamogitianHud {
         tile,
         topEl: topArea,
         countEl: tile.querySelector<HTMLElement>(`#count-${dt}`)!,
-        selEl: tile.querySelector<HTMLElement>(`#sel-${dt}`)!,
         decBtn,
         incBtn,
       });
@@ -436,7 +429,7 @@ export class SamogitianHud {
     this.root.querySelectorAll<HTMLButtonElement>('.skin-btn[data-skin]').forEach((btn) => {
       const skin = btn.dataset.skin as DiceMaterialSkin;
       this.skinBtns.set(skin, btn);
-      btn.addEventListener('click', (ev) => this.callbacks.onSetMaterialSkin(skin, ev.shiftKey));
+      btn.addEventListener('click', () => this.callbacks.onSetMaterialSkin(skin));
     });
     this.mixedSkinBtnEl = this.root.querySelector<HTMLButtonElement>('#btn-mixed-skins')!;
     this.mixedSkinBtnEl.addEventListener('click', () => this.callbacks.onApplyMixedSkins());
@@ -470,9 +463,8 @@ export class SamogitianHud {
     });
 
     // Cast & Shake & Utility buttons
-    this.castBtnEl.addEventListener('click', () => this.callbacks.onCastSelected());
+    this.castBtnEl.addEventListener('click', () => this.callbacks.onCast());
     this.shakeBtnEl.addEventListener('click', () => this.callbacks.onToggleShakeMode());
-    this.root.querySelector('#btn-select-all')!.addEventListener('click', () => this.callbacks.onSelectAllTray());
     this.root.querySelector('#btn-return-tray')!.addEventListener('click', () => this.callbacks.onReturnDiceToTray());
     this.root.querySelector('#btn-clear-pool')!.addEventListener('click', () => this.callbacks.onClearPool());
 
@@ -643,18 +635,10 @@ export class SamogitianHud {
     // Update each die tile using cached DOM refs (zero querySelector calls)
     for (const dt of POOL_DIE_TYPES) {
       const total = vm.totalPoolCounts[dt];
-      const sel = vm.selectedPoolCounts[dt];
       const refs = this.dieTileRefs.get(dt)!;
 
       refs.countEl.textContent = String(total);
       refs.tile.classList.toggle('has-dice', total > 0);
-      if (total > 0 && sel !== total) {
-        refs.selEl.textContent = t('die.partSelected', { selected: sel, total });
-      } else if (sel > 0) {
-        refs.selEl.textContent = t('die.allSelected');
-      } else {
-        refs.selEl.textContent = '';
-      }
 
       refs.decBtn.disabled = total <= 0;
       refs.incBtn.disabled = total >= MAX_PER_DIE_TYPE;
@@ -672,8 +656,8 @@ export class SamogitianHud {
     }
 
     // Cast & Shake buttons
-    const canAct = vm.selectedPhysicalCount > 0 && !vm.isRolling;
-    const expr = formatPoolFormula(vm.selectedPoolCounts);
+    const canAct = vm.totalStagedPhysicalCount > 0 && !vm.isRolling;
+    const expr = formatPoolFormula(vm.totalPoolCounts);
 
     if (vm.shakeModeActive) {
       this.castBtnEl.disabled = false;
@@ -685,8 +669,8 @@ export class SamogitianHud {
     } else {
       this.castBtnEl.disabled = !canAct;
       this.castBtnEl.firstChild!.textContent = `${t(vm.isRolling ? 'cast.rolling' : 'cast.idle')} `;
-      this.castBtnSubEl.textContent = vm.selectedPhysicalCount > 0 ? expr : t('cast.empty');
-      const overCapacity = vm.shakeCapacity !== null && vm.selectedPhysicalCount > vm.shakeCapacity;
+      this.castBtnSubEl.textContent = vm.totalStagedPhysicalCount > 0 ? expr : t('cast.empty');
+      const overCapacity = vm.shakeCapacity !== null && vm.totalStagedPhysicalCount > vm.shakeCapacity;
       this.shakeBtnEl.disabled = !canAct || overCapacity;
       this.shakeBtnEl.title = overCapacity
         ? t('shake.overCapacity', { max: vm.shakeCapacity ?? 0 })

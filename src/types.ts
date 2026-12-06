@@ -95,7 +95,6 @@ export interface StagedDie {
   kind: PhysicalDieKind;
   poolOrigin: PoolDieType;
   pairId?: string; // Links d10x + d10u for a d100 roll
-  selected: boolean;
   traySlotIndex: number;
 }
 

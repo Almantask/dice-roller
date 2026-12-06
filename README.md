@@ -14,8 +14,8 @@ A 3D rigid-body physics Dungeons & Dragons polyhedral dice roller themed around 
 - **Mixed Multi-Dice Pool & Quantity Composer**:
   - Choose any combination of `d4`, `d6`, `d8`, `d10`, `d100` (paired `00–90` + `0–9`), `d12`, and `d20` with per-die `+`/`-` steppers, scroll wheel, the **Guidance** (`1d4`) and **Fireball** (`8d6`) presets, or dice notation (`e.g. 2d8 + 3d6 + 1d4`).
 - **Three Interactive Casting Styles**:
-  - **Select & Cast**: `Click` a die in the 3D *Gelda* tray, `Ctrl+Click` to multi-select (`Shift+Click` for range, `Ctrl+A` for all), and press **Cast Selected** (`Space` / `Enter`).
-  - **Shake in Tray & Drop (`S`)**: Toggle **Shake Mode**, rattle the selected dice inside the leather-lined *Gelda* trough with your mouse, and click the oak table (or press `Space`) to pour them out.
+  - **Cast All**: press **Cast All** (`Space` / `Enter`) to throw every die in the pool.
+  - **Shake in Tray & Drop (`S`)**: Toggle **Shake Mode**, rattle all the dice inside the leather-lined *Gelda* trough with your mouse, and click the oak table (or press `Space`) to pour them out.
   - **Single-Die Mouse Grab & Flick**: Drag any single die onto the table and flick-release to hurl it along your mouse trajectory.
 - **Camera & Roll Focus**:
   - Drag empty space (or right-drag) to orbit the view; on touch, twist two fingers to turn and drag them up or down to tilt. Pinch or scroll to zoom from the whole table down to a single die face, homing in on the die nearest the zoom point. The camera button resets the view.

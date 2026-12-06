@@ -72,7 +72,6 @@ interface RuntimeDie {
   poolOrigin: PoolDieType;
   pairId?: string;
   skin: DiceMaterialSkin;
-  selected: boolean;
   traySlotIndex: number;
   location: DieLocation;
   visual: DieVisualInstance;
@@ -118,7 +117,6 @@ class SamogitianDiceApp {
   private interactiveMeshesCache: THREE.Object3D[] = [];
   private permanentDiceCount = 0;
   private idCounter = 1;
-  private lastClickedTraySlot: number | null = null;
 
   private skin: DiceMaterialSkin = 'bone';
   private useMixedSkinsForNewDice = false;
@@ -169,17 +167,16 @@ class SamogitianDiceApp {
       onAdjustDieCount: (dt, delta) => this.adjustDieCount(dt, delta),
       onApplyFormulaPool: (counts) => this.applyFullPool(counts),
       onClearPool: () => this.applyFullPool(createEmptyPoolCounts()),
-      onSelectAllTray: () => this.selectAllDice(),
       onReturnDiceToTray: () => this.returnAllToTray(),
-      onCastSelected: () => {
+      onCast: () => {
         if (this.shakeModeActive) {
           this.pourFromShakeMode();
         } else {
-          this.castSelectedDice('cast');
+          this.castAllDice('cast');
         }
       },
       onToggleShakeMode: () => this.toggleShakeMode(),
-      onSetMaterialSkin: (skin, applyToAll) => this.setSkin(skin, applyToAll),
+      onSetMaterialSkin: (skin) => this.setSkin(skin),
       onApplyMixedSkins: () => this.applyMixedArtisanSkins(),
       onToggleThemeMode: () => this.toggleThemeMode(),
       onToggleGraphicsMode: () => this.toggleGraphicsMode(),
@@ -197,9 +194,7 @@ class SamogitianDiceApp {
       () => this.getInteractiveMeshes(),
       {
         onAudioUnlock: () => this.audio.unlock(),
-        onTrayDieClick: (dieId, mods) => this.handleDieClick(dieId, mods),
-        onSelectAllTray: () => this.selectAllDice(),
-        onQuickCastSelected: () => this.castSelectedDice('cast'),
+        onQuickCast: () => this.castAllDice('cast'),
         onToggleShakeMode: () => this.toggleShakeMode(),
         onPourFromShakeMode: () => this.pourFromShakeMode(),
         onCycleStage: () => this.cycleStage(),
@@ -236,7 +231,7 @@ class SamogitianDiceApp {
     // Android sends readings straight away; iOS only after a tap grants access (the hint offers it)
     this.motion.listen();
 
-    // Stage an inviting starter Samogitian D&D pool: 1d20 + 1d8 + 2d6 + 1d4 (all selected & ready)
+    // Stage an inviting starter Samogitian D&D pool: 1d20 + 1d8 + 2d6 + 1d4, ready to roll
     const starter = createEmptyPoolCounts();
     starter.d20 = 1;
     starter.d8 = 1;
@@ -305,7 +300,6 @@ class SamogitianDiceApp {
       poolOrigin,
       pairId,
       skin: chosenSkin,
-      selected: true,
       traySlotIndex: 0,
       location: 'tray',
       visual,
@@ -364,23 +358,6 @@ class SamogitianDiceApp {
     return counts;
   }
 
-  private computeSelectedPoolCounts(): DicePoolCounts {
-    const counts = createEmptyPoolCounts();
-    const seenPairs = new Set<string>();
-    for (const d of this.dice) {
-      if (!d.selected) continue;
-      if (d.poolOrigin === 'd100') {
-        if (d.pairId && !seenPairs.has(d.pairId)) {
-          seenPairs.add(d.pairId);
-          counts.d100 += 1;
-        }
-      } else {
-        counts[d.poolOrigin] += 1;
-      }
-    }
-    return counts;
-  }
-
   private adjustDieCount(dieType: PoolDieType, delta: number): void {
     if (this.activeRoll) return;
     if (this.shakeModeActive) this.stopShakeModeToTray();
@@ -405,8 +382,7 @@ class SamogitianDiceApp {
     } else {
       const candidates = this.dice.filter((d) => d.poolOrigin === dieType);
       if (candidates.length > 0) {
-        const victim =
-          [...candidates].reverse().find((c) => !c.selected) ?? candidates[candidates.length - 1]!;
+        const victim = candidates[candidates.length - 1]!;
         if (victim.pairId) {
           const pairMembers = this.dice.filter((d) => d.pairId === victim.pairId);
           pairMembers.forEach((m) => this.removeRuntimeDie(m));
@@ -446,57 +422,6 @@ class SamogitianDiceApp {
     this.syncHud();
   }
 
-  private handleDieClick(dieId: string, mods: { ctrl: boolean; shift: boolean }): void {
-    if (this.activeRoll || this.shakeModeActive) return;
-    const clicked = this.diceById.get(dieId);
-    if (!clicked) return;
-
-    if (mods.shift && this.lastClickedTraySlot !== null) {
-      const lo = Math.min(this.lastClickedTraySlot, clicked.traySlotIndex);
-      const hi = Math.max(this.lastClickedTraySlot, clicked.traySlotIndex);
-      for (const d of this.dice) {
-        if (d.traySlotIndex >= lo && d.traySlotIndex <= hi) {
-          d.selected = true;
-        }
-      }
-      this.syncPairedSelection();
-    } else if (mods.ctrl) {
-      const nextState = !clicked.selected;
-      clicked.selected = nextState;
-      if (clicked.pairId) {
-        for (const d of this.dice) {
-          if (d.pairId === clicked.pairId) d.selected = nextState;
-        }
-      }
-      this.lastClickedTraySlot = clicked.traySlotIndex;
-    } else {
-      for (const d of this.dice) {
-        d.selected = d.id === clicked.id || Boolean(clicked.pairId && d.pairId === clicked.pairId);
-      }
-      this.lastClickedTraySlot = clicked.traySlotIndex;
-    }
-
-    this.sceneManager.markSceneDirty();
-    this.syncHud();
-  }
-
-  private syncPairedSelection(): void {
-    for (const d of this.dice) {
-      if (d.pairId && d.selected) {
-        for (const mate of this.dice) {
-          if (mate.pairId === d.pairId) mate.selected = true;
-        }
-      }
-    }
-  }
-
-  private selectAllDice(): void {
-    if (this.activeRoll) return;
-    for (const d of this.dice) d.selected = true;
-    this.sceneManager.markSceneDirty();
-    this.syncHud();
-  }
-
   private returnAllToTray(): void {
     if (this.activeRoll) return;
     if (this.shakeModeActive) {
@@ -511,14 +436,11 @@ class SamogitianDiceApp {
     this.syncHud();
   }
 
-  private setSkin(skin: DiceMaterialSkin, applyToAll = false): void {
+  private setSkin(skin: DiceMaterialSkin): void {
     this.skin = skin;
     this.useMixedSkinsForNewDice = false;
 
-    const selectedDice = this.dice.filter((d) => d.selected);
-    const targets = applyToAll || selectedDice.length === 0 ? this.dice : selectedDice;
-
-    for (const d of targets) {
+    for (const d of this.dice) {
       d.skin = skin;
       updateDieVisualSkin(d.visual, skin, this.graphicsMode);
     }
@@ -646,7 +568,7 @@ class SamogitianDiceApp {
 
   /**
    * Switches to another rolling stage. Only allowed between rolls: leaves Shake Mode, rebuilds the
-   * scene, returns every die to the new staging area (selection and skins kept) and resets the camera.
+   * scene, returns every die to the new staging area (skins kept) and resets the camera.
    */
   private switchStage(id: string): void {
     const next = getStage(id);
@@ -678,7 +600,7 @@ class SamogitianDiceApp {
     if (this.activeRoll) return;
     this.applyFullPool(record.poolCounts);
     if (autoCast) {
-      this.castSelectedDice('cast');
+      this.castAllDice('cast');
     }
   }
 
@@ -694,18 +616,18 @@ class SamogitianDiceApp {
     const shaker = this.stage.staging.shaker;
     if (!shaker) return; // This stage's staging area has no Shake Mode
 
-    const selected = this.prepareRollParticipants();
-    if (selected.length === 0) return;
-    if (shaker.maxDice !== undefined && selected.length > shaker.maxDice) return; // Too many: Cast instead
+    const participants = this.dice;
+    if (participants.length === 0) return;
+    if (shaker.maxDice !== undefined && participants.length > shaker.maxDice) return; // Too many: Cast instead
 
     this.shakeModeActive = true;
     this.hud.hideRollResult();
     this.interaction.setShakeMode(true);
 
-    for (const d of selected) d.location = 'shaking';
+    for (const d of participants) d.location = 'shaking';
 
     this.trayShaker.start(
-      selected.map((d) => ({
+      participants.map((d) => ({
         id: d.id,
         kind: d.kind,
         pos: d.pos.clone(),
@@ -784,10 +706,6 @@ class SamogitianDiceApp {
     if (!this.dice.some((d) => d.location === 'tray')) return false;
 
     this.audio.unlock();
-    for (const d of this.dice) {
-      if (d.location === 'tray') d.selected = true;
-    }
-    this.syncPairedSelection();
     this.toggleShakeMode();
     if (this.shakeModeActive) this.vibrate(0.35);
     return this.shakeModeActive;
@@ -924,16 +842,12 @@ class SamogitianDiceApp {
     this.beginRollExecution([die], specs, 'thrown', false);
   }
 
-  // --- Multi-Die Cast ---
+  // --- Whole-Pool Cast ---
 
-  private prepareRollParticipants(): RuntimeDie[] {
-    return this.dice.filter((d) => d.selected);
-  }
-
-  private castSelectedDice(method: CastMethod): void {
+  private castAllDice(method: CastMethod): void {
     if (this.activeRoll) return;
 
-    const participants = this.prepareRollParticipants();
+    const participants = [...this.dice];
     if (participants.length === 0) return;
 
     const specs: DieThrowSpec[] = participants.map((d, i) => {
@@ -1097,26 +1011,13 @@ class SamogitianDiceApp {
   }
 
   private syncHud(): void {
-    const totalPoolCounts = this.computeTotalPoolCounts();
-    const selectedPoolCounts = this.computeSelectedPoolCounts();
-    let selectedPhysicalCount = 0;
     const skinSet = new Set<DiceMaterialSkin>();
-    let activeDisplaySkin: DiceMaterialSkin | null = null;
-
-    for (const d of this.dice) {
-      skinSet.add(d.skin);
-      if (d.selected) {
-        selectedPhysicalCount += 1;
-        if (!activeDisplaySkin) activeDisplaySkin = d.skin;
-      }
-    }
+    for (const d of this.dice) skinSet.add(d.skin);
 
     this.hud.updateState({
-      totalPoolCounts,
-      selectedPoolCounts,
-      selectedPhysicalCount,
+      totalPoolCounts: this.computeTotalPoolCounts(),
       totalStagedPhysicalCount: this.permanentDiceCount,
-      skin: activeDisplaySkin ?? this.skin,
+      skin: this.dice[0]?.skin ?? this.skin,
       hasMixedSkins: skinSet.size > 1 || this.useMixedSkinsForNewDice,
       themeMode: this.themeMode,
       graphicsMode: this.graphicsMode,
@@ -1278,7 +1179,7 @@ class SamogitianDiceApp {
     }
     this.updateMotionHint();
 
-    // 3. Sync 3D visual transforms, selection rings & critical pillars (zero allocations!)
+    // 3. Sync 3D visual transforms, hover rings & critical pillars (zero allocations!)
     const permanentCount = this.permanentDiceCount;
     const hoveredId = this.interaction.hoveredDieId;
     const isVisuals = this.graphicsMode === 'visuals';
@@ -1337,37 +1238,33 @@ class SamogitianDiceApp {
         }
       }
 
-      // Selection & hover ring beneath die (culled completely when opacity == 0!)
-      const ringMat = d.visual.selectionRing.material as THREE.MeshBasicMaterial;
+      // Hover & grab ring beneath die: shows which die a drag picks up (culled when opacity == 0!)
+      const ringMat = d.visual.hoverRing.material as THREE.MeshBasicMaterial;
       const isHovered = hoveredId === d.id;
       let ringOpacity = 0;
       if (d.location === 'tray') {
-        if (d.selected) {
-          ringMat.color.setHex(isHovered ? 0xffe082 : 0xf5a638);
-          ringOpacity = isHovered ? 0.85 : 0.56;
-          d.visual.selectionRing.position.y = -0.38;
-        } else if (isHovered) {
-          ringMat.color.setHex(0xd9c6a5);
-          ringOpacity = 0.42;
-          d.visual.selectionRing.position.y = -0.38;
+        if (isHovered) {
+          ringMat.color.setHex(0xffe082);
+          ringOpacity = 0.45;
+          d.visual.hoverRing.position.y = -0.38;
         }
       } else if (d.location === 'table') {
         if (isHovered) {
           ringMat.color.setHex(0xffe082);
           ringOpacity = 0.45;
-          d.visual.selectionRing.position.y = -d.pos.y + 0.012;
+          d.visual.hoverRing.position.y = -d.pos.y + 0.012;
         }
       } else if (d.location === 'grabbed') {
         ringMat.color.setHex(0xffc14d);
         ringOpacity = 0.65;
-        d.visual.selectionRing.position.y = -d.pos.y + 0.02;
+        d.visual.hoverRing.position.y = -d.pos.y + 0.02;
       }
 
       if (ringOpacity > 0.005) {
-        d.visual.selectionRing.visible = true;
+        d.visual.hoverRing.visible = true;
         ringMat.opacity = ringOpacity;
       } else {
-        d.visual.selectionRing.visible = false;
+        d.visual.hoverRing.visible = false;
       }
     }
 

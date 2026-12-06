@@ -560,7 +560,7 @@ export interface DieVisualInstance {
   mesh: THREE.Mesh;
   amberInclusions: THREE.Group;
   contactShadow: THREE.Mesh;
-  selectionRing: THREE.Mesh;
+  hoverRing: THREE.Mesh;
 }
 
 const CONTACT_PLANE_GEOM = new THREE.PlaneGeometry(1.38, 1.38);
@@ -608,10 +608,10 @@ export function createDieVisualInstance(
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const selectionRing = new THREE.Mesh(RING_GEOM, ringMat);
-  selectionRing.position.y = -0.36;
-  selectionRing.visible = false;
-  root.add(selectionRing);
+  const hoverRing = new THREE.Mesh(RING_GEOM, ringMat);
+  hoverRing.position.y = -0.36;
+  hoverRing.visible = false;
+  root.add(hoverRing);
 
   return {
     id,
@@ -622,7 +622,7 @@ export function createDieVisualInstance(
     mesh,
     amberInclusions,
     contactShadow,
-    selectionRing,
+    hoverRing,
   };
 }
 
@@ -651,5 +651,5 @@ export function updateDieVisualQuality(
 
 export function disposeDieVisualInstance(instance: DieVisualInstance): void {
   (instance.contactShadow.material as THREE.Material).dispose();
-  (instance.selectionRing.material as THREE.Material).dispose();
+  (instance.hoverRing.material as THREE.Material).dispose();
 }
