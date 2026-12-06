@@ -713,7 +713,12 @@ export class SamogitianHud {
         <div class="result-formula-line">${record.formula} <small style="color:var(--text-muted);font-weight:400;">(${castMethodLabel(record.castMethod)} · CSPRNG #${record.batchDigestHex.slice(0, 8)})</small></div>
         <div class="result-groups-line">${groupsHtml}</div>
       </div>
+      <button type="button" class="result-close" aria-label="${escapeHtml(t('common.close'))}" title="${escapeHtml(t('common.close'))}">×</button>
     `;
+    this.resultBannerEl.querySelector('.result-close')!.addEventListener('click', () => {
+      this.hideRollResult();
+      this.setRollFocus(false);
+    });
   }
 
   public hideRollResult(): void {

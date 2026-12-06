@@ -452,7 +452,7 @@ class SamogitianDiceApp {
       }
     }
 
-    this.hud.hideRollResult();
+    this.clearRollResult();
     this.relayoutTraySlots();
     this.syncHud();
   }
@@ -466,7 +466,7 @@ class SamogitianDiceApp {
     for (const d of this.dice) d.location = 'tray';
     this.sceneManager.setFollowFocusY(null);
     this.sceneManager.setFrameBounds(null);
-    this.hud.hideRollResult();
+    this.clearRollResult();
     this.relayoutTraySlots();
     this.syncHud();
   }
@@ -618,7 +618,7 @@ class SamogitianDiceApp {
 
     for (const d of this.dice) d.location = 'tray';
     this.relayoutTraySlots(); // Snaps every die straight into its new slot
-    this.hud.hideRollResult();
+    this.clearRollResult();
 
     try {
       window.localStorage.setItem(STAGE_STORAGE_KEY, next.id);
@@ -658,7 +658,7 @@ class SamogitianDiceApp {
     if (shaker.maxDice !== undefined && participants.length > shaker.maxDice) return; // Too many: Cast instead
 
     this.shakeModeActive = true;
-    this.hud.hideRollResult();
+    this.clearRollResult();
     this.interaction.setShakeMode(true);
 
     for (const d of participants) d.location = 'shaking';
@@ -835,7 +835,7 @@ class SamogitianDiceApp {
     const die = this.diceById.get(dieId);
     if (!die) return;
     die.location = 'grabbed';
-    this.hud.hideRollResult();
+    this.clearRollResult();
     this.sceneManager.markShadowsDirty();
     this.syncHud();
   }
@@ -911,7 +911,7 @@ class SamogitianDiceApp {
     if (this.dice.length === 0 || this.dice.some((d) => d.location === 'grabbed')) return false;
     this.audio.unlock();
     if (this.dice.some((d) => d.location !== 'tray')) this.returnAllToTray();
-    this.hud.hideRollResult();
+    this.clearRollResult();
     this.launchDrawPower = 0;
     this.launchDrawStep = 0;
     this.syncHud();
@@ -1126,6 +1126,23 @@ class SamogitianDiceApp {
     }
     this.sceneManager.focusOnRoll();
     this.hud.setRollFocus(true);
+  }
+
+  /**
+   * The dice are being handled again (gathered, picked up, re-staged) rather than rolled: drop the
+   * shown result and bring the HUD back at once. The HUD hides only while dice roll.
+   */
+  private clearRollResult(): void {
+    this.hud.hideRollResult();
+    this.exitRollFocus();
+  }
+
+  private exitRollFocus(): void {
+    if (this.hudRestoreTimer !== null) {
+      window.clearTimeout(this.hudRestoreTimer);
+      this.hudRestoreTimer = null;
+    }
+    if (!this.activeRoll) this.hud.setRollFocus(false);
   }
 
   /** Brings the HUD back a few seconds after the dice have settled (unless another roll starts). */

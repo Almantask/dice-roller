@@ -247,6 +247,27 @@ body {
   }
 }
 
+.result-close {
+  align-self: flex-start;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin: -4px -12px -4px -6px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.result-close:hover,
+.result-close:focus-visible {
+  color: var(--text-flax);
+  background: rgba(201, 147, 75, 0.16);
+}
+
 .result-banner.hidden {
   opacity: 0;
   transform: translateY(-10px);
