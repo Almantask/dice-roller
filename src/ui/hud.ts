@@ -63,7 +63,7 @@ export interface HudViewModel {
   stageHasShaker: boolean;
   /** Most dice the stage's shaker holds, or null for no limit. */
   shakeCapacity: number | null;
-  /** Show how to draw back the stage's launcher (the catapult) with dice loaded in it. */
+  /** Show how to draw back the stage's launcher (the trebuchet) with dice loaded in it. */
   launcherHint: boolean;
   canSwitchStage: boolean;
   cameraPreset: 'angled' | 'closeup' | 'overhead';

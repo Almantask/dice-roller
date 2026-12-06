@@ -100,7 +100,7 @@ export class InteractionController {
   private shakeTouchStart: { pointerId: number; x: number; y: number } | null = null;
 
   private activeGrabDieId: string | null = null;
-  /** The stage's launcher (the catapult), drawn back by dragging its bucket. */
+  /** The stage's launcher (the trebuchet), wound back by dragging its pouch. */
   private launcher: StageLauncher | null = null;
   private launchDrag: { pointerId: number; start: THREE.Vector3; power: number } | null = null;
   private launchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

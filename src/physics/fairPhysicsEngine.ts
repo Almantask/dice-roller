@@ -33,7 +33,7 @@ export interface DieThrowSpec {
   startVisualQuat: THREE.Quaternion;
   preferredVelocity?: THREE.Vector3; // Provided on mouse flick or tray pour
   preferredSpin?: THREE.Vector3;
-  /** A launcher shot (the catapult): how far its arm was drawn back, used by the stage's entry. */
+  /** A launcher shot (the trebuchet): how far its arm was wound back, used by the stage's entry. */
   launch?: LaunchShot;
 }
 

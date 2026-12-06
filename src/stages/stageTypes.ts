@@ -38,7 +38,7 @@ export interface RollingStage {
   entryHop?: EntryHopRoute;
 
   /**
-   * A throwing arm the player draws back and lets go (the catapult). It replaces Shake Mode: the
+   * A throwing arm the player draws back and lets go (the trebuchet). It replaces Shake Mode: the
    * staging group is the arm, the dice wait in its bucket and ride it until they are released.
    */
   launcher?: StageLauncher;
@@ -56,7 +56,7 @@ export interface LaunchShot {
 }
 
 /**
- * A throwing arm drawn back by hand and released (the catapult). Its poses are fixed functions of
+ * A throwing arm drawn back by hand and released (the trebuchet). Its poses are fixed functions of
  * the shot (no randomness), so playback and the fair sim agree on when the dice leave the bucket.
  * All poses are of the staging group, whose rest pose is `StagingVisuals.restPos` with no rotation.
  */
@@ -269,6 +269,10 @@ export interface StageCameraRig {
    * every die stays in frame, looking along a fixed direction. Wins over `follow`.
    */
   frameAll?: FrameAllRig;
+  /** Scales the scene's fog density for this stage (default 1): wide stages framed from afar want less. */
+  fogScale?: number;
+  /** The camera's far plane (default 65): wide stages framed from afar need it further out. */
+  far?: number;
 }
 
 export interface FrameAllRig {

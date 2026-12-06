@@ -272,22 +272,33 @@ Commit the uncommitted graphics-mode changes (`proceduralTextures.ts`, `sceneMan
 
 All open decisions are settled. The plan is ready to start with Phase 0.
 
-### Phase 6: Catapult (Katapulta), added 2026-12-06
+### Phase 6: Trebuchet (Trebušetas), added 2026-12-06
 
-A timber catapult at the back of a fenced earthen field. It has no Shake Mode: the dice wait heaped in its bucket
-(one layer up to 16, then a 16 + 9 + 4 + 1 pyramid), and the player draws the arm back by the bucket and lets go.
+Added as a catapult, turned into a trebuchet the same day with a five times wider wind-up, higher throws and a field
+four times longer and wider (90 × 44). A tall timber trebuchet at the back of a fenced earthen field. It has no Shake Mode: the dice wait heaped in its sling pouch
+(one layer up to 16, then a 16 + 9 + 4 + 1 pyramid), and the player winds the arm down by the pouch and lets go.
 
 - `RollingStage.launcher` (`StageLauncher`): the staging group is the arm, turning about its axle. Its poses are fixed
   functions of the shot (`LaunchShot`: power 0..1 and a wind-up time), so playback and the sim agree on the release.
-  `DieThrowSpec.launch` carries the shot into the stage's entry kinematics.
-- Drawing: `InteractionController` takes hold of the arm when a press lands within `grabRadius` of the loaded bucket,
+  `DieThrowSpec.launch` carries the shot into the stage's entry kinematics. The counterweight hangs from the arm's
+  short end and stays upright.
+- Winding: `InteractionController` takes hold of the arm when a press lands within `grabRadius` of the loaded pouch,
   and maps the drag on a horizontal plane to power (back, away from the field, or towards the viewer). Below
-  `minPower` the arm springs back unfired. Cast / `Space` fire `defaultShot` (0.75, with a 0.55 s wind-up).
-- Swing: constant angular acceleration from the drawn angle to the 48° release, braking to the crossbar at 76°.
-  The release speed is 10.5 + 7 × power; the throw leaves at about 42°.
-- Sim: the catapult has no colliders. Every die enters when the arm lets go, at its heap slot spread out ×1.65 about
-  the heap's centre (the sim keeps entries 1.32 apart), with the bucket's speed (more further out on the arm), crypto
-  jitter and the standard spin. Playback shows the dice riding the bucket until then and eases the spread in over 0.35 s.
-- The field's side and far walls are invisible up to the lid, so a full draw can never throw a die out; the back
-  palisade is 1.5 high (the dice fly over it). Settles 1, 6 and 30-die shots at the weakest and full draw.
+  `minPower` the arm springs back unfired. Cast / `Space` fire `defaultShot` (0.4, with a 0.55 s wind-up).
+- Power: the release speed is 13 + 35 × power^1.6 (five times the catapult's 10.5 to 17.5 span). The throw leaves at
+  42° while that lands short of x = 30; stronger shots are thrown steeper (solved by bisection, up to 88°) so they
+  climb high (about 17 at the weakest, 50 at full) and come down 20 to 55 into the field.
+- Swing: Hermite curves from the wound angle to the release (sooner for harder shots), braking over the top to 110°,
+  holding, then winding back down to rest.
+- Sim: the trebuchet has no colliders. Every die enters when the sling lets go, at its heap slot spread out ×1.65
+  about the heap's centre (the sim keeps entries 1.32 apart), with the pouch's speed. The heap fans out in flight
+  (dice ahead slightly faster, dice to the side drifting outwards) so 30 dice do not knock into each other in the air;
+  crypto jitter and the standard spin on top. Playback shows the dice riding the pouch until then and eases the spread
+  in over 0.35 s.
+- Invisible walls enclose the field and the trebuchet's yard up to a lid at 100, so no die is lost; one that lands
+  outside the field is thrown again. The back palisade is 1.5 high (the dice fly over it). Settles 1, 6 and 30-die
+  shots at the weakest, a Cast and full power.
+- Camera: during a launcher shot the frame-all camera also frames where the dice are still going (the sim's tracks,
+  bounded per 0.2 s from then on), so it pulls back at once to show the whole throw and closes in as the dice come
+  down; the stage thins the fog (`StageCameraRig.fogScale`) for the wide view.
 - Offered in the phone app too (finger drawn).

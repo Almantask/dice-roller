@@ -102,13 +102,13 @@ export class SceneManager {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0c0907');
-    this.scene.fog = new THREE.FogExp2('#0c0907', 0.018);
+    this.scene.fog = new THREE.FogExp2('#0c0907', 0.018 * (stage.camera.fogScale ?? 1));
 
     this.camera = new THREE.PerspectiveCamera(
       BASE_FOV_DEG,
       window.innerWidth / Math.max(1, window.innerHeight),
       0.15,
-      65
+      stage.camera.far ?? 65
     );
     this.camera.position.copy(this.baseTargetPos);
     this.camera.lookAt(this.currentLookAt);
@@ -249,7 +249,7 @@ export class SceneManager {
         this.envRTLight = this.buildHdrEnvironment('light');
       }
       this.scene.background = new THREE.Color('#dbd0bc');
-      this.scene.fog = isPerf ? null : new THREE.FogExp2('#dbd0bc', 0.012);
+      this.scene.fog = isPerf ? null : new THREE.FogExp2('#dbd0bc', 0.012 * (this.stage.camera.fogScale ?? 1));
       this.scene.environment = this.envRTLight.texture;
       this.scene.environmentIntensity = isPerf ? 1.05 : 0.95;
       this.renderer.toneMappingExposure = 1.0;
@@ -268,7 +268,7 @@ export class SceneManager {
         this.envRTDark = this.buildHdrEnvironment('dark');
       }
       this.scene.background = new THREE.Color('#0c0907');
-      this.scene.fog = isPerf ? null : new THREE.FogExp2('#0c0907', 0.018);
+      this.scene.fog = isPerf ? null : new THREE.FogExp2('#0c0907', 0.018 * (this.stage.camera.fogScale ?? 1));
       this.scene.environment = this.envRTDark.texture;
       this.scene.environmentIntensity = isPerf ? 1.25 : 1.15;
       this.renderer.toneMappingExposure = 1.08;
@@ -343,7 +343,11 @@ export class SceneManager {
     this.scene.remove(old.arenaGroup, old.staging.group);
     old.dispose();
 
+    const oldFogScale = this.stage.camera.fogScale ?? 1;
     this.stage = stage;
+    if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density *= (stage.camera.fogScale ?? 1) / oldFogScale;
+    this.camera.far = stage.camera.far ?? 65;
+    this.camera.updateProjectionMatrix();
     this.stageVisuals = stage.buildVisuals(this.themeMode, this.graphicsMode);
     this.scene.add(this.stageVisuals.arenaGroup, this.stageVisuals.staging.group);
 

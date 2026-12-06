@@ -23,9 +23,9 @@ describe('Stage registry', () => {
     expect(getStage(null)).toBe(DEFAULT_STAGE);
   });
 
-  it('offers every stage on the web, but only the open table, the tower and the catapult in the phone app', () => {
+  it('offers every stage on the web, but only the open table, the tower and the trebuchet in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'catapult']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet']);
   });
 });
 

@@ -110,6 +110,45 @@ const MIXED_SKIN_BY_POOL_TYPE: Record<PoolDieType, DiceMaterialSkin> = {
 
 const IDENTITY_QUAT = new THREE.Quaternion();
 
+/** Step of the launcher camera's look-ahead (s). */
+const FLIGHT_AHEAD_STEP_SEC = 0.2;
+
+/** Bounds of every die's remaining path from each look-ahead step to the end of the roll. */
+interface FlightAhead {
+  steps: number;
+  /** xyz per step. */
+  min: Float32Array;
+  max: Float32Array;
+}
+
+function computeFlightAhead(batch: PreSimulatedRollBatch): FlightAhead {
+  let frames = 0;
+  for (const t of batch.tracks) frames = Math.max(frames, t.frameCount);
+  const perStep = Math.max(1, Math.round(FLIGHT_AHEAD_STEP_SEC * PHYSICS_HZ));
+  const steps = Math.max(1, Math.ceil(frames / perStep));
+  const min = new Float32Array(steps * 3).fill(Infinity);
+  const max = new Float32Array(steps * 3).fill(-Infinity);
+  for (const t of batch.tracks) {
+    const p = t.positions;
+    for (let f = 0; f < t.frameCount; f++) {
+      const k = Math.floor(f / perStep) * 3;
+      for (let a = 0; a < 3; a++) {
+        const v = p[f * 3 + a]!;
+        if (v < min[k + a]!) min[k + a] = v;
+        if (v > max[k + a]!) max[k + a] = v;
+      }
+    }
+  }
+  // Each step takes in all the steps after it
+  for (let s = steps - 2; s >= 0; s--) {
+    for (let a = 0; a < 3; a++) {
+      min[s * 3 + a] = Math.min(min[s * 3 + a]!, min[(s + 1) * 3 + a]!);
+      max[s * 3 + a] = Math.max(max[s * 3 + a]!, max[(s + 1) * 3 + a]!);
+    }
+  }
+  return { steps, min, max };
+}
+
 class SamogitianDiceApp {
   private sceneManager!: SceneManager;
   private stage: RollingStage = DEFAULT_STAGE;
@@ -162,10 +201,12 @@ class SamogitianDiceApp {
     elapsedSec: number;
     nextImpactIndex: number;
     trayPourAnimSec: number;
-    /** A launcher shot (the catapult): its arm is posed from the roll clock. */
+    /** A launcher shot (the trebuchet): its arm is posed from the roll clock. */
     launch?: LaunchShot;
     /** When the arm strikes its crossbar (s), until the thump has been played. */
     launchThumpSec?: number;
+    /** A launcher shot: where its dice still go from each step on, so the camera takes in the flight ahead. */
+    flightAhead?: FlightAhead;
   } | null = null;
 
   private lastFrameTimeMs = performance.now();
@@ -805,6 +846,13 @@ class SamogitianDiceApp {
       this.frameMax.max(d.pos);
       count += 1;
     }
+    // A launcher shot: also frame where the dice are going, so a high throw is seen whole
+    const ahead = this.activeRoll?.flightAhead;
+    if (ahead && count > 0) {
+      const k = Math.min(ahead.steps - 1, Math.floor(this.activeRoll!.elapsedSec / FLIGHT_AHEAD_STEP_SEC)) * 3;
+      this.frameMin.min(this.tempRidePos.set(ahead.min[k]!, ahead.min[k + 1]!, ahead.min[k + 2]!));
+      this.frameMax.max(this.tempRidePos.set(ahead.max[k]!, ahead.max[k + 1]!, ahead.max[k + 2]!));
+    }
     if (count === 0) {
       this.sceneManager.setFrameBounds(null);
     } else {
@@ -903,7 +951,7 @@ class SamogitianDiceApp {
     this.beginRollExecution(participants, specs, method, this.stage.staging.releaseAnimation.playOnCast);
   }
 
-  // --- Launcher (catapult): draw the arm back by its bucket, let go ---
+  // --- Launcher (trebuchet): wind the arm back by its pouch, let go ---
 
   /** The bucket was pressed: gather the dice into it and take hold of the arm. */
   private launchDrawStart(): boolean {
@@ -1064,6 +1112,7 @@ class SamogitianDiceApp {
       trayPourAnimSec: tiltTrayAnim ? this.stage.staging.releaseAnimation.durationSec : 0,
       launch,
       launchThumpSec: launch && this.stage.launcher ? this.stage.launcher.releaseSec(launch) + 0.1 : undefined,
+      flightAhead: launch && this.stage.camera.frameAll ? computeFlightAhead(batch) : undefined,
     };
 
     this.sceneManager.markShadowsDirty();
