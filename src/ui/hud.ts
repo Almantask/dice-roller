@@ -317,7 +317,7 @@ export class SamogitianHud {
           </div>
 
           <div class="preset-chips">
-            <button class="preset-chip" data-preset="1d4" data-i18n="preset.guidance"></button>
+            <button class="preset-chip" data-preset="1d20 + 1d4" data-i18n="preset.guidance"></button>
             <button class="preset-chip" data-preset="8d6" data-i18n="preset.fireball"></button>
           </div>
         </div>

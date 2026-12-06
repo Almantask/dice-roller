@@ -12,7 +12,7 @@ A 3D rigid-body physics Dungeons & Dragons polyhedral dice roller themed around 
   - Headless 120 Hz **Rapier3D WASM** simulation computes authentic rigid-body collisions, rejects cocked dice without re-drawing the committed random targets, and conjugates each isohedral polyhedron by its exact proper rotational symmetry group ($SO(3), \det = +1$) during initial airborne flight before locking rigidly across every bounce.
   - Immune to zero-velocity micro-drops, deterministic macro replays, collider bias, and knocking settled dice ("snookering").
 - **Mixed Multi-Dice Pool & Quantity Composer**:
-  - Choose any combination of `d4`, `d6`, `d8`, `d10`, `d100` (paired `00–90` + `0–9`), `d12`, and `d20` with per-die `+`/`-` steppers, scroll wheel, the **Guidance** (`1d4`) and **Fireball** (`8d6`) presets, or dice notation (`e.g. 2d8 + 3d6 + 1d4`).
+  - Choose any combination of `d4`, `d6`, `d8`, `d10`, `d100` (paired `00–90` + `0–9`), `d12`, and `d20` with per-die `+`/`-` steppers, scroll wheel, the **Guidance** (`1d20 + 1d4`) and **Fireball** (`8d6`) presets, or dice notation (`e.g. 2d8 + 3d6 + 1d4`).
 - **Three Interactive Casting Styles**:
   - **Cast All**: press **Cast All** (`Space` / `Enter`) to throw every die in the pool.
   - **Shake in Tray & Drop (`S`)**: Toggle **Shake Mode**, rattle all the dice inside the leather-lined *Gelda* trough with your mouse, and click the oak table (or press `Space`) to pour them out.

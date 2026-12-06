@@ -62,7 +62,7 @@ export const LT: Messages = {
   'formula.placeholder': 'pvz. 2d8 + 3d6 + 1d4',
   'formula.ariaLabel': 'Kauliukų formulė',
   'formula.apply': 'Paruošti rinkinį',
-  'preset.guidance': '1d4 Vedimas',
+  'preset.guidance': '1d20+1d4 Vedimas',
   'preset.fireball': '8d6 Ugnies kamuolys',
 
   'die.tileTitle': 'Kairysis spustelėjimas: +1 {die} · Dešinysis: −1 {die} · Ratuku keisti kiekį',

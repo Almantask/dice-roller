@@ -59,7 +59,7 @@ export const EN = {
   'formula.placeholder': 'e.g. 2d8 + 3d6 + 1d4',
   'formula.ariaLabel': 'Dice Formula',
   'formula.apply': 'Stage Pool',
-  'preset.guidance': '1d4 Guidance',
+  'preset.guidance': '1d20+1d4 Guidance',
   'preset.fireball': '8d6 Fireball',
 
   'die.tileTitle': 'Left-click: +1 {die} · Right-click: -1 {die} · Scroll wheel to adjust',
