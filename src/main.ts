@@ -59,7 +59,7 @@ const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
 const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
 const STAGE_STORAGE_KEY = 'zemaiciu_kauliukai_stage_v1';
 const POOL_STORAGE_KEY = 'zemaiciu_kauliukai_pool_v1';
-/** Set once the player has rolled or gathered the dice: the how-to hints never show again. */
+/** Set once a how-to hint has been shown: hints never show again. */
 const HINTS_DONE_STORAGE_KEY = 'zemaiciu_kauliukai_hints_done_v1';
 /** How long the player must leave the dice alone before a how-to hint appears. */
 const HINT_IDLE_MS = 5000;
@@ -166,11 +166,12 @@ class SamogitianDiceApp {
   private motionHint!: MotionHint;
   private lastHapticMs = 0;
   private hudRestoreTimer: number | null = null;
-  /** True once the player has rolled or gathered: hints stay away for good. */
-  private hintsDone = false;
-  /** True once the player has been idle long enough for a hint to appear. */
-  private hintIdleReached = false;
-  private hintTimer: number | null = null;
+  /**
+   * How-to hints: 'waiting' for the player to be idle, 'showing' after HINT_IDLE_MS without any
+   * action, then 'done' for good at the next action.
+   */
+  private hintPhase: 'waiting' | 'showing' | 'done' = 'waiting';
+  private lastHintActivityMs = performance.now();
   private savedPoolJson = '';
 
   private dice: RuntimeDie[] = [];
@@ -302,9 +303,8 @@ class SamogitianDiceApp {
     this.motion = new MotionCastController({
       onPickUp: () => this.motionPickUp(),
       onCast: (release) => this.motionCast(release),
-      onPutDown: () => {
-        if (this.shakeModeActive) this.stopShakeModeToTray();
-      },
+      // Shake Mode ends only with the Shake button or a cast, not when the phone is held still
+      onPutDown: () => {},
     });
     this.motionHint = new MotionHint(hudRoot, () => {
       this.audio.unlock();
@@ -507,11 +507,8 @@ class SamogitianDiceApp {
 
   private returnAllToTray(): void {
     if (this.activeRoll) return;
-    this.markHintsDone();
-    if (this.shakeModeActive) {
-      this.stopShakeModeToTray();
-      return;
-    }
+    this.noteHintActivity();
+    if (this.shakeModeActive) return; // The dice are already in the tray: keep shaking
     for (const d of this.dice) d.location = 'tray';
     this.sceneManager.setFollowFocusY(null);
     this.sceneManager.setFrameBounds(null);
@@ -668,46 +665,73 @@ class SamogitianDiceApp {
 
   // --- How-to hints ---
 
-  /** Shows the hints only after the player has left the dice alone for a while, and only until the first roll. */
+  /** A hint appears once the player has done nothing for HINT_IDLE_MS, and only that one time. */
   private startHintIdleWatch(): void {
     try {
-      this.hintsDone = window.localStorage.getItem(HINTS_DONE_STORAGE_KEY) === '1';
+      if (window.localStorage.getItem(HINTS_DONE_STORAGE_KEY) === '1') this.hintPhase = 'done';
     } catch {
-      this.hintsDone = false;
+      // Ignore storage restrictions
     }
-    if (this.hintsDone) return;
-    const restart = () => {
-      if (this.hintsDone || this.hintIdleReached) return;
-      if (this.hintTimer !== null) window.clearTimeout(this.hintTimer);
-      this.hintTimer = window.setTimeout(() => {
-        this.hintTimer = null;
-        this.hintIdleReached = true;
-        this.syncHud();
-      }, HINT_IDLE_MS);
-    };
-    for (const type of ['pointerdown', 'keydown'] as const) {
-      window.addEventListener(type, restart, { capture: true, passive: true });
-    }
-    restart();
+    if (this.hintPhase === 'done') return;
+    window.addEventListener(
+      'pointerdown',
+      (ev) => {
+        // Tapping the motion hint itself is its own action (it asks for the motion sensors)
+        if ((ev.target as Element | null)?.closest?.('.motion-hint')) return;
+        this.noteHintActivity();
+      },
+      { capture: true, passive: true }
+    );
+    window.addEventListener('keydown', () => this.noteHintActivity(), { capture: true, passive: true });
+    // Moving the mouse shakes the tray in Shake Mode
+    window.addEventListener(
+      'pointermove',
+      () => {
+        if (this.shakeModeActive) this.noteHintActivity();
+      },
+      { capture: true, passive: true }
+    );
+    this.lastHintActivityMs = performance.now();
   }
 
-  private hintsVisible(): boolean {
-    return this.hintIdleReached && !this.hintsDone;
-  }
-
-  /** The player has rolled or gathered the dice: hide the hints and never show them again. */
-  private markHintsDone(): void {
-    if (this.hintsDone) return;
-    this.hintsDone = true;
-    if (this.hintTimer !== null) {
-      window.clearTimeout(this.hintTimer);
-      this.hintTimer = null;
-    }
+  /**
+   * Called every frame: once the player has been idle for HINT_IDLE_MS and there is a hint for
+   * what is on screen, show it (and remember that hints have now been shown).
+   */
+  private updateHintPhase(): void {
+    if (this.hintPhase !== 'waiting') return;
+    if (performance.now() - this.lastHintActivityMs < HINT_IDLE_MS || !this.hintAvailable()) return;
+    this.hintPhase = 'showing';
     try {
       window.localStorage.setItem(HINTS_DONE_STORAGE_KEY, '1');
     } catch {
       // Ignore storage restrictions
     }
+    this.syncHud();
+  }
+
+  /** True when the current state has a how-to hint: the launcher, Shake Mode or phone motion. */
+  private hintAvailable(): boolean {
+    if (this.activeRoll) return false;
+    if (this.shakeModeActive) return true;
+    if (this.stage.launcher && this.launchDrawPower === null && this.dice.some((d) => d.location === 'tray')) {
+      return true;
+    }
+    return this.motionHintState() !== null;
+  }
+
+  /** The player did something: restart the idle wait, or put away a hint that is showing for good. */
+  private noteHintActivity(): void {
+    if (this.hintPhase === 'waiting') {
+      this.lastHintActivityMs = performance.now();
+    } else if (this.hintPhase === 'showing') {
+      this.hintPhase = 'done';
+      this.syncHud();
+    }
+  }
+
+  private hintsVisible(): boolean {
+    return this.hintPhase === 'showing';
   }
 
   // --- Rolling stages ---
@@ -906,10 +930,15 @@ class SamogitianDiceApp {
   }
 
   private updateMotionHint(): void {
+    this.updateHintPhase();
+    this.motionHint.set(this.hintsVisible() ? this.motionHintState() : null);
+  }
+
+  /** What the phone's motion will do next, as a hint state (null when motion is not in play). */
+  private motionHintState(): MotionHintState {
     let state: MotionHintState = null;
     const shaker = this.stage.staging.shaker;
     if (shaker && !this.activeRoll && MotionCastController.isAvailable()) {
-      // Only the live Shake Mode state shows at once; the how-to hints wait for an idle player
       if (!this.motion.isReceiving) {
         // A touch device with sensors gated behind a permission (iOS): offer the tap that allows it
         if (MotionCastController.needsPermission() && window.matchMedia?.('(pointer: coarse)').matches) state = 'enable';
@@ -918,9 +947,8 @@ class SamogitianDiceApp {
         else if (this.dice.some((d) => d.location === 'table')) state = 'gather';
         else if (this.dice.some((d) => d.location === 'tray')) state = 'idle';
       }
-      if (state !== 'shaking' && !this.hintsVisible()) state = null;
     }
-    this.motionHint.set(state);
+    return state;
   }
 
   /** Keeps every die of the current roll (or every settled die) in the frame-all camera's view. */
@@ -1024,6 +1052,10 @@ class SamogitianDiceApp {
 
   private castAllDice(method: CastMethod): void {
     if (this.activeRoll) return;
+    if (this.shakeModeActive) {
+      this.pourFromShakeMode(); // Casting while shaking pours the shaken dice
+      return;
+    }
     if (this.stage.launcher) {
       this.fireLauncher(this.stage.launcher.defaultShot);
       return;
@@ -1169,7 +1201,7 @@ class SamogitianDiceApp {
     launch?: LaunchShot
   ): void {
     this.audio.unlock();
-    this.markHintsDone();
+    this.noteHintActivity();
     this.hud.hideRollResult();
     this.enterRollFocus();
 
@@ -1349,6 +1381,7 @@ class SamogitianDiceApp {
       stageId: this.stage.id,
       stageHasShaker: Boolean(this.stage.staging.shaker),
       shakeCapacity: this.stage.staging.shaker?.maxDice ?? null,
+      showHints: this.hintsVisible(),
       launcherHint:
         this.hintsVisible() &&
         Boolean(this.stage.launcher) &&

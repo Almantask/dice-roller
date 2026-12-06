@@ -63,6 +63,8 @@ export interface HudViewModel {
   stageHasShaker: boolean;
   /** Most dice the stage's shaker holds, or null for no limit. */
   shakeCapacity: number | null;
+  /** A how-to hint may show (the player has been idle; only once ever). */
+  showHints: boolean;
   /** Show how to draw back the stage's launcher (the trebuchet) with dice loaded in it. */
   launcherHint: boolean;
   canSwitchStage: boolean;
@@ -696,7 +698,7 @@ export class SamogitianHud {
       this.castBtnSubEl.textContent = t('cast.pour', { formula: expr });
       this.shakeBtnEl.classList.add('active');
       this.shakeBtnEl.textContent = t('shake.stop');
-      this.shakeBannerEl.style.display = 'block';
+      this.shakeBannerEl.style.display = vm.showHints ? 'block' : 'none';
     } else {
       this.castBtnEl.disabled = !canAct;
       this.castBtnEl.firstChild!.textContent = `${t(vm.isRolling ? 'cast.rolling' : 'cast.idle')} `;
