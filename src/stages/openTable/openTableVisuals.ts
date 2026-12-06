@@ -9,7 +9,7 @@ import { OPEN_TABLE_LAYOUT as L } from './layout';
 const PLANK_TILE = 16;
 
 /**
- * The bare bog-oak table (no rails) on a dim floor, and the hand-held ashwood tray with a leather
+ * The bog-oak table with a low wall round its edge, on a dim floor, and the hand-held ashwood tray with a leather
  * pad and bronze handles at the thrower's end.
  */
 export function createOpenTableVisuals(
@@ -110,6 +110,23 @@ export function createOpenTableVisuals(
     short.rotation.z = Math.PI / 2;
     short.position.set(L.tableCenterX, -edgeR, L.tableCenterZ + side * L.tableHalfDepth);
     arenaGroup.add(short);
+  }
+
+  // The low wall standing on the top along its edge, its outer face flush with the table's
+  const wallTopY = L.wallHeight;
+  const wallT = L.wallThickness;
+  const wallLongGeom = new THREE.BoxGeometry(wallT, wallTopY, td);
+  const wallShortGeom = new THREE.BoxGeometry(tw - wallT * 2, wallTopY, wallT);
+  for (const side of [-1, 1]) {
+    const long = new THREE.Mesh(wallLongGeom, tableSideMat);
+    long.position.set(L.tableCenterX + side * (L.tableHalfWidth - wallT * 0.5), wallTopY * 0.5, L.tableCenterZ);
+    const short = new THREE.Mesh(wallShortGeom, tableSideMat);
+    short.position.set(L.tableCenterX, wallTopY * 0.5, L.tableCenterZ + side * (L.tableHalfDepth - wallT * 0.5));
+    for (const w of [long, short]) {
+      w.castShadow = true;
+      w.receiveShadow = true;
+      arenaGroup.add(w);
+    }
   }
 
   // Four stout legs and the floor far below, for depth when a die rolls off the edge

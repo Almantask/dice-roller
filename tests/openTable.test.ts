@@ -55,6 +55,7 @@ describe('Open table', () => {
   it.each([
     ['a gentle flick', new THREE.Vector3(0, 1.5, -4)],
     ['a hard flick', new THREE.Vector3(0, 2.5, -14)],
+    ['the hardest flick', new THREE.Vector3(0, 3, -28)],
     ['a flick aimed left', new THREE.Vector3(-5, 2, -10)],
   ])('settles %s of 6 dice on the table, past the tray', (_label, velocity) => {
     expectAllSettledOnTable(flickSpecs(6, velocity, 'f'));
@@ -62,6 +63,10 @@ describe('Open table', () => {
 
   it('settles a full tray flung down the table', () => {
     expectAllSettledOnTable(flickSpecs(MAX_PHYSICAL_DICE, new THREE.Vector3(2, 2.5, -12), 'full'));
+  }, 60_000);
+
+  it('settles a full tray flung as hard as it can be', () => {
+    expectAllSettledOnTable(flickSpecs(MAX_PHYSICAL_DICE, new THREE.Vector3(2, 3, -28), 'fullhard'));
   }, 60_000);
 
   it('never casts backwards, even when the hand moved towards the thrower', () => {

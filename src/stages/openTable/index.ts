@@ -7,14 +7,14 @@ import { PADEKLAS_STAGING } from './trayStaging';
 
 
 /**
- * A long bare table with no rails: dice are shaken in a hand-held tray (by moving the phone) and
+ * A long table with a low wall round its edge: dice are shaken in a hand-held tray (by moving the phone) and
  * flung down the table, and the camera follows them so every die stays in view.
  */
 export const OPEN_TABLE_STAGE: RollingStage = {
   id: 'open-table',
   name: 'Open Table',
   balticName: 'Tuščias Stalas',
-  description: 'Shake the dice in a hand-held tray and fling them down a long bare table; the camera follows every die.',
+  description: 'Shake the dice in a hand-held tray and fling them down a long walled table; the camera follows every die.',
   iconSvg: '<path d="M2 9h20" /><path d="M5 9v10" /><path d="M19 9v10" /><rect x="8" y="4" width="8" height="3" rx="1" />',
 
   physics: OPEN_TABLE_PHYSICS,

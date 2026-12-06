@@ -1,15 +1,18 @@
 /**
- * Geometry of the Open Table stage (Tuščias Stalas): a long bare bog-oak table with no rails, and
- * a hand-held ashwood tray (Padėklas) resting at the thrower's end. The thrower stands at +z and
+ * Geometry of the Open Table stage (Tuščias Stalas): a long bog-oak table with a low wall around
+ * its edge, and a hand-held ashwood tray (Padėklas) resting at the thrower's end. The thrower stands at +z and
  * casts towards -z. Private to the open-table stage.
  */
 export const OPEN_TABLE_LAYOUT = {
-  // Bare table top (y = 0). Dice that leave it fall off, so the fair sim re-throws such trials.
+  // Table top (y = 0). A die that hops the wall falls off, so the fair sim re-throws such trials.
   tableCenterX: 0.0,
   tableCenterZ: -12.0,
   tableHalfWidth: 12.0, // x in [-12, +12]
   tableHalfDepth: 18.0, // z in [-30, +6]
   tableThickness: 0.9,
+  /** The low wall standing on the table top along its edge (its outer face flush with the edge). */
+  wallHeight: 0.8,
+  wallThickness: 0.3,
   /** The room's floor under the table (a die knocked off the edge lands here). */
   floorY: -8.4,
 

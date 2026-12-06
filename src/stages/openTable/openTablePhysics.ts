@@ -7,17 +7,17 @@ import type { CollisionImpactEvent } from '../../types';
 import type { EntryKinematics, StagePhysics } from '../stageTypes';
 import { OPEN_TABLE_LAYOUT as L, RELEASE_MAX_Z, TABLE_FAR_Z, isOnTable, isUnderTray } from './layout';
 
-/** Fastest horizontal launch the table can stop on its top (world units/s). */
-export const OPEN_TABLE_MAX_LAUNCH_SPEED = 13.0;
+/** Fastest horizontal launch of a cast (world units/s): the wall round the table stops even these. */
+export const OPEN_TABLE_MAX_LAUNCH_SPEED = 26.0;
 /** Slower flicks than this are treated as a gentle tip-out, aimed down the table. */
 const MIN_AIMED_SPEED = 3.0;
 /** Casts may be aimed at most this far (radians) off straight down the table. */
 const MAX_AIM_ANGLE = THREE.MathUtils.degToRad(55);
 
 /**
- * The bare bog-oak top (same wood as the oak table: friction 0.25, restitution 0.36) with no
- * rails or ceiling, the resting tray, the room's floor below the table, and the locked settled dice. A die that rolls off
- * the edge fails `isValidRest`, so the fair sim re-throws the trial.
+ * The bog-oak top (same wood as the oak table: friction 0.25, restitution 0.36) with a low wall
+ * round its edge and no ceiling, the resting tray, the room's floor below the table, and the locked
+ * settled dice. A die that hops the wall fails `isValidRest`, so the fair sim re-throws the trial.
  */
 export function buildOpenTableColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
   const halfY = L.tableThickness * 0.5;
@@ -27,6 +27,19 @@ export function buildOpenTableColliders(world: RAPIER.World, obstacles: LockedDi
       .setFriction(0.25)
       .setRestitution(0.36)
   );
+  // The low wall standing on the top along its edge: hard casts bang into it and roll back
+  const rh = L.wallHeight * 0.5;
+  const rt = L.wallThickness * 0.5;
+  const wallDesc = (x: number, z: number, cx: number, cz: number) =>
+    RAPIER.ColliderDesc.cuboid(x, rh, z)
+      .setTranslation(L.tableCenterX + cx, rh, L.tableCenterZ + cz)
+      .setFriction(0.3)
+      .setRestitution(0.4);
+  for (const side of [-1, 1]) {
+    world.createCollider(wallDesc(rt, L.tableHalfDepth, side * (L.tableHalfWidth - rt), 0));
+    world.createCollider(wallDesc(L.tableHalfWidth - L.wallThickness, rt, 0, side * (L.tableHalfDepth - rt)));
+  }
+
   // The tray, set back down on its spot after the cast: dice rolling back bounce off its walls
   const wt = L.trayWallThickness;
   const hx = L.trayHalfWidth + wt;
@@ -74,10 +87,10 @@ function openTableEntryKinematics(
   pos.x = THREE.MathUtils.clamp(pos.x, L.tableCenterX - L.tableHalfWidth + 1.0, L.tableCenterX + L.tableHalfWidth - 1.0);
   pos.z = THREE.MathUtils.clamp(pos.z, TABLE_FAR_Z + 2.0, RELEASE_MAX_Z);
 
-  // With no rails, retries throw a little straighter and cap the hardest flicks lower, so a trial
-  // where a die flew off an edge is followed by ones that stay on the table
+  // Retries throw a little straighter and cap the hardest flicks lower, so a trial where a die
+  // hopped the wall is followed by ones that stay on the table
   // A tray full of dice cannot be flung as hard as a handful
-  const batchCap = batchSize > 12 ? 11.5 : OPEN_TABLE_MAX_LAUNCH_SPEED;
+  const batchCap = batchSize > 12 ? 23.0 : OPEN_TABLE_MAX_LAUNCH_SPEED;
   const maxSpeed = Math.max(5.0, batchCap - attempt * 0.6);
   const narrowing = Math.max(0.35, 1 - attempt * 0.08) * (batchSize > 12 ? 0.65 : batchSize > 4 ? 0.85 : 1);
   const linVel = new THREE.Vector3();
@@ -126,8 +139,8 @@ function openTableEntryKinematics(
 
 export const OPEN_TABLE_PHYSICS: StagePhysics = {
   gravityY: -25.0,
-  maxSimSteps: 720, // 6 s ceiling: with no rails, a hard cast rolls a long way
-  lostBelowY: -1.0, // Fell off the table: no need to simulate the rest of this trial
+  maxSimSteps: 720, // 6 s ceiling: a hard cast rolls a long way, off the wall and back
+  lostBelowY: -1.0, // Hopped the wall and fell off the table: no need to simulate the rest of this trial
   buildColliders: buildOpenTableColliders,
   entryKinematics: openTableEntryKinematics,
 

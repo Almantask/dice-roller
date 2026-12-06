@@ -69,6 +69,9 @@ const POUR_TILT = 1.2;
 const POUR_HOLD_SEC = 0.15;
 /** Scene units/s of dice launch speed per m/s of hand speed. */
 const LAUNCH_GAIN = 5.2;
+/** Slowest and fastest dice launch (scene units/s) a cast can give. */
+const MIN_LAUNCH = 3.5;
+const MAX_LAUNCH = 28;
 /** Leaky-integrator time constant for the hand's velocity (s). */
 const VELOCITY_LEAK_SEC = 0.35;
 const TILT_GAIN = 0.85;
@@ -322,7 +325,7 @@ export class MotionCastController {
 
   private cast(forwardSpeed: number, lateralSpeed: number, upSpeed: number, flick: number): void {
     const hand = Math.hypot(forwardSpeed, lateralSpeed);
-    const launch = THREE.MathUtils.clamp(hand * LAUNCH_GAIN + flick * 0.25, 3.5, 14);
+    const launch = THREE.MathUtils.clamp(hand * LAUNCH_GAIN + flick * 0.25, MIN_LAUNCH, MAX_LAUNCH);
     const aim = Math.atan2(lateralSpeed, forwardSpeed);
     const velocity = new THREE.Vector3(
       Math.sin(aim) * launch,
@@ -330,7 +333,7 @@ export class MotionCastController {
       -Math.cos(aim) * launch
     );
     const spin = this.omegaScene.clone().multiplyScalar(1.5);
-    const strength = THREE.MathUtils.clamp((launch - 3.5) / 10.5, 0, 1);
+    const strength = THREE.MathUtils.clamp((launch - MIN_LAUNCH) / (MAX_LAUNCH - MIN_LAUNCH), 0, 1);
     this.phase = 'busy';
     this.vScene.set(0, 0, 0);
     this.peakForwardSpeed = 0;
