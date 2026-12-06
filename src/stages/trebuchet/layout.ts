@@ -1,8 +1,9 @@
 /**
  * Geometry and the motion of the Trebušetas: a tall timber trebuchet at the back (-x) end of a
- * fenced field. Its long arm is wound down and back by a winch, the dice heaped in the sling's
- * pouch at its end; let go, the hanging counterweight drops, the arm whips up over the top and the
- * dice soar high and drop into the field (+x). Private to the trebuchet stage. +Z faces the camera.
+ * fenced field. Its long arm rests raised, the dice heaped in the sling's pouch hanging from its
+ * end; the player pulls the pouch to lower the arm, and let go, the hanging counterweight drops, the
+ * arm whips up over the top and the dice soar high and drop into the field (+x). Private to the
+ * trebuchet stage. +Z faces the camera.
  */
 import * as THREE from 'three';
 import type { LaunchShot } from '../stageTypes';
@@ -17,11 +18,12 @@ export const TREBUCHET_LAYOUT = {
   /** Axle to the sling hook on the long end, and to the counterweight hinge on the short end. */
   longArm: 6.8,
   shortArm: 2.6,
-  /** Axle to the centre of the pouch's floor (arm plus the taut sling). */
+  /** Axle to the pouch along the arm (arm plus the sling), and how far the pouch hangs below that line at rest. */
   pouchRadius: 9.0,
-  /** Elevation of the long arm (pointing back, -x) wound down at rest, and how much further the winch takes it. */
-  restAngle: -40 * DEG,
-  maxPullAngle: 8 * DEG,
+  pouchSag: 1.0,
+  /** Elevation of the long arm (pointing back, -x) at rest, raised, and how far a full pull lowers it. */
+  restAngle: -5 * DEG,
+  maxPullAngle: 35 * DEG,
   /** Where the arm comes to a stop after a shot, over the top and leaning towards the field. */
   stopAngle: 110 * DEG,
   /** The flattest throw (weak shots); stronger shots are thrown steeper so they still land in the field. */
@@ -69,8 +71,10 @@ export function armDirectionInto(angle: number, out: THREE.Vector3): THREE.Vecto
   return out.set(-Math.cos(angle), Math.sin(angle), 0);
 }
 
-/** Centre of the pouch's floor at rest; the pouch lies level there. */
-export const POUCH_FLOOR_REST = PIVOT.clone().addScaledVector(armDirectionInto(L.restAngle, new THREE.Vector3()), L.pouchRadius);
+/** Centre of the pouch's floor at rest, hanging a little below the arm's line; the pouch lies level there. */
+export const POUCH_FLOOR_REST = PIVOT.clone()
+  .addScaledVector(armDirectionInto(L.restAngle, new THREE.Vector3()), L.pouchRadius)
+  .add(new THREE.Vector3(0, -L.pouchSag, 0));
 
 /** Dice heaped this many layers deep: 4 × 4, 3 × 3, 2 × 2, 1 (30 in all). */
 const HEAP_LAYERS = [16, 9, 4, 1];
@@ -116,13 +120,20 @@ export function releaseSpeed(power: number): number {
   return 13 + 35 * Math.pow(THREE.MathUtils.clamp(power, 0, 1), 1.6);
 }
 
-const tmpDir = new THREE.Vector3();
+const tmpPoint = new THREE.Vector3();
+const tmpQuat = new THREE.Quaternion();
+
+/** Centre of the heap in the pouch with the arm at elevation `angle` (zero allocation). */
+export function heapCenterAtInto(angle: number, out: THREE.Vector3): THREE.Vector3 {
+  armQuatInto(angle, tmpQuat);
+  return out.set(0, L.heapCenterH, 0).add(POUCH_FLOOR_REST).sub(PIVOT).applyQuaternion(tmpQuat).add(PIVOT);
+}
 
 /** Where a throw at `speed` and `elevation` first comes down (x), released from the pouch at that moment. */
 export function landingX(speed: number, elevation: number): number {
-  armDirectionInto(Math.PI / 2 - elevation, tmpDir);
-  const x0 = L.pivotX + tmpDir.x * L.pouchRadius;
-  const y0 = L.pivotY + tmpDir.y * L.pouchRadius + L.heapCenterH;
+  heapCenterAtInto(Math.PI / 2 - elevation, tmpPoint);
+  const x0 = tmpPoint.x;
+  const y0 = tmpPoint.y;
   const vx = speed * Math.cos(elevation);
   const vy = speed * Math.sin(elevation);
   const t = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * Math.max(0, y0))) / GRAVITY;
@@ -162,7 +173,7 @@ export function releaseAngle(power: number): number {
 
 // ---- The shot: wind back, swing, let go, follow through over the top, wind back down ----
 
-/** Arm elevation wound back by `power`. */
+/** Arm elevation lowered by a pull of `power`. */
 export function drawnAngle(power: number): number {
   return L.restAngle - THREE.MathUtils.clamp(power, 0, 1) * L.maxPullAngle;
 }
@@ -227,5 +238,5 @@ export function swingDirectionInto(angle: number, out: THREE.Vector3): THREE.Vec
   return out.set(Math.sin(angle), Math.cos(angle), 0);
 }
 
-/** Pull (world units) that winds the arm back fully. */
-export const FULL_DRAW_DRAG = 4.2;
+/** Pull (world units) that lowers the arm fully. */
+export const FULL_DRAW_DRAG = 5.5;

@@ -8,9 +8,8 @@ import type { EntryKinematics, LaunchShot, StagePhysics } from '../stageTypes';
 import {
   FIELD_CENTER_X,
   PIVOT,
-  POUCH_FLOOR_REST,
   TREBUCHET_LAYOUT as L,
-  armQuatInto,
+  heapCenterAtInto,
   isInsideField,
   releaseAngle,
   releaseSpeed,
@@ -18,7 +17,7 @@ import {
   swingDirectionInto,
 } from './layout';
 
-/** Shot fired by Cast: a medium wind, wound back by the winch in half a second. */
+/** Shot fired by Cast: a medium pull, the arm lowered in half a second. */
 export const DEFAULT_SHOT: LaunchShot = { power: 0.4, windUpSec: 0.55 };
 
 /**
@@ -77,16 +76,13 @@ function buildTrebuchetColliders(world: RAPIER.World, obstacles: LockedDieObstac
   buildLockedObstacleColliders(world, obstacles);
 }
 
-const releaseQuat = new THREE.Quaternion();
 const heapCenter = new THREE.Vector3();
 const dir = new THREE.Vector3();
 const offset = new THREE.Vector3();
 
 /** Centre of the heap when the sling lets go for a shot of `power` (zero allocation). */
 export function releaseHeapCenterInto(power: number, out: THREE.Vector3): THREE.Vector3 {
-  armQuatInto(releaseAngle(power), releaseQuat);
-  out.set(0, L.heapCenterH, 0).add(POUCH_FLOOR_REST).sub(PIVOT).applyQuaternion(releaseQuat).add(PIVOT);
-  return out;
+  return heapCenterAtInto(releaseAngle(power), out);
 }
 
 function randomSpin(spec: DieThrowSpec): THREE.Vector3 {

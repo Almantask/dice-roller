@@ -72,7 +72,7 @@ describe('Trebuchet', () => {
   it('maps a pull away from the field to the wind-up', () => {
     const start = new THREE.Vector3(-21.4, 3.2, 0);
     expect(launcher.powerFromDrag(start, new THREE.Vector3(-19.4, 3.2, 0))).toBe(0);
-    expect(launcher.powerFromDrag(start, new THREE.Vector3(-21.4, 3.2, 2.5))).toBeGreaterThan(0.5);
+    expect(launcher.powerFromDrag(start, new THREE.Vector3(-21.4, 3.2, 3.0))).toBeGreaterThan(0.5);
     expect(launcher.powerFromDrag(start, new THREE.Vector3(-23.4, 3.2, 1))).toBeGreaterThan(0.4);
     expect(launcher.powerFromDrag(start, new THREE.Vector3(-40, 3.2, 0))).toBe(1);
   });

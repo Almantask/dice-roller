@@ -276,7 +276,8 @@ All open decisions are settled. The plan is ready to start with Phase 0.
 
 Added as a catapult, turned into a trebuchet the same day with a five times wider wind-up, higher throws and a field
 four times longer and wider (90 × 44). A tall timber trebuchet at the back of a fenced earthen field. It has no Shake Mode: the dice wait heaped in its sling pouch
-(one layer up to 16, then a 16 + 9 + 4 + 1 pyramid), and the player winds the arm down by the pouch and lets go.
+(one layer up to 16, then a 16 + 9 + 4 + 1 pyramid). The arm rests raised (−5°, the pouch hanging 1 below its end),
+and the player pulls the pouch to lower it, down to −40° at full power, and lets go.
 
 - `RollingStage.launcher` (`StageLauncher`): the staging group is the arm, turning about its axle. Its poses are fixed
   functions of the shot (`LaunchShot`: power 0..1 and a wind-up time), so playback and the sim agree on the release.
