@@ -145,4 +145,51 @@ describe('Motion cast controller', () => {
     expect(casts).toHaveLength(1);
     expect(casts[0]!.velocity.z).toBeLessThan(0);
   });
+
+  /** Tips the top of the phone away to `deg` over `rampSec`, holds it for `holdSec`, with a forward hand acceleration. */
+  const tipTo = (deg: number, rampSec: number, holdSec: number, forwardAccel = 0) => {
+    const ramp = Math.round(rampSec * HZ);
+    const total = ramp + Math.round(holdSec * HZ);
+    for (let i = 1; i <= total; i++) {
+      const a = (Math.min(i, ramp) / ramp) * deg * (Math.PI / 180);
+      const lin = i <= ramp ? -forwardAccel : 0;
+      now += DT_MS;
+      (ctrl as unknown as { onMotion: (ev: unknown) => void }).onMotion({
+        acceleration: { x: 0, y: 0, z: lin },
+        accelerationIncludingGravity: { x: 0, y: 9.81 * Math.cos(a), z: 9.81 * Math.sin(a) + lin },
+        rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+      });
+    }
+  };
+
+  it('casts once the tray is tilted fully forward, without any swing', () => {
+    shake(0, 22, 5, 0.6);
+    still(0.3);
+    tipTo(42, 0.4, 0.3);
+    expect(casts).toHaveLength(1);
+    expect(casts[0]!.velocity.z).toBeLessThan(-3);
+  });
+
+  it('does not cast on a partial tilt alone', () => {
+    shake(0, 22, 5, 0.6);
+    still(0.3);
+    tipTo(32, 0.4, 1);
+    expect(casts).toHaveLength(0);
+  });
+
+  it('casts on most of a tilt with a gentle forward motion', () => {
+    shake(0, 22, 5, 0.6);
+    still(0.3);
+    tipTo(32, 0.3, 0.2, 3);
+    expect(casts).toHaveLength(1);
+    expect(casts[0]!.velocity.z).toBeLessThan(-3);
+  });
+
+  it('does not cast on a gentle forward motion without a tilt', () => {
+    shake(0, 22, 5, 0.6);
+    still(0.3);
+    forwardThrow(3);
+    still(0.5);
+    expect(casts).toHaveLength(0);
+  });
 });

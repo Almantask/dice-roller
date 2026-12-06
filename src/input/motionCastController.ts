@@ -10,6 +10,8 @@ import type { ShakerPoseTarget } from '../stages/stageTypes';
  * - A cast is detected the way a real one happens: the hand swings forward (and usually flicks
  *   the wrist forward), then decelerates. The dice leave at that release point, with the hand's
  *   speed and direction at that moment.
+ * - Tipping the tray all the way forward also casts (the dice slide out over the far lip), and so
+ *   does tipping it most of the way while the hand moves gently forward.
  *
  * Device axes (W3C): x to the right of the screen, y to its top, z out of the screen. Everything is
  * re-expressed in a gravity-aligned frame of the hand: right, up, and forward (the horizontal
@@ -64,9 +66,18 @@ const FLICK_RATE = 5.5;
 const RELEASE_DECEL = 2.5;
 /** Ignore casts right after pick-up (the pick-up shake itself). */
 const MIN_SHAKE_BEFORE_CAST_SEC = 0.45;
-/** Tipping the tray forward this far (rad) past where it was picked up pours the dice out. */
-const POUR_TILT = 1.2;
+/** Phone pitch (rad) past where the tray was picked up that tips the tray fully forward. */
+const FULL_TILT_PITCH = 0.6 / 0.85; // the tray's tilt limit over TILT_GAIN
+/** Fraction of the full forward tilt that casts on its own… */
+const TIP_FULL = 0.95;
+/** …and the fraction that casts with a gentle forward hand motion (m/s) in the last moment. */
+const TIP_WITH_MOTION = 0.75;
+const GENTLE_FORWARD_SPEED = 0.25;
+const GENTLE_FORWARD_WINDOW_SEC = 0.4;
+/** How long the tip must be held before the dice slide out. */
 const POUR_HOLD_SEC = 0.15;
+/** Hand speed (m/s) a tipped-out cast leaves with, before any forward motion is added. */
+const TIP_CAST_SPEED = 0.7;
 /** Scene units/s of dice launch speed per m/s of hand speed. */
 const LAUNCH_GAIN = 5.2;
 /** Slowest and fastest dice launch (scene units/s) a cast can give. */
@@ -107,6 +118,7 @@ export class MotionCastController {
   private aboveSec = 0;
   private stillSec = 0;
   private pourSec = 0;
+  private sinceForwardSec = Infinity;
   private shakeSec = 0;
   private cooldownSec = 0;
   private pitch0 = 0;
@@ -177,6 +189,7 @@ export class MotionCastController {
       this.shakeSec = 0;
       this.stillSec = 0;
       this.pourSec = 0;
+      this.sinceForwardSec = Infinity;
       this.peakForwardSpeed = 0;
       this.pitch0 = this.pitch;
       this.roll0 = this.roll;
@@ -315,11 +328,18 @@ export class MotionCastController {
       return;
     }
 
-    // Pour: tipping the tray steeply forward lets the dice slide out over the far lip
-    this.pourSec = dPitch > POUR_TILT ? this.pourSec + dt : 0;
+    // Tip-out: tipping the tray fully forward (or most of the way while the hand moves gently
+    // forward) lets the dice slide out over the far lip
+    this.sinceForwardSec =
+      forwardDominant && forwardSpeed > GENTLE_FORWARD_SPEED ? 0 : this.sinceForwardSec + dt;
+    const gentleForward = this.sinceForwardSec < GENTLE_FORWARD_WINDOW_SEC;
+    const tilt = dPitch / FULL_TILT_PITCH;
+    const tipping = tilt >= TIP_FULL || (tilt >= TIP_WITH_MOTION && gentleForward);
+    this.pourSec = tipping ? this.pourSec + dt : 0;
     if (this.pourSec > POUR_HOLD_SEC) {
       this.pourSec = 0;
-      this.cast(0.6, lateralSpeed * 0.5, 0, 0);
+      const handSpeed = gentleForward ? Math.max(0, this.peakForwardSpeed, forwardSpeed) : 0;
+      this.cast(TIP_CAST_SPEED + handSpeed, lateralSpeed * 0.5, 0, 0);
     }
   }
 
