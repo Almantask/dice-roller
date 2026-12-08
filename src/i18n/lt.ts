@@ -43,6 +43,8 @@ export const LT: Messages = {
   'sound.title': 'Įjungti arba išjungti garso efektus',
   'fairness.button': 'Sąžiningumo įrodymas',
   'fairness.buttonTitle': 'Peržiūrėti CSPRNG sąžiningumą ir paleisti statistinį testą',
+  'privacy.button': 'Privatumas',
+  'privacy.buttonTitle': 'Skaityti privatumo politiką',
   'history.button': 'Metraštis',
   'history.buttonTitle': 'Atverti išsaugotą metimų metraštį',
 

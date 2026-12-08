@@ -349,6 +349,7 @@ export class SamogitianHud {
               <div class="settings-row">
                 <button class="icon-btn" id="btn-mute" data-i18n-title="sound.title"></button>
                 <button class="icon-btn" id="btn-fairness" data-i18n="fairness.button" data-i18n-title="fairness.buttonTitle"></button>
+                <a class="icon-btn" id="btn-privacy" href="./privacy.html" target="_blank" rel="noopener noreferrer" data-i18n="privacy.button" data-i18n-title="privacy.buttonTitle"></a>
                 <div class="seg-toggle lang-toggle" id="lang-toggle" role="group" aria-label="Language / Kalba">
                   <span class="seg-icon" aria-hidden="true">🌐</span>
                   <button class="seg-btn" data-lang="en" title="English" lang="en">EN</button>

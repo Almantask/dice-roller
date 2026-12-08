@@ -41,6 +41,8 @@ export const EN = {
   'sound.title': 'Toggle Procedural Foley Audio',
   'fairness.button': 'Fairness Proof',
   'fairness.buttonTitle': 'Inspect CSPRNG Fairness & Run Statistical Test',
+  'privacy.button': 'Privacy',
+  'privacy.buttonTitle': 'Read Privacy Policy',
   'history.button': 'Chronicle',
   'history.buttonTitle': 'Open Persistent Roll History (Metimų Metraštis)',
 

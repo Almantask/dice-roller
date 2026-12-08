@@ -250,6 +250,7 @@ body {
   padding: 6px 11px;
   font-size: 0.76rem;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
   display: inline-flex;
   align-items: center;

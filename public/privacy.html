@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy · Privatumo politika — Žemaičių Kauliukai</title>
+    <style>
+      :root {
+        --bg: #120d09;
+        --panel: #1b130d;
+        --border: rgba(201, 147, 75, 0.45);
+        --gold: #ffd166;
+        --accent: #e5ac56;
+        --text: #efe4ce;
+        --muted: #b5a489;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #efe6d5;
+          --panel: #fbf6ea;
+          --border: rgba(145, 96, 38, 0.38);
+          --gold: #7c4307;
+          --accent: #9c5f14;
+          --text: #22160d;
+          --muted: #5c4631;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 28px 16px 56px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        line-height: 1.6;
+      }
+      main {
+        max-width: 780px;
+        margin: 0 auto;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 26px 28px;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      }
+      header {
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 16px;
+        margin-bottom: 22px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+      }
+      h1 {
+        font-family: Georgia, 'Times New Roman', serif;
+        color: var(--gold);
+        font-size: 1.45rem;
+        margin: 0;
+        letter-spacing: 0.03em;
+      }
+      h2 {
+        font-family: Georgia, 'Times New Roman', serif;
+        color: var(--gold);
+        font-size: 1.15rem;
+        margin: 26px 0 8px;
+      }
+      h3 {
+        color: var(--accent);
+        font-size: 0.98rem;
+        margin: 18px 0 6px;
+      }
+      p,
+      li {
+        font-size: 0.94rem;
+      }
+      ul {
+        padding-left: 20px;
+      }
+      a {
+        color: var(--accent);
+      }
+      .meta {
+        color: var(--muted);
+        font-size: 0.84rem;
+      }
+      .lang-nav {
+        display: inline-flex;
+        gap: 10px;
+        font-size: 0.86rem;
+        font-weight: 600;
+      }
+      .lang-nav a,
+      .back-link {
+        text-decoration: none;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 4px 10px;
+      }
+      hr {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: 32px 0;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 0.88em;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>ŽEMAIČIŲ KAULIUKAI</h1>
+          <div class="meta">Privacy Policy · Privatumo politika · Effective / Įsigalioja: 2026-12-08</div>
+        </div>
+        <nav class="lang-nav" aria-label="Language">
+          <a href="#en">English</a>
+          <a href="#lt">Lietuvių</a>
+          <a class="back-link" href="./">← App</a>
+        </nav>
+      </header>
+
+      <section id="en" lang="en">
+        <h2>Privacy Policy (English)</h2>
+        <p>
+          <strong>Žemaičių Kauliukai</strong> (Android package <code>lt.zemaitija.kauliukai</code> and companion Web
+          application) is a 3D physics tabletop RPG dice roller created by AlmantasK. We design the app to collect as
+          little data as technically possible: there are <strong>no user accounts, no advertisements, and no third-party
+          analytics or tracking SDKs</strong>.
+        </p>
+
+        <h3>1. Data Stored Only on Your Device</h3>
+        <p>The following information is saved locally on your device (via browser/WebView <code>localStorage</code>) and is never uploaded to any server:</p>
+        <ul>
+          <li>Your roll chronicle (<code>Metimų Metraštis</code>), dice pool counts, and CSPRNG fairness proofs.</li>
+          <li>Your selected rolling stage, dice material skin, theme, graphics quality, sound, haptic, and language preferences.</li>
+          <li>Your remaining free trial casts and offline unlock receipt.</li>
+        </ul>
+
+        <h3>2. Motion Sensors &amp; Haptics</h3>
+        <p>
+          On supported mobile devices, accelerometer and gyroscope readings are processed strictly in real time in
+          device memory to simulate shaking and casting the virtual dice tray, and vibration motors are triggered locally
+          for tactile dice impacts. Sensor data is never recorded or transmitted off your device.
+        </p>
+
+        <h3>3. In-App Purchases &amp; Web Unlock Codes</h3>
+        <ul>
+          <li>
+            <strong>Google Play Billing:</strong> Optional one-time purchases (such as the <em>Early Supporter Pack</em>)
+            are processed directly by Google Play. We never receive or store your name, payment card details, or billing
+            address.
+          </li>
+          <li>
+            <strong>3 Web Unlock Codes:</strong> When you claim your 3 companion Web unlock codes after an Android
+            purchase, the app sends Google Play's opaque <code>purchaseToken</code> over encrypted HTTPS (TLS) to our
+            Cloudflare Workers license endpoint. That endpoint verifies purchase validity with the Google Play Developer
+            API and stores a cryptographic SHA-256 hash of the purchase token alongside the 3 generated unlock codes.
+          </li>
+          <li>
+            <strong>Web Code Activation:</strong> When a Web unlock code is redeemed in a browser, our license endpoint
+            stores a SHA-256 hash of a randomly generated local browser identifier alongside that code solely to enforce
+            the 1-browser-per-code limit and return an Ed25519-signed offline unlock receipt.
+          </li>
+        </ul>
+
+        <h3>4. Data Sharing &amp; Third Parties</h3>
+        <p>
+          We do not sell, rent, or share personal data with third parties or advertisers. Infrastructure providers used
+          strictly to operate the service are Google Play (payment processing on Android), GitHub Pages (static Web
+          hosting), and Cloudflare Workers KV (unlock code verification).
+        </p>
+
+        <h3>5. Data Retention &amp; Deletion</h3>
+        <ul>
+          <li>
+            <strong>Local device data:</strong> You can delete all roll history and local settings at any time by
+            tapping <em>Clear History</em> inside the app, clearing site data in your browser, or clearing app storage /
+            uninstalling the Android app.
+          </li>
+          <li>
+            <strong>License records:</strong> Hashed purchase-code records are retained so you can re-fetch your 3 Web
+            codes after reinstalling. To request deletion or support regarding a purchase token or unlock code, contact
+            us at the email below.
+          </li>
+        </ul>
+
+        <h3>6. Contact</h3>
+        <p>
+          Questions or requests regarding this Privacy Policy can be sent to
+          <a href="mailto:almantusk@gmail.com">almantusk@gmail.com</a> or submitted via
+          <a href="https://github.com/Almantask/dice-roller/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>.
+        </p>
+      </section>
+
+      <hr />
+
+      <section id="lt" lang="lt">
+        <h2>Privatumo politika (Lietuvių k.)</h2>
+        <p>
+          <strong>„Žemaičių Kauliukai“</strong> („Android“ paketas <code>lt.zemaitija.kauliukai</code> ir internetinė
+          naršyklės versija) yra 3D fizikinis stalo vaidmenų žaidimų (D&amp;D) kauliukų metiklis, sukurtas AlmantasK.
+          Programėlėje <strong>nėra vartotojų paskyrų, reklamų ir jokių trečiųjų šalių analitikos ar sekimo įrankių</strong>.
+        </p>
+
+        <h3>1. Tik jūsų įrenginyje saugomi duomenys</h3>
+        <p>Šie duomenys saugomi tik vietoje jūsų įrenginyje (<code>localStorage</code>) ir niekada nėra siunčiami į jokį serverį:</p>
+        <ul>
+          <li>Jūsų metimų metraštis, pasirinktas kauliukų rinkinys ir CSPRNG sąžiningumo įrodymai.</li>
+          <li>Pasirinkta metimo vieta, kauliukų medžiaga, šviesus/tamsus režimas, grafikos, garso, vibracijos ir kalbos nustatymai.</li>
+          <li>Likusių nemokamų bandomųjų metimų skaičius ir kriptografinis atrakinimo kvitas.</li>
+        </ul>
+
+        <h3>2. Judesio jutikliai ir vibracija</h3>
+        <p>
+          Mobiliuosiuose įrenginiuose akselerometro ir giroskopo duomenys apdorojami tik realiuoju laiku pačiame
+          įrenginyje virtualaus padėklo purtymui ir metimui simuliuoti. Jutiklių duomenys niekada nėra įrašomi ar
+          perduodami iš jūsų įrenginio.
+        </p>
+
+        <h3>3. Pirkimai programėlėje ir naršyklės atrakinimo kodai</h3>
+        <ul>
+          <li>
+            <strong>„Google Play“ atsiskaitymai:</strong> Vienkartinius pirkimus (pvz., <em>Ankstyvojo rėmėjo rinkinį</em>)
+            tiesiogiai apdoroja „Google Play“. Mes negauname ir nesaugome jūsų vardo, mokėjimo kortelės duomenų ar
+            adreso.
+          </li>
+          <li>
+            <strong>3 naršyklės atrakinimo kodai:</strong> Atsiimant 3 naršyklės kodus po „Android“ pirkimo, anoniminis
+            „Google Play“ pirkimo žetonas (<code>purchaseToken</code>) šifruotu HTTPS (TLS) ryšiu nusiunčiamas į mūsų
+            „Cloudflare Workers“ patikros paslaugą vien tam, kad per „Google Play Developer API“ būtų patvirtintas
+            pirkimas ir išduoti 3 vienkartiniai kodai (saugoma tik kriptografinė SHA-256 žetono santrauka).
+          </li>
+          <li>
+            <strong>Naršyklės kodo aktyvavimas:</strong> Aktyvuojant kodą internetinėje versijoje, išsaugoma atsitiktinio
+            vietinio naršyklės identifikatoriaus SHA-256 santrauka, skirta užtikrinti, kad vienas kodas atrakintų vieną
+            naršyklę, ir išduoti „Ed25519“ parašu patvirtintą vietinį kvitą.
+          </li>
+        </ul>
+
+        <h3>4. Duomenų perdavimas trečiosioms šalims</h3>
+        <p>
+          Mes neparduodame ir neperduodame jokių asmens duomenų trečiosioms šalims ar reklamos tinklams. Paslaugos
+          veikimui naudojama tik „Google Play“ (mokėjimams), „GitHub Pages“ (statiniam svetainės talpinimui) ir
+          „Cloudflare Workers KV“ (kodų patikrai).
+        </p>
+
+        <h3>5. Duomenų saugojimas ir ištrynimas</h3>
+        <ul>
+          <li>
+            <strong>Vietiniai duomenys:</strong> Visą metimų istoriją ir nustatymus galite bet kada ištrinti
+            programėlėje paspaudę <em>Išvalyti istoriją</em>, išvalę naršyklės duomenis arba ištrynę „Android“
+            programėlės duomenis / pačią programėlę.
+          </li>
+          <li>
+            <strong>Licencijos įrašai:</strong> Nuasmenintos pirkimo kodų santraukos saugomos tam, kad perrašę
+            programėlę galėtumėte vėl matyti savo 3 naršyklės kodus. Norėdami pateikti užklausą dėl šių įrašų
+            pašalinimo, susisiekite žemiau nurodytu el. paštu.
+          </li>
+        </ul>
+
+        <h3>6. Kontaktai</h3>
+        <p>
+          Klausimus dėl privatumo politikos galite siųsti el. paštu
+          <a href="mailto:almantusk@gmail.com">almantusk@gmail.com</a> arba pateikti per
+          <a href="https://github.com/Almantask/dice-roller/issues" target="_blank" rel="noopener noreferrer">„GitHub Issues“</a>.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>
