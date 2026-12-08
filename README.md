@@ -75,4 +75,12 @@ Android only installs a new APK as an update, keeping the roll history, when all
 - **CI (`.github/workflows/ci.yml`)**: Runs on every push and pull request to `main` — executes `npm ci`, TypeScript typechecking, the full Vitest fairness & physics test suite, production Vite build, and uploads the `dist/` artifact.
 - **CD (`.github/workflows/deploy.yml`)**: Runs on pushes to `main` (and manual trigger) — re-verifies types and tests, builds with `VITE_BASE_PATH=/dice-roller/`, and deploys automatically to GitHub Pages.
   - One-time repo setting: in GitHub **Settings → Pages → Build and deployment**, set **Source** to **GitHub Actions**.
+- **Google Play CD (`.github/workflows/play-store.yml`)**: Triggered on `v*` version tags (e.g. `git tag v1.0.1 && git push origin v1.0.1`, which also attaches signed `.apk` + `.aab` assets to a GitHub Release) or manually via **Actions → Release to Google Play → Run workflow** (with selectable track `internal` / `alpha` / `beta` / `production`, `completed` / `draft` / `inProgress` rollout, bilingual `en-US` & `lt` release notes, or artifact-only signing).
+  - **One-time GitHub Secrets** (**Settings → Secrets and variables → Actions → Secrets**):
+    - `ANDROID_KEYSTORE_BASE64` — base64 of `~/.android-keys/dice-roller/release.jks` (on Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.android-keys\dice-roller\release.jks")) | Set-Clipboard`)
+    - `ANDROID_KEYSTORE_PASSWORD` — `storePassword` from `keystore.properties`
+    - `ANDROID_KEY_ALIAS` — `keyAlias` from `keystore.properties`
+    - `ANDROID_KEY_PASSWORD` — `keyPassword` from `keystore.properties`
+    - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` — Google Cloud service account JSON key granted **Release to production, exclude devices, and use Play App Signing** + **Release apps to testing tracks** in Google Play Console (**Users and permissions**). *(Note: Google Play requires uploading your very first `.aab` manually once in Play Console to initialize the app; every release after that is 100% automated.)*
+  - **Optional GitHub Variables**: `PLAY_DEFAULT_TRACK` (defaults to `alpha` during Closed Testing; switch to `production` once Production access is approved), plus `VITE_LICENSE_API_URL` and `VITE_LICENSE_PUBLIC_KEY`.
 - **Dependabot (`.github/dependabot.yml`)**: Weekly automated security and version updates for npm and GitHub Actions.

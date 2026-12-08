@@ -17,6 +17,7 @@
     "android:build": "npm run android:release && npm run android:deliver",
     "android:bundle:release": "vite build && cap sync android && node scripts/android-gradle.mjs bundleRelease",
     "android:bundle": "npm run android:bundle:release && node scripts/android-deliver-bundle.mjs",
+    "android:publish": "node scripts/play-publish.mjs",
     "android:open": "cap open android"
   },
   "dependencies": {

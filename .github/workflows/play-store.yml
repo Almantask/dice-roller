@@ -1,0 +1,256 @@
+name: Release to Google Play
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Google Play track'
+        required: true
+        type: choice
+        default: 'alpha'
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      release_status:
+        description: 'Release status (use draft for very first unreviewed upload)'
+        required: true
+        type: choice
+        default: 'completed'
+        options:
+          - completed
+          - draft
+          - inProgress
+      rollout_fraction:
+        description: 'Staged rollout fraction (0..1, used only when release_status is inProgress)'
+        required: false
+        type: string
+        default: '0.2'
+      release_notes_en:
+        description: 'Release notes (en-US, optional, <= 500 chars)'
+        required: false
+        type: string
+        default: ''
+      release_notes_lt:
+        description: 'Release notes (lt, optional, <= 500 chars)'
+        required: false
+        type: string
+        default: ''
+      skip_play_upload:
+        description: 'Build & sign AAB/APK artifacts only (skip Google Play upload)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-store-release
+  cancel-in-progress: false
+
+jobs:
+  build-android:
+    name: Verify, Build & Sign AAB + APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Accept Android SDK licenses
+        run: |
+          chmod +x android/gradlew
+          if [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          fi
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run unit, CSPRNG fairness, physics & entitlement test suites
+        run: npm test
+
+      - name: Build production web bundle & sync Capacitor Android
+        env:
+          VITE_LICENSE_API_URL: ${{ vars.VITE_LICENSE_API_URL }}
+          VITE_LICENSE_PUBLIC_KEY: ${{ vars.VITE_LICENSE_PUBLIC_KEY }}
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Provision release signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          node --input-type=module - <<'EOF'
+          import { mkdirSync, writeFileSync } from 'node:fs';
+          import { join } from 'node:path';
+
+          const required = [
+            'ANDROID_KEYSTORE_BASE64',
+            'ANDROID_KEYSTORE_PASSWORD',
+            'ANDROID_KEY_ALIAS',
+            'ANDROID_KEY_PASSWORD',
+          ];
+          const missing = required.filter((k) => !process.env[k] || !process.env[k].trim());
+          if (missing.length > 0) {
+            console.error(`Missing GitHub Actions repository secret(s): ${missing.join(', ')}`);
+            console.error('See README.md ("Google Play CI/CD Pipeline") for one-time secret setup.');
+            process.exit(1);
+          }
+
+          const dir = join(process.env.RUNNER_TEMP, 'android-keystore');
+          mkdirSync(dir, { recursive: true, mode: 0o700 });
+          const jksPath = join(dir, 'release.jks');
+          const propsPath = join(dir, 'keystore.properties');
+
+          const jksBytes = Buffer.from(process.env.ANDROID_KEYSTORE_BASE64.replace(/\s+/g, ''), 'base64');
+          writeFileSync(jksPath, jksBytes, { mode: 0o600 });
+
+          const esc = (v) =>
+            String(v)
+              .replace(/\\/g, '\\\\')
+              .replace(/\n/g, '\\n')
+              .replace(/\r/g, '\\r');
+
+          const props = [
+            `storeFile=${esc(jksPath)}`,
+            `storePassword=${esc(process.env.ANDROID_KEYSTORE_PASSWORD)}`,
+            `keyAlias=${esc(process.env.ANDROID_KEY_ALIAS)}`,
+            `keyPassword=${esc(process.env.ANDROID_KEY_PASSWORD)}`,
+          ].join('\n');
+          writeFileSync(propsPath, `${props}\n`, { mode: 0o600 });
+
+          writeFileSync(process.env.GITHUB_ENV, `DICE_ROLLER_KEYSTORE_PROPERTIES=${propsPath}\n`, {
+            flag: 'a',
+          });
+          EOF
+
+      - name: Build & verify signed Google Play AAB and Release APK
+        run: |
+          VERSION_CODE="$(node -e "const ep=Math.floor(Date.UTC(2026,0,1)/60000); console.log(Math.floor(Date.now()/60000)-ep)")"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          node scripts/android-gradle.mjs bundleRelease assembleRelease "-PversionCode=${VERSION_CODE}"
+
+          DELIVER_DIR="${RUNNER_TEMP}/android-deliverables"
+          ANDROID_BUILDS_DIR="${DELIVER_DIR}" node scripts/android-deliver-bundle.mjs
+          ANDROID_BUILDS_DIR="${DELIVER_DIR}" node scripts/android-deliver.mjs
+          echo "DELIVER_DIR=${DELIVER_DIR}" >> "$GITHUB_ENV"
+
+      - name: Upload signed Google Play App Bundle (.aab)
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-store-aab
+          path: ${{ env.DELIVER_DIR }}/*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload signed Release APK (.apk)
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-release-apk
+          path: ${{ env.DELIVER_DIR }}/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Wipe temporary signing keystore
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/android-keystore"
+
+  publish-google-play:
+    name: Publish AAB to Google Play
+    needs: build-android
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_play_upload) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: ${{ ((github.event_name == 'workflow_dispatch' && inputs.track == 'production') || (github.event_name != 'workflow_dispatch' && vars.PLAY_DEFAULT_TRACK == 'production')) && 'google-play-production' || 'google-play-testing' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Download signed Google Play AAB
+        uses: actions/download-artifact@v8
+        with:
+          name: play-store-aab
+          path: ./aab-artifact
+
+      - name: Upload & commit release on Google Play
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_AAB_PATH: ./aab-artifact
+          PLAY_PACKAGE_NAME: lt.zemaitija.kauliukai
+          PLAY_TRACK: ${{ github.event_name == 'workflow_dispatch' && inputs.track || vars.PLAY_DEFAULT_TRACK || 'alpha' }}
+          PLAY_RELEASE_STATUS: ${{ github.event_name == 'workflow_dispatch' && inputs.release_status || 'completed' }}
+          PLAY_ROLLOUT_FRACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.rollout_fraction || '0.2' }}
+          PLAY_RELEASE_NOTES_EN: ${{ github.event_name == 'workflow_dispatch' && inputs.release_notes_en || '' }}
+          PLAY_RELEASE_NOTES_LT: ${{ github.event_name == 'workflow_dispatch' && inputs.release_notes_lt || '' }}
+        run: |
+          node scripts/play-publish.mjs
+          {
+            echo "### Google Play Release Published"
+            echo "- **Package:** \`${PLAY_PACKAGE_NAME}\`"
+            echo "- **Track:** \`${PLAY_TRACK}\`"
+            echo "- **Status:** \`${PLAY_RELEASE_STATUS}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  attach-github-release:
+    name: Attach Signed APK & AAB to GitHub Tag Release
+    needs: build-android
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download signed AAB & APK artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: ./release-assets
+          merge-multiple: true
+          pattern: '*'
+
+      - name: Create or update GitHub Release for tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" ./release-assets/*.apk ./release-assets/*.aab --clobber
+          else
+            gh release create "${TAG_NAME}" ./release-assets/*.apk ./release-assets/*.aab \
+              --title "Žemaičių Kauliukai ${TAG_NAME}" \
+              --generate-notes
+          fi
