@@ -64,6 +64,11 @@ Android only installs a new APK as an update, keeping the roll history, when all
 2. **Every build is signed with the same key.** The release key lives outside the repo at `~/.android-keys/dice-roller/` (`release.jks` + `keystore.properties`). You can point `DICE_ROLLER_KEYSTORE_PROPERTIES` at another location. **Back this folder up.** If it is lost, no future build can update an installed copy.
 3. **`versionCode` goes up.** It is the number of minutes since 2026-01-01 UTC at build time, so each build is newer than the last. You can override it with `-PversionCode=N`.
 
+### Early Supporter Pack (Google Play Billing + 3 Web Codes)
+
+- **Starter Tier (Free):** `Antler Bone` (*Briedžio Ragas*) + the platform's default stage (`Open Table` on Android, `Oak Table` on Web), plus **3 free trial casts** across all other craft skins, `Mixed Set`, and rolling stages.
+- **Early Supporter Pack (`early_supporter_pack`, $1.99 on Google Play):** Unlocks all 8 Samogitian craft materials, `Mixed Set`, and every rolling stage via native Google Play Billing (`BillingPlugin.java`), and mints **3 single-use Web unlock codes** (`ZK-XXXX-XXXX-XXXX`) verified by offline Ed25519 receipts via [`workers/license-api/`](workers/license-api/README.md).
+
 ## CI/CD Pipeline
 
 - **CI (`.github/workflows/ci.yml`)**: Runs on every push and pull request to `main` — executes `npm ci`, TypeScript typechecking, the full Vitest fairness & physics test suite, production Vite build, and uploads the `dist/` artifact.

@@ -883,6 +883,250 @@ body {
 }
 
 /* =========================================================================
+   EARLY SUPPORTER PACK — lock badges, trial pill & unlock modal
+   ========================================================================= */
+.lock-icon {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  opacity: 0.72;
+  flex-shrink: 0;
+  margin-left: 1px;
+}
+
+#hud-root.supporter-unlocked .lock-icon {
+  display: none;
+}
+
+.trial-banner {
+  align-self: center;
+  margin-top: 8px;
+  background: linear-gradient(135deg, rgba(38, 25, 14, 0.94), rgba(24, 16, 10, 0.94));
+  border: 1px solid var(--border-bronze-bright);
+  color: var(--crit-gold);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.trial-banner:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.trial-banner.hidden {
+  display: none;
+}
+
+.supporter-cta-btn {
+  width: 100%;
+  justify-content: center;
+  background: linear-gradient(180deg, rgba(168, 107, 32, 0.34) 0%, rgba(92, 53, 14, 0.42) 100%);
+  border: 1px solid var(--border-bronze-bright);
+  color: var(--crit-gold);
+  font-family: var(--font-display);
+  letter-spacing: 0.03em;
+  padding: 8px 12px;
+}
+
+.supporter-cta-btn:hover {
+  background: linear-gradient(180deg, rgba(196, 128, 42, 0.46) 0%, rgba(112, 66, 18, 0.54) 100%);
+}
+
+#hud-root.supporter-unlocked .supporter-cta-btn {
+  background: var(--bg-bog-oak);
+  border-color: var(--border-bronze);
+  font-family: var(--font-ui);
+  letter-spacing: normal;
+}
+
+.supporter-subtitle {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin: -2px 0 10px;
+}
+
+.supporter-trial-notice {
+  background: rgba(158, 47, 35, 0.24);
+  border: 1px solid rgba(229, 172, 86, 0.55);
+  color: var(--text-flax);
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  margin-bottom: 12px;
+}
+
+.supporter-trial-notice.hidden {
+  display: none;
+}
+
+.supporter-perks {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.supporter-perks li {
+  position: relative;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--text-flax);
+}
+
+.supporter-perks li::before {
+  content: '✦';
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--crit-gold);
+}
+
+.supporter-box {
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid var(--border-bronze);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-top: 10px;
+}
+
+.supporter-box.hidden {
+  display: none;
+}
+
+.supporter-box-title {
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--crit-gold);
+  margin: 0 0 6px;
+}
+
+.supporter-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.supporter-buy-btn {
+  flex: 1 1 210px;
+  text-decoration: none;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.supporter-status {
+  font-size: 0.76rem;
+  line-height: 1.4;
+  margin-top: 8px;
+  color: var(--crit-gold);
+  min-height: 1.1em;
+}
+
+.supporter-status.error {
+  color: #f0857a;
+}
+
+.supporter-unlocked-pill {
+  background: rgba(46, 125, 64, 0.22);
+  border: 1px solid rgba(132, 214, 152, 0.48);
+  color: #c8f7d4;
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.supporter-unlocked-pill.hidden {
+  display: none;
+}
+
+.supporter-codes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.supporter-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(14, 10, 8, 0.75);
+  border: 1px solid rgba(201, 147, 75, 0.3);
+  border-radius: 6px;
+}
+
+.supporter-code-val {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--crit-gold);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.supporter-code-state {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(46, 125, 64, 0.25);
+  color: #b7f0c5;
+}
+
+.supporter-code-state.used {
+  background: rgba(150, 130, 110, 0.22);
+  color: var(--text-muted);
+}
+
+.supporter-code-input-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.supporter-code-input {
+  flex: 1 1 190px;
+  background: rgba(12, 8, 6, 0.88);
+  border: 1px solid var(--border-bronze);
+  border-radius: 6px;
+  padding: 8px 11px;
+  color: var(--text-flax);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.supporter-code-input:focus {
+  outline: none;
+  border-color: var(--border-bronze-bright);
+}
+
+/* =========================================================================
    LIGHT MODE — "Saulėta Alka" (Sunlit Samogitian Birch-Parchment & Linen)
    ========================================================================= */
 :root[data-theme='light'] {
@@ -997,6 +1241,39 @@ body {
 :root[data-theme='light'] .modal-panel {
   background: linear-gradient(180deg, #fbf6ea 0%, #ede0c7 100%);
   box-shadow: 0 18px 48px rgba(42, 28, 12, 0.38);
+}
+
+:root[data-theme='light'] .trial-banner {
+  background: linear-gradient(135deg, rgba(251, 245, 233, 0.96), rgba(238, 226, 202, 0.96));
+  box-shadow: 0 6px 16px rgba(52, 34, 16, 0.2);
+}
+
+:root[data-theme='light'] .supporter-cta-btn {
+  background: linear-gradient(180deg, rgba(226, 175, 96, 0.34) 0%, rgba(196, 138, 56, 0.28) 100%);
+}
+
+:root[data-theme='light'] .supporter-box {
+  background: rgba(112, 78, 36, 0.08);
+}
+
+:root[data-theme='light'] .supporter-code-row,
+:root[data-theme='light'] .supporter-code-input {
+  background: rgba(255, 252, 246, 0.94);
+}
+
+:root[data-theme='light'] .supporter-unlocked-pill {
+  background: rgba(46, 125, 64, 0.14);
+  border-color: rgba(46, 125, 64, 0.42);
+  color: #185730;
+}
+
+:root[data-theme='light'] .supporter-code-state {
+  background: rgba(46, 125, 64, 0.15);
+  color: #185730;
+}
+
+:root[data-theme='light'] .supporter-status.error {
+  color: #9e251b;
 }
 
 /* Two-option toggles (language, graphics): both choices visible, the active one lit */
@@ -1514,6 +1791,7 @@ summary {
 .top-bar,
 .bottom-dock,
 .shake-banner,
+.trial-banner,
 .motion-hint {
   transition:
     opacity 0.45s ease,
@@ -1535,6 +1813,7 @@ summary {
 #hud-root.roll-focus > .top-bar,
 #hud-root.roll-focus > .bottom-dock,
 #hud-root.roll-focus > .shake-banner,
+#hud-root.roll-focus > .trial-banner,
 #hud-root.roll-focus > .motion-hint {
   transition:
     opacity 0.45s ease,

@@ -1,6 +1,7 @@
 import './ui/styles.css';
 import * as THREE from 'three';
 import { BalticAudioEngine } from './audio/balticAudio';
+import { EntitlementStore, FREE_SKIN } from './entitlements/entitlementStore';
 import { InteractionController } from './input/interactionController';
 import { MotionCastController, type MotionRelease } from './input/motionCastController';
 import { canVibrate, knock, tableKnockStrength } from './input/haptics';
@@ -40,16 +41,17 @@ import {
 } from './stages/entryHop';
 import type { LaunchShot, RollingStage, ShakerRelease } from './stages/stageTypes';
 import { RollHistoryStore } from './state/rollHistory';
-import type {
-  CastMethod,
-  CollisionImpactEvent,
-  DiceMaterialSkin,
-  DicePoolCounts,
-  GraphicsMode,
-  PhysicalDieKind,
-  PoolDieType,
-  RollRecord,
-  ThemeMode,
+import {
+  DICE_SKIN_CATALOG,
+  type CastMethod,
+  type CollisionImpactEvent,
+  type DiceMaterialSkin,
+  type DicePoolCounts,
+  type GraphicsMode,
+  type PhysicalDieKind,
+  type PoolDieType,
+  type RollRecord,
+  type ThemeMode,
 } from './types';
 import { SamogitianHud } from './ui/hud';
 import { MotionHint, type MotionHintState } from './ui/motionHint';
@@ -58,6 +60,7 @@ import { HapticsControl } from './ui/hapticsControl';
 const THEME_STORAGE_KEY = 'zemaiciu_kauliukai_theme_v1';
 const GRAPHICS_STORAGE_KEY = 'zemaiciu_kauliukai_graphics_v1';
 const STAGE_STORAGE_KEY = 'zemaiciu_kauliukai_stage_v1';
+const SKIN_STORAGE_KEY = 'zemaiciu_kauliukai_skin_v1';
 const POOL_STORAGE_KEY = 'zemaiciu_kauliukai_pool_v1';
 /** Set once a how-to hint has been shown: hints never show again. */
 const HINTS_DONE_STORAGE_KEY = 'zemaiciu_kauliukai_hints_done_v1';
@@ -157,6 +160,7 @@ function computeFlightAhead(batch: PreSimulatedRollBatch): FlightAhead {
 class SamogitianDiceApp {
   private sceneManager!: SceneManager;
   private stage: RollingStage = DEFAULT_STAGE;
+  private entitlements = new EntitlementStore();
   private audio = new BalticAudioEngine();
   private historyStore = new RollHistoryStore();
   private trayShaker = new ShakerSimulator();
@@ -180,8 +184,14 @@ class SamogitianDiceApp {
   private permanentDiceCount = 0;
   private idCounter = 1;
 
-  private skin: DiceMaterialSkin = 'bone';
+  private skin: DiceMaterialSkin = FREE_SKIN;
   private useMixedSkinsForNewDice = false;
+  private openSupporterAfterRoll = false;
+  private revertedPreviewSelection: {
+    stageId: string;
+    skin: DiceMaterialSkin;
+    mixed: boolean;
+  } | null = null;
   private themeMode: ThemeMode = 'dark';
   private graphicsMode: GraphicsMode = 'visuals';
   private shakeModeActive = false;
@@ -226,15 +236,16 @@ class SamogitianDiceApp {
   private isPageHidden = false;
 
   public async init(): Promise<void> {
-    await initRapier();
+    await Promise.all([initRapier(), this.entitlements.init()]);
 
     const canvasRoot = document.getElementById('canvas-container')!;
     const hudRoot = document.getElementById('hud-root')!;
 
-    // Restore saved Theme & Graphics preferences BEFORE building SceneManager (zero wasted builds!)
+    // Restore saved Theme, Graphics, Stage & Skin preferences BEFORE building SceneManager
     this.themeMode = this.readSavedTheme();
     this.graphicsMode = this.readSavedGraphicsMode();
     this.stage = this.readInitialStage();
+    this.restoreSavedSkinPreference();
     document.documentElement.dataset.theme = this.themeMode;
     document.documentElement.dataset.graphics = this.graphicsMode;
 
@@ -262,8 +273,14 @@ class SamogitianDiceApp {
       onToggleMute: () => this.audio.toggleMute(),
       onReplayHistoryPool: (rec, autoCast) => this.replayFromHistory(rec, autoCast),
       onClearHistory: () => this.historyStore.clear(),
+      onPurchaseSupporter: () => this.entitlements.purchaseOnPlay(),
+      onRestoreSupporter: () => this.entitlements.restoreOnPlay(),
+      onRefreshWebCodes: () => this.entitlements.refreshPlayWebCodes(),
+      onRedeemWebCode: (raw) => this.entitlements.redeemCodeOnWeb(raw),
       onLayoutInsetsChange: (top, bottom) => this.sceneManager.setViewInsets(top, bottom),
     });
+
+    this.entitlements.subscribe(() => this.handleEntitlementChanged());
 
     this.interaction = new InteractionController(
       this.sceneManager.renderer.domElement,
@@ -316,6 +333,9 @@ class SamogitianDiceApp {
 
     // The pool the player last chose, or a single d20: the roll a new player needs first
     this.applyFullPool(this.readSavedPool() ?? SamogitianDiceApp.starterPool());
+    if (this.useMixedSkinsForNewDice) {
+      this.applyMixedArtisanSkins();
+    }
     this.startHintIdleWatch();
 
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
@@ -517,7 +537,12 @@ class SamogitianDiceApp {
     this.syncHud();
   }
 
-  private setSkin(skin: DiceMaterialSkin): void {
+  private setSkin(skin: DiceMaterialSkin, persist = true): void {
+    if (!this.entitlements.canSelectSkin(skin)) {
+      this.hud.openSupporterModal('manual');
+      return;
+    }
+    this.revertedPreviewSelection = null;
     this.skin = skin;
     this.useMixedSkinsForNewDice = false;
 
@@ -525,11 +550,19 @@ class SamogitianDiceApp {
       d.skin = skin;
       updateDieVisualSkin(d.visual, skin, this.graphicsMode);
     }
+    if (persist) {
+      this.saveSkinPreference(skin);
+    }
     this.sceneManager.markSceneDirty();
     this.syncHud();
   }
 
-  private applyMixedArtisanSkins(): void {
+  private applyMixedArtisanSkins(persist = true): void {
+    if (!this.entitlements.canSelectMixedSkins()) {
+      this.hud.openSupporterModal('manual');
+      return;
+    }
+    this.revertedPreviewSelection = null;
     this.useMixedSkinsForNewDice = true;
     const altCycle: DiceMaterialSkin[] = [
       'amber',
@@ -560,8 +593,101 @@ class SamogitianDiceApp {
       d.skin = chosen;
       updateDieVisualSkin(d.visual, chosen, this.graphicsMode);
     }
+    if (persist) {
+      this.saveSkinPreference('mixed');
+    }
     this.sceneManager.markSceneDirty();
     this.syncHud();
+  }
+
+  private restoreSavedSkinPreference(): void {
+    try {
+      const saved = window.localStorage.getItem(SKIN_STORAGE_KEY);
+      if (!saved) return;
+      if (saved === 'mixed') {
+        if (this.entitlements.canSelectMixedSkins()) {
+          this.useMixedSkinsForNewDice = true;
+        }
+        return;
+      }
+      if (DICE_SKIN_CATALOG.some((s) => s.id === saved)) {
+        const skin = saved as DiceMaterialSkin;
+        if (this.entitlements.canSelectSkin(skin)) {
+          this.skin = skin;
+        }
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+
+  private saveSkinPreference(value: DiceMaterialSkin | 'mixed'): void {
+    try {
+      window.localStorage.setItem(SKIN_STORAGE_KEY, value);
+    } catch {
+      // Ignore
+    }
+  }
+
+  private isCurrentlyUsingLockedContent(): boolean {
+    return this.entitlements.isUsingLockedContent({
+      stageId: this.stage.id,
+      diceSkins: this.dice.map((d) => d.skin),
+      useMixedSkins: this.useMixedSkinsForNewDice,
+    });
+  }
+
+  private revertLockedSelectionsToFree(): void {
+    const hadLockedStage = !this.entitlements.isStageFree(this.stage.id);
+    const hadLockedSkin =
+      this.useMixedSkinsForNewDice ||
+      !this.entitlements.isSkinFree(this.skin) ||
+      this.dice.some((d) => !this.entitlements.isSkinFree(d.skin));
+    if (!hadLockedStage && !hadLockedSkin) return;
+
+    const previewSnapshot = {
+      stageId: this.stage.id,
+      skin: this.skin,
+      mixed: this.useMixedSkinsForNewDice,
+    };
+
+    if (hadLockedStage && this.canSwitchStage()) {
+      this.switchStage(DEFAULT_STAGE.id, false);
+    }
+    if (hadLockedSkin) {
+      this.setSkin(FREE_SKIN, false);
+    }
+    this.revertedPreviewSelection = previewSnapshot;
+  }
+
+  private handleEntitlementChanged(): void {
+    if (this.entitlements.isUnlocked() && this.revertedPreviewSelection) {
+      const prev = this.revertedPreviewSelection;
+      this.revertedPreviewSelection = null;
+      if (prev.stageId !== this.stage.id && this.canSwitchStage()) {
+        this.switchStage(prev.stageId, true);
+      }
+      if (prev.mixed) {
+        this.applyMixedArtisanSkins(true);
+      } else if (prev.skin !== this.skin) {
+        this.setSkin(prev.skin, true);
+      }
+    }
+    this.syncHud();
+  }
+
+  private guardLockedRollStart(): boolean {
+    if (
+      !this.entitlements.isUnlocked() &&
+      this.isCurrentlyUsingLockedContent() &&
+      this.entitlements.getTrialCastsLeft() <= 0
+    ) {
+      if (this.shakeModeActive) this.stopShakeModeToTray();
+      this.revertLockedSelectionsToFree();
+      this.hud.openSupporterModal('trialEnded');
+      return false;
+    }
+    return true;
   }
 
   private readSavedTheme(): ThemeMode {
@@ -736,12 +862,16 @@ class SamogitianDiceApp {
 
   // --- Rolling stages ---
 
-  /** `?stage=<id>` wins over the saved choice; unknown ids fall back to the default stage. */
+  /** `?stage=<id>` wins over the saved choice; unknown or locked ids fall back to the default stage. */
   private readInitialStage(): RollingStage {
     const fromUrl = new URLSearchParams(window.location.search).get(STAGE_URL_PARAM);
-    if (fromUrl && AVAILABLE_STAGES.some((s) => s.id === fromUrl)) return getStage(fromUrl);
+    if (fromUrl && AVAILABLE_STAGES.some((s) => s.id === fromUrl)) {
+      const candidate = getStage(fromUrl);
+      return this.entitlements.canSelectStage(candidate.id) ? candidate : DEFAULT_STAGE;
+    }
     try {
-      return getStage(window.localStorage.getItem(STAGE_STORAGE_KEY));
+      const candidate = getStage(window.localStorage.getItem(STAGE_STORAGE_KEY));
+      return this.entitlements.canSelectStage(candidate.id) ? candidate : DEFAULT_STAGE;
     } catch {
       return DEFAULT_STAGE;
     }
@@ -761,9 +891,14 @@ class SamogitianDiceApp {
    * Switches to another rolling stage. Only allowed between rolls: leaves Shake Mode, rebuilds the
    * scene, returns every die to the new staging area (skins kept) and resets the camera.
    */
-  private switchStage(id: string): void {
+  private switchStage(id: string, persist = true): void {
     const next = getStage(id);
     if (next === this.stage || !this.canSwitchStage()) return;
+    if (!this.entitlements.canSelectStage(next.id)) {
+      this.hud.openSupporterModal('manual');
+      return;
+    }
+    this.revertedPreviewSelection = null;
     if (this.shakeModeActive) this.stopShakeModeToTray();
 
     this.stage = next;
@@ -776,10 +911,12 @@ class SamogitianDiceApp {
     this.relayoutTraySlots(); // Snaps every die straight into its new slot
     this.clearRollResult();
 
-    try {
-      window.localStorage.setItem(STAGE_STORAGE_KEY, next.id);
-    } catch {
-      // Ignore storage restrictions
+    if (persist) {
+      try {
+        window.localStorage.setItem(STAGE_STORAGE_KEY, next.id);
+      } catch {
+        // Ignore storage restrictions
+      }
     }
     const url = new URL(window.location.href);
     if (url.searchParams.has(STAGE_URL_PARAM)) {
@@ -805,6 +942,7 @@ class SamogitianDiceApp {
       this.stopShakeModeToTray();
       return;
     }
+    if (!this.guardLockedRollStart()) return;
 
     const shaker = this.stage.staging.shaker;
     if (!shaker) return; // This stage's staging area has no Shake Mode
@@ -1001,6 +1139,7 @@ class SamogitianDiceApp {
   // --- Single-Die Mouse Grab & Flick ---
 
   private startSingleDieGrab(dieId: string): void {
+    if (!this.guardLockedRollStart()) return;
     const die = this.diceById.get(dieId);
     if (!die) return;
     die.location = 'grabbed';
@@ -1082,6 +1221,7 @@ class SamogitianDiceApp {
   private launchDrawStart(): boolean {
     if (!this.stage.launcher || this.activeRoll || this.shakeModeActive) return false;
     if (this.dice.length === 0 || this.dice.some((d) => d.location === 'grabbed')) return false;
+    if (!this.guardLockedRollStart()) return false;
     this.audio.unlock();
     if (this.dice.some((d) => d.location !== 'tray')) this.returnAllToTray();
     this.clearRollResult();
@@ -1200,6 +1340,17 @@ class SamogitianDiceApp {
     tiltTrayAnim: boolean,
     launch?: LaunchShot
   ): void {
+    const trial = this.entitlements.consumeTrialCastIfLocked(this.isCurrentlyUsingLockedContent());
+    if (!trial.allowed) {
+      this.returnAllToTray();
+      this.revertLockedSelectionsToFree();
+      this.hud.openSupporterModal('trialEnded');
+      return;
+    }
+    if (trial.exhaustedNow) {
+      this.openSupporterAfterRoll = true;
+    }
+
     this.audio.unlock();
     this.noteHintActivity();
     this.hud.hideRollResult();
@@ -1325,7 +1476,16 @@ class SamogitianDiceApp {
     if (this.hudRestoreTimer !== null) window.clearTimeout(this.hudRestoreTimer);
     this.hudRestoreTimer = window.setTimeout(() => {
       this.hudRestoreTimer = null;
-      if (!this.activeRoll) this.hud.setRollFocus(false);
+      if (!this.activeRoll) {
+        this.hud.setRollFocus(false);
+        if (this.openSupporterAfterRoll) {
+          this.openSupporterAfterRoll = false;
+          if (!this.entitlements.isUnlocked()) {
+            this.revertLockedSelectionsToFree();
+            this.hud.openSupporterModal('trialEnded');
+          }
+        }
+      }
     }, HUD_RESTORE_DELAY_MS);
   }
 
@@ -1390,6 +1550,8 @@ class SamogitianDiceApp {
         this.dice.some((d) => d.location === 'tray'),
       canSwitchStage: !this.activeRoll,
       cameraPreset: this.sceneManager.getCameraPreset(),
+      entitlement: this.entitlements.getSnapshot(),
+      usingLockedContent: this.isCurrentlyUsingLockedContent(),
     });
   }
 

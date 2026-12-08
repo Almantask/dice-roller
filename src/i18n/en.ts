@@ -124,6 +124,63 @@ export const EN = {
   'md.colBreakdown': 'Breakdown',
   'md.colTotal': 'Total',
   'md.colDigest': 'CSPRNG Digest',
+
+  'supporter.ctaLocked': '✦ Early Supporter Pack — {price}',
+  'supporter.ctaUnlockedNative': '✦ Early Supporter · 3 Web Codes',
+  'supporter.ctaUnlockedWeb': '✦ Early Supporter Unlocked',
+  'supporter.ctaTitle': 'Unlock all Samogitian craft skins, rolling stages, and 3 Web codes',
+  'supporter.trialPill': '✦ Preview · {left}/{total} free trial casts left · Unlock ({price})',
+  'supporter.title': 'Early Supporter Pack',
+  'supporter.subtitle': 'One-time unlock · No ads · No subscriptions',
+  'supporter.trialEndedNotice':
+    'You have used all {total} free trial casts. Unlock the Early Supporter Pack to keep rolling with every craft material and contraption.',
+  'supporter.perkSkins':
+    'All 8 Samogitian craft materials (Baltic Amber, Royal White Amber, Silver & Niello, Bog Iron, Sacred Oak, Žaltys Stone, Crimson Horn, Antler Bone) + Mixed Set',
+  'supporter.perkStages':
+    'Every 3D physics rolling stage (Dice Tower, Trebuchet, and all platform tables)',
+  'supporter.perkCodes':
+    'Includes 3 single-use Web unlock codes for your computer browsers or D&D tablemates',
+  'supporter.buyBtn': 'Unlock Everything — {price}',
+  'supporter.buying': 'Opening Google Play…',
+  'supporter.restoreBtn': 'Restore Purchase',
+  'supporter.restoring': 'Checking Google Play…',
+  'supporter.statusPending': 'Payment is pending in Google Play. It will unlock automatically once confirmed.',
+  'supporter.statusCancelled': 'Purchase cancelled.',
+  'supporter.statusUnavailable':
+    'Google Play Billing is unavailable on this build. Install from Google Play to purchase.',
+  'supporter.statusError': 'Could not complete Google Play request. Please try again.',
+  'supporter.statusRestoreNone': 'No previous Early Supporter purchase found on this Google account.',
+  'supporter.statusRestored': 'Purchase restored — everything is unlocked!',
+  'supporter.unlockedBadge': '✦ Early Supporter Unlocked — Thank you for supporting the craft!',
+  'supporter.codesHeading': 'Your 3 Web Unlock Codes',
+  'supporter.codesHint':
+    'Enter any code below on the Web version to permanently unlock a browser for yourself or a D&D friend (1 browser per code).',
+  'supporter.codeUnused': 'Unused',
+  'supporter.codeRedeemed': 'Used',
+  'supporter.codeCopy': 'Copy',
+  'supporter.codeCopied': 'Copied!',
+  'supporter.codesRefresh': 'Load / Refresh 3 Web Codes',
+  'supporter.codesLoading': 'Loading Web codes…',
+  'supporter.codesOfflineHint':
+    'Connect to the internet and tap above to fetch your 3 Web unlock codes.',
+  'supporter.webRedeemHeading': 'Redeem a Web Unlock Code',
+  'supporter.webRedeemHint':
+    'Bought the Early Supporter Pack on Google Play? Enter one of your 3 Web codes to unlock this browser forever.',
+  'supporter.webCodePlaceholder': 'ZK-XXXX-XXXX-XXXX',
+  'supporter.webCodeAria': 'Web Unlock Code',
+  'supporter.webActivateBtn': 'Activate Code',
+  'supporter.webActivating': 'Verifying…',
+  'supporter.webErrFormat': 'Enter a valid 12-character code (e.g. ZK-XXXX-XXXX-XXXX).',
+  'supporter.webErrInvalid': 'Code not recognized. Check for typos and try again.',
+  'supporter.webErrUsed': 'This code has already been used on another browser.',
+  'supporter.webErrUnconfigured': 'Code redemption service is not reachable yet. Please try again later.',
+  'supporter.webErrNetwork': 'Network error while verifying code. Check your connection and retry.',
+  'supporter.webSuccess': 'Code activated — every skin and rolling stage is now unlocked!',
+  'supporter.webPlayHeading': 'Get the Early Supporter Pack ({price})',
+  'supporter.webPlayBody':
+    'Purchase once in the Android app on Google Play to unlock phone motion-shake casting plus 3 Web unlock codes.',
+  'supporter.webPlayBtn': 'Get on Google Play — {price}',
+  'supporter.webActivatedCode': 'Activated Web code: {code}',
 } as const;
 
 export type MessageKey = keyof typeof EN;

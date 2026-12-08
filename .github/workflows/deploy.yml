@@ -46,6 +46,8 @@ jobs:
       - name: Build production bundle for Pages
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_LICENSE_API_URL: ${{ vars.VITE_LICENSE_API_URL }}
+          VITE_LICENSE_PUBLIC_KEY: ${{ vars.VITE_LICENSE_PUBLIC_KEY }}
         run: npm run build
 
       - name: Upload Pages artifact

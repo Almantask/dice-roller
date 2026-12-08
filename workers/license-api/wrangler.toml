@@ -1,0 +1,14 @@
+name = "zemaiciu-kauliukai-license"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+ANDROID_PACKAGE_NAME = "lt.zemaitija.kauliukai"
+ALLOWED_ORIGIN = "*"
+
+# Create the KV namespace once with:
+#   npx wrangler kv namespace create LICENSE_KV
+# Then paste the returned id below:
+[[kv_namespaces]]
+binding = "LICENSE_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"

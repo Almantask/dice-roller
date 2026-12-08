@@ -129,6 +129,63 @@ export const LT: Messages = {
   'md.colBreakdown': 'Išskaidymas',
   'md.colTotal': 'Iš viso',
   'md.colDigest': 'CSPRNG santrauka',
+
+  'supporter.ctaLocked': '✦ Ankstyvojo rėmėjo rinkinys — {price}',
+  'supporter.ctaUnlockedNative': '✦ Rėmėjas · 3 naršyklės kodai',
+  'supporter.ctaUnlockedWeb': '✦ Ankstyvojo rėmėjo rinkinys aktyvus',
+  'supporter.ctaTitle': 'Atrakinti visas žemaitiškas medžiagas, metimo vietas ir 3 naršyklės kodus',
+  'supporter.trialPill': '✦ Peržiūra · liko {left}/{total} bandomieji metimai · Atrakinti ({price})',
+  'supporter.title': 'Ankstyvojo rėmėjo rinkinys',
+  'supporter.subtitle': 'Vienkartinis atrakinimas · Jokių reklamų · Jokių prenumeratų',
+  'supporter.trialEndedNotice':
+    'Išnaudojote visus {total} nemokamus bandomuosius metimus. Atrakinkite ankstyvojo rėmėjo rinkinį, kad galėtumėte neribotai mesti visomis medžiagomis ir įrenginiais.',
+  'supporter.perkSkins':
+    'Visos 8 žemaitiškos medžiagos (Baltijos gintaras, karališkasis gintaras, sidabras, pelkių geležis, šventasis ąžuolas, žalčio akmuo, dažytas ragas, briedžio ragas) ir mišrus rinkinys',
+  'supporter.perkStages':
+    'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas ir visi platformos stalai)',
+  'supporter.perkCodes':
+    'Pridedami 3 vienkartiniai naršyklės atrakinimo kodai jūsų kompiuteriui ar D&D bendražygiams',
+  'supporter.buyBtn': 'Atrakinti viską — {price}',
+  'supporter.buying': 'Atveriama „Google Play“…',
+  'supporter.restoreBtn': 'Atkurti pirkimą',
+  'supporter.restoring': 'Tikrinama „Google Play“…',
+  'supporter.statusPending': 'Mokėjimas „Google Play“ dar vykdomas. Patvirtinus bus atrakinta automatiškai.',
+  'supporter.statusCancelled': 'Pirkimas atšauktas.',
+  'supporter.statusUnavailable':
+    'Šioje versijoje „Google Play“ atsiskaitymas nepasiekiamas. Norėdami įsigyti, įdiekite iš „Google Play“.',
+  'supporter.statusError': 'Nepavyko užbaigti „Google Play“ užklausos. Bandykite dar kartą.',
+  'supporter.statusRestoreNone': 'Šioje „Google“ paskyroje ankstesnio rėmėjo pirkimo nerasta.',
+  'supporter.statusRestored': 'Pirkimas atkurtas — viskas atrakinta!',
+  'supporter.unlockedBadge': '✦ Ankstyvojo rėmėjo rinkinys atrakintas — ačiū už paramą!',
+  'supporter.codesHeading': 'Jūsų 3 naršyklės atrakinimo kodai',
+  'supporter.codesHint':
+    'Įveskite bet kurį iš šių kodų internetinėje versijoje, kad visam laikui atrakintumėte naršyklę sau ar D&D draugui (1 kodas — 1 naršyklei).',
+  'supporter.codeUnused': 'Nenaudotas',
+  'supporter.codeRedeemed': 'Panaudotas',
+  'supporter.codeCopy': 'Kopijuoti',
+  'supporter.codeCopied': 'Nukopijuota!',
+  'supporter.codesRefresh': 'Įkelti / atnaujinti 3 kodus',
+  'supporter.codesLoading': 'Įkeliami naršyklės kodai…',
+  'supporter.codesOfflineHint':
+    'Prisijunkite prie interneto ir bakstelėkite viršuje, kad gautumėte savo 3 naršyklės kodus.',
+  'supporter.webRedeemHeading': 'Aktyvuoti naršyklės atrakinimo kodą',
+  'supporter.webRedeemHint':
+    'Įsigijote ankstyvojo rėmėjo rinkinį „Google Play“? Įveskite vieną iš savo 3 kodų ir atrakinkite šią naršyklę visam laikui.',
+  'supporter.webCodePlaceholder': 'ZK-XXXX-XXXX-XXXX',
+  'supporter.webCodeAria': 'Naršyklės atrakinimo kodas',
+  'supporter.webActivateBtn': 'Aktyvuoti kodą',
+  'supporter.webActivating': 'Tikrinama…',
+  'supporter.webErrFormat': 'Įveskite tinkamą 12 simbolių kodą (pvz., ZK-XXXX-XXXX-XXXX).',
+  'supporter.webErrInvalid': 'Kodas neatpažintas. Patikrinkite, ar nėra klaidų, ir bandykite vėl.',
+  'supporter.webErrUsed': 'Šis kodas jau panaudotas kitoje naršyklėje.',
+  'supporter.webErrUnconfigured': 'Kodų patikros paslauga dar nepasiekiama. Bandykite vėliau.',
+  'supporter.webErrNetwork': 'Tinklo klaida tikrinant kodą. Patikrinkite ryšį ir bandykite vėl.',
+  'supporter.webSuccess': 'Kodas aktyvuotas — visos medžiagos ir metimo vietos atrakintos!',
+  'supporter.webPlayHeading': 'Įsigykite ankstyvojo rėmėjo rinkinį ({price})',
+  'supporter.webPlayBody':
+    'Įsigykite vieną kartą „Android“ programėlėje per „Google Play“ ir gaukite metimą judinant telefoną bei 3 naršyklės atrakinimo kodus.',
+  'supporter.webPlayBtn': 'Gauti iš „Google Play“ — {price}',
+  'supporter.webActivatedCode': 'Aktyvuotas naršyklės kodas: {code}',
 };
 
 /**
