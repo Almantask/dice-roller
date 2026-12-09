@@ -34,7 +34,8 @@ A 3D rigid-body physics Dungeons & Dragons polyhedral dice roller themed around 
 npm install
 npm run dev       # Launch local Vite dev server
 npm run typecheck # Run strict TypeScript check
-npm test          # Run CSPRNG chi-squared, SO(3) symmetry, anti-gaming & history test suites
+npm test          # Run CSPRNG chi-squared, SO(3) symmetry, anti-gaming & entitlement unit suites
+npm run test:e2e  # Run Playwright Chromium E2E suite (3D rolling, trial casts, Play Billing & 3 Web codes)
 npm run build     # Type-check and build production bundle
 ```
 

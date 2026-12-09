@@ -1,4 +1,4 @@
-import { isNativeApp } from '../stages/registry';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { EARLY_SUPPORTER_PRODUCT_ID } from './receiptVerifier';
 
 export const FALLBACK_PRICE_LABEL = '$1.99';
@@ -44,11 +44,11 @@ export interface NativeBillingPlugin {
   }>;
 }
 
+const RegisteredBillingPlugin = registerPlugin<NativeBillingPlugin>('Billing');
+
 function getNativeBillingPlugin(): NativeBillingPlugin | null {
-  if (!isNativeApp() || typeof window === 'undefined') return null;
-  const cap = (window as unknown as { Capacitor?: { Plugins?: { Billing?: NativeBillingPlugin } } })
-    .Capacitor;
-  return cap?.Plugins?.Billing ?? null;
+  if (!Capacitor.isNativePlatform()) return null;
+  return RegisteredBillingPlugin;
 }
 
 export class PlayBillingBridge {

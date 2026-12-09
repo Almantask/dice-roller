@@ -1,9 +1,13 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig } from 'vitest/config';
+import { loadEnv } from 'vite';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
   return {
     base: env.VITE_BASE_PATH || './',
+    test: {
+      include: ['tests/**/*.test.ts'],
+    },
     server: {
       port: 5173,
       strictPort: false,

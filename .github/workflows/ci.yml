@@ -27,7 +27,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -38,6 +38,12 @@ jobs:
 
       - name: Run unit, CSPRNG fairness & anti-gaming physics tests
         run: npm test
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright browser E2E tests (core rolling & payments)
+        run: npm run test:e2e
 
       - name: Build production bundle
         run: npm run build

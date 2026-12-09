@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .vite/
+test-results/
+playwright-report/
 *.local
 .claude/worktrees/
 .claude/settings.local.json
