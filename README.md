@@ -32,11 +32,12 @@ A 3D rigid-body physics Dungeons & Dragons polyhedral dice roller themed around 
 
 ```bash
 npm install
-npm run dev       # Launch local Vite dev server
+npm run dev       # Launch local Vite dev server (VITE_REQUIRE_UNLOCK=false, all unlocked)
 npm run typecheck # Run strict TypeScript check
 npm test          # Run CSPRNG chi-squared, SO(3) symmetry, anti-gaming & entitlement unit suites
 npm run test:e2e  # Run Playwright Chromium E2E suite (3D rolling, trial casts, Play Billing & 3 Web codes)
-npm run build     # Type-check and build production bundle
+npm run build:dev # Type-check and build dev bundle (VITE_REQUIRE_UNLOCK=false, all unlocked)
+npm run build     # Type-check and build production bundle (VITE_REQUIRE_UNLOCK=true)
 ```
 
 ## Android App (motion casting)
@@ -50,10 +51,11 @@ The same app, with the same Rapier physics and CSPRNG fairness, ships as an Andr
 - The app offers three stages: the **Open Table**, the **Dice Tower** (*Pilies Bokštas*) and the finger-drawn **Trebuchet** (*Trebušetas*). The website keeps all of them.
 
 ```bash
-npm run android:release   # web build → cap sync → signed release APK
-npm run android:build     # the same, then copy the APK to C:\Android Builds (or ANDROID_BUILDS_DIR)
-npm run android:bundle    # web build → cap sync → signed Google Play App Bundle (.aab) in C:\Android Builds
-npm run android:open      # open the project in Android Studio
+npm run android:build      # dev web build (all unlocked) → cap sync → signed APK in C:\Android Builds
+npm run android:build:prod # prod web build (unlock enabled) → cap sync → signed APK in C:\Android Builds
+npm run android:release    # prod web build (unlock enabled) → cap sync → signed release APK
+npm run android:bundle     # prod web build (unlock enabled) → cap sync → signed Google Play App Bundle (.aab) in C:\Android Builds
+npm run android:open       # open the project in Android Studio
 ```
 
 The APK is written to `android/app/build/outputs/apk/release/app-release.apk`. The build uses Android Studio's bundled JDK automatically when `JAVA_HOME` is older than Java 17.
@@ -70,6 +72,7 @@ Android only installs a new APK as an update, keeping the roll history, when all
 
 - **Starter Tier (Free):** `Antler Bone` (*Briedžio Ragas*) + the platform's default stage (`Open Table` on Android, `Oak Table` on Web), plus **3 free trial casts** across all other craft skins, `Mixed Set`, and rolling stages.
 - **Early Supporter Pack (`early_supporter_pack`, $1.99 on Google Play):** Unlocks all 8 Samogitian craft materials, `Mixed Set`, and every rolling stage via native Google Play Billing (`BillingPlugin.java`), and mints **3 single-use Web unlock codes** (`ZK-XXXX-XXXX-XXXX`) verified by offline Ed25519 receipts via [`workers/license-api/`](workers/license-api/README.md).
+- **Dev vs Prod Configuration (`VITE_REQUIRE_UNLOCK`):** Controlled by `VITE_REQUIRE_UNLOCK` (`.env.development` sets `false` so `npm run dev`, `npm run build:dev`, and local `npm run android:build` unlock all stages and skins; `.env.production` and the GitHub Pages / Google Play release workflows set `true` so production releases enforce unlock gating).
 
 ## CI/CD Pipeline
 

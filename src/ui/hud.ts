@@ -180,6 +180,7 @@ export class SamogitianHud {
   private fairnessModalEl!: HTMLElement;
   private auditOutputEl!: HTMLElement;
   private supporterModalEl!: HTMLElement;
+  private supporterSectionEl!: HTMLElement;
   private supporterCtaBtnEl!: HTMLButtonElement;
   private trialBannerEl!: HTMLButtonElement;
   private supporterTrialNoticeEl!: HTMLElement;
@@ -316,7 +317,7 @@ export class SamogitianHud {
           </div>
           <button class="icon-btn settings-toggle" id="btn-settings" aria-expanded="false" aria-controls="settings-panel" data-i18n="settings.open" data-i18n-title="settings.title"></button>
           <div class="settings-panel" id="settings-panel">
-            <div class="settings-section">
+            <div class="settings-section" id="supporter-settings-section">
               <button type="button" class="icon-btn supporter-cta-btn" id="btn-supporter-cta" data-i18n-title="supporter.ctaTitle"></button>
             </div>
             <div class="settings-section">
@@ -521,6 +522,7 @@ export class SamogitianHud {
     this.fairnessModalEl = this.root.querySelector('#fairness-modal')!;
     this.auditOutputEl = this.root.querySelector('#audit-output')!;
     this.supporterModalEl = this.root.querySelector('#supporter-modal')!;
+    this.supporterSectionEl = this.root.querySelector('#supporter-settings-section')!;
     this.supporterCtaBtnEl = this.root.querySelector('#btn-supporter-cta')!;
     this.trialBannerEl = this.root.querySelector('#trial-banner')!;
     this.supporterTrialNoticeEl = this.root.querySelector('#supporter-trial-notice')!;
@@ -824,11 +826,12 @@ export class SamogitianHud {
     const ent = vm.entitlement;
 
     this.root.classList.toggle('supporter-unlocked', ent.unlocked);
+    this.supporterSectionEl.style.display = ent.requireUnlock ? '' : 'none';
     this.supporterCtaBtnEl.textContent = ent.unlocked
       ? t(ent.isNative ? 'supporter.ctaUnlockedNative' : 'supporter.ctaUnlockedWeb')
       : t('supporter.ctaLocked', { price: ent.priceLabel });
 
-    const showTrialBanner = !ent.unlocked && vm.usingLockedContent && ent.trialCastsLeft > 0;
+    const showTrialBanner = ent.requireUnlock && !ent.unlocked && vm.usingLockedContent && ent.trialCastsLeft > 0;
     this.trialBannerEl.classList.toggle('hidden', !showTrialBanner);
     if (showTrialBanner) {
       this.trialBannerEl.textContent = t('supporter.trialPill', {

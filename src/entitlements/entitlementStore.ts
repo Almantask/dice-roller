@@ -27,6 +27,8 @@ interface StoredEntitlementRecord {
 
 export interface EntitlementSnapshot {
   unlocked: boolean;
+  /** False when `VITE_REQUIRE_UNLOCK` is disabled (dev builds): all content is open and paywall UI is hidden. */
+  requireUnlock: boolean;
   source: 'play' | 'code' | null;
   trialCastsLeft: number;
   priceLabel: string;
@@ -40,9 +42,37 @@ export interface EntitlementStoreOptions {
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   isNative?: boolean;
   defaultStageId?: string;
+  /** Override whether unlock gating is enforced; defaults to `configuredRequireUnlock()`. */
+  requireUnlock?: boolean;
   billing?: PlayBillingBridge;
   apiClient?: LicenseApiClient;
   publicKeyB64Url?: string;
+}
+
+/** Parses a boolean env/config value (`'true'`/`'1'`/`'yes'` vs `'false'`/`'0'`/`'no'`). */
+export function parseRequireUnlockFlag(raw: unknown, fallback = true): boolean {
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1' || normalized === 'yes') return true;
+    if (normalized === 'false' || normalized === '0' || normalized === 'no') return false;
+  }
+  return fallback;
+}
+
+/**
+ * Reads `VITE_REQUIRE_UNLOCK` from Vite's build environment.
+ * When explicitly set, that value wins; otherwise disabled in `development` mode and enabled in
+ * `production` (and Vitest `test`) builds.
+ */
+export function configuredRequireUnlock(
+  env: Record<string, unknown> | undefined = (import.meta as unknown as { env?: Record<string, unknown> }).env
+): boolean {
+  const modeFallback = env?.MODE === 'development' ? false : true;
+  if (!env) return modeFallback;
+  const raw = env.VITE_REQUIRE_UNLOCK;
+  if (raw === undefined || raw === null || raw === '') return modeFallback;
+  return parseRequireUnlockFlag(raw, modeFallback);
 }
 
 function defaultStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
@@ -70,6 +100,7 @@ export class EntitlementStore {
   private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
   private readonly nativePlatform: boolean;
   private readonly defaultStageId: string;
+  private readonly requireUnlock: boolean;
   private readonly billing: PlayBillingBridge;
   private readonly apiClient: LicenseApiClient;
   private readonly publicKeyOverride?: string;
@@ -89,13 +120,18 @@ export class EntitlementStore {
     this.storage = opts.storage !== undefined ? opts.storage : defaultStorage();
     this.nativePlatform = opts.isNative ?? isNativeApp();
     this.defaultStageId = opts.defaultStageId ?? DEFAULT_STAGE.id;
+    this.requireUnlock = opts.requireUnlock ?? configuredRequireUnlock();
     this.billing = opts.billing ?? new PlayBillingBridge();
     this.apiClient = opts.apiClient ?? new LicenseApiClient();
     this.publicKeyOverride = opts.publicKeyB64Url;
 
     this.deviceId = this.loadOrCreateDeviceId();
     this.trialCastsLeft = this.loadTrialCasts();
-    this.loadStoredRecordSync();
+    if (this.requireUnlock) {
+      this.loadStoredRecordSync();
+    } else {
+      this.unlocked = true;
+    }
   }
 
   public subscribe(listener: () => void): () => void {
@@ -109,7 +145,8 @@ export class EntitlementStore {
 
   public getSnapshot(): EntitlementSnapshot {
     return {
-      unlocked: this.unlocked,
+      unlocked: this.isUnlocked(),
+      requireUnlock: this.requireUnlock,
       source: this.source,
       trialCastsLeft: this.trialCastsLeft,
       priceLabel: this.priceLabel,
@@ -120,8 +157,12 @@ export class EntitlementStore {
     };
   }
 
+  public isUnlockRequired(): boolean {
+    return this.requireUnlock;
+  }
+
   public isUnlocked(): boolean {
-    return this.unlocked;
+    return !this.requireUnlock || this.unlocked;
   }
 
   public getTrialCastsLeft(): number {
@@ -133,23 +174,23 @@ export class EntitlementStore {
   }
 
   public isSkinFree(skin: DiceMaterialSkin): boolean {
-    return skin === FREE_SKIN;
+    return !this.requireUnlock || skin === FREE_SKIN;
   }
 
   public isStageFree(stageId: string): boolean {
-    return stageId === this.defaultStageId;
+    return !this.requireUnlock || stageId === this.defaultStageId;
   }
 
   public canSelectSkin(skin: DiceMaterialSkin): boolean {
-    return this.unlocked || this.isSkinFree(skin) || this.trialCastsLeft > 0;
+    return this.isUnlocked() || this.isSkinFree(skin) || this.trialCastsLeft > 0;
   }
 
   public canSelectMixedSkins(): boolean {
-    return this.unlocked || this.trialCastsLeft > 0;
+    return this.isUnlocked() || this.trialCastsLeft > 0;
   }
 
   public canSelectStage(stageId: string): boolean {
-    return this.unlocked || this.isStageFree(stageId) || this.trialCastsLeft > 0;
+    return this.isUnlocked() || this.isStageFree(stageId) || this.trialCastsLeft > 0;
   }
 
   public isUsingLockedContent(params: {
@@ -157,6 +198,7 @@ export class EntitlementStore {
     diceSkins: Iterable<DiceMaterialSkin>;
     useMixedSkins: boolean;
   }): boolean {
+    if (!this.requireUnlock) return false;
     if (!this.isStageFree(params.stageId)) return true;
     if (params.useMixedSkins) return true;
     for (const skin of params.diceSkins) {
@@ -167,9 +209,13 @@ export class EntitlementStore {
 
   /**
    * Verifies stored Web Ed25519 receipt or refreshes Google Play ownership & localized price.
-   * Safe to `await` alongside `initRapier()` at startup.
+   * Safe to `await` alongside `initRapier()` at startup. No-op when unlock gating is disabled.
    */
   public async init(): Promise<void> {
+    if (!this.requireUnlock) {
+      this.unlocked = true;
+      return;
+    }
     if (this.nativePlatform) {
       const [info, restored] = await Promise.all([
         this.billing.getProductInfo(),
@@ -230,7 +276,7 @@ export class EntitlementStore {
     remaining: number;
     exhaustedNow: boolean;
   } {
-    if (this.unlocked || !usingLocked) {
+    if (this.isUnlocked() || !usingLocked) {
       return {
         allowed: true,
         consumed: false,

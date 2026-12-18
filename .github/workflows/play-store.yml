@@ -94,6 +94,7 @@ jobs:
 
       - name: Build production web bundle & sync Capacitor Android
         env:
+          VITE_REQUIRE_UNLOCK: 'true'
           VITE_LICENSE_API_URL: ${{ vars.VITE_LICENSE_API_URL }}
           VITE_LICENSE_PUBLIC_KEY: ${{ vars.VITE_LICENSE_PUBLIC_KEY }}
         run: |

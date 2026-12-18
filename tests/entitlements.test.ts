@@ -4,6 +4,8 @@ import {
   EntitlementStore,
   FREE_SKIN,
   INITIAL_TRIAL_CASTS,
+  configuredRequireUnlock,
+  parseRequireUnlockFlag,
 } from '../src/entitlements/entitlementStore';
 import { LicenseApiClient } from '../src/entitlements/licenseApiClient';
 import {
@@ -330,5 +332,70 @@ describe('Early Supporter entitlements & 3-code license flow', () => {
 
     await androidStore.refreshPlayWebCodes();
     expect(androidStore.getSnapshot().claimedCodes.every((c) => c.redeemed)).toBe(true);
+  });
+
+  it('parses VITE_REQUIRE_UNLOCK configuration cleanly for dev vs prod builds', () => {
+    expect(parseRequireUnlockFlag('true')).toBe(true);
+    expect(parseRequireUnlockFlag('TRUE')).toBe(true);
+    expect(parseRequireUnlockFlag('1')).toBe(true);
+    expect(parseRequireUnlockFlag('false')).toBe(false);
+    expect(parseRequireUnlockFlag('0')).toBe(false);
+    expect(parseRequireUnlockFlag(false)).toBe(false);
+    expect(parseRequireUnlockFlag(true)).toBe(true);
+    expect(parseRequireUnlockFlag('', false)).toBe(false);
+    expect(parseRequireUnlockFlag(undefined, true)).toBe(true);
+
+    expect(configuredRequireUnlock({ MODE: 'development' })).toBe(false);
+    expect(configuredRequireUnlock({ MODE: 'development', VITE_REQUIRE_UNLOCK: 'false' })).toBe(false);
+    expect(configuredRequireUnlock({ MODE: 'development', VITE_REQUIRE_UNLOCK: 'true' })).toBe(true);
+    expect(configuredRequireUnlock({ MODE: 'production' })).toBe(true);
+    expect(configuredRequireUnlock({ MODE: 'production', VITE_REQUIRE_UNLOCK: 'true' })).toBe(true);
+    expect(configuredRequireUnlock({ MODE: 'production', VITE_REQUIRE_UNLOCK: 'false' })).toBe(false);
+  });
+
+  it('unlocks all stages, skins, and mixed sets with zero trial consumption when requireUnlock is false (dev builds)', async () => {
+    const storage = new MemoryStorage();
+    // Simulate a browser that previously hit 0 trial casts and holds an unverified receipt
+    storage.setItem('zemaiciu_kauliukai_trial_casts_v1', '0');
+    storage.setItem(
+      'zemaiciu_kauliukai_entitlement_v1',
+      JSON.stringify({ source: 'code', code: 'ZK-2345-6789-ABCD', receipt: 'kept-until-prod' })
+    );
+
+    const store = new EntitlementStore({
+      storage,
+      isNative: false,
+      defaultStageId: 'oak-table',
+      requireUnlock: false,
+    });
+    await store.init();
+
+    expect(store.isUnlockRequired()).toBe(false);
+    expect(store.isUnlocked()).toBe(true);
+    expect(store.getSnapshot().requireUnlock).toBe(false);
+    expect(store.getSnapshot().unlocked).toBe(true);
+
+    // Every stage, skin, and Mixed Set is freely selectable even with 0 trial casts remaining
+    expect(store.isStageFree('pinball')).toBe(true);
+    expect(store.isStageFree('trebuchet')).toBe(true);
+    expect(store.canSelectStage('pinball')).toBe(true);
+    expect(store.canSelectSkin('amber')).toBe(true);
+    expect(store.canSelectMixedSkins()).toBe(true);
+
+    const usingLocked = store.isUsingLockedContent({
+      stageId: 'pinball',
+      diceSkins: ['amber', 'crimson_horn'],
+      useMixedSkins: true,
+    });
+    expect(usingLocked).toBe(false);
+
+    // Never blocks rolls or alters trial count / stored prod entitlement records
+    expect(store.consumeTrialCastIfLocked(true)).toEqual({
+      allowed: true,
+      consumed: false,
+      remaining: 0,
+      exhaustedNow: false,
+    });
+    expect(storage.getItem('zemaiciu_kauliukai_entitlement_v1')).toContain('kept-until-prod');
   });
 });

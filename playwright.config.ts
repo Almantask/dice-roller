@@ -53,6 +53,7 @@ export default defineConfig({
     timeout: 30_000,
     env: {
       ...process.env,
+      VITE_REQUIRE_UNLOCK: 'true',
       VITE_LICENSE_API_URL: process.env.VITE_LICENSE_API_URL!,
       VITE_LICENSE_PUBLIC_KEY: process.env.VITE_LICENSE_PUBLIC_KEY!,
     },
