@@ -159,6 +159,13 @@ export interface StagePhysics {
    * exactly from the same clock.
    */
   kinematicScript?: StageKinematicScript;
+  /**
+   * An extra acceleration field (a whirlpool's swirl, a planet's pull) on top of gravity. Called
+   * every step for each moving die with its position and velocity `tSec` into the batch; writes
+   * the acceleration into `out` and returns true, or returns false where there is none. Pure and
+   * deterministic: the same inputs always give the same field.
+   */
+  accelerationAt?(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean;
 }
 
 export interface StageKinematicBody {

@@ -224,4 +224,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Pasiųskite kauliukus į perpjautą požemį: pro siūbuojantį taraną, pro girgždančias duris, lataku žemyn ir per griuvėsius į lobių menę, kur atsidaro skrynia.',
   'garden-path':
     'Kauliukai nukrenta į šaltinį ant daržo kalnelio ir rieda vingiuotu upeliu pro moliūgus, kopūstus ir po lieptu į pintą derliaus krepšį.',
+  'kraken':
+    'Kauliukai užkraunami ant laivo, kurį blaško audros bangos: jie nuslysta nuo laivagalio į sūkurį, kuris juos apsuka ir išspjauna ant kapitono jūrlapio.',
 };

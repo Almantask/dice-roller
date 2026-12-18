@@ -68,6 +68,8 @@ export interface PreSimulatedRollBatch {
 
 const TEMP_POS = new THREE.Vector3();
 const TEMP_POS_B = new THREE.Vector3();
+const TEMP_VEL = new THREE.Vector3();
+const TEMP_ACC = new THREE.Vector3();
 const TEMP_QUAT_A = new THREE.Quaternion();
 const TEMP_QUAT_B = new THREE.Quaternion();
 const TEMP_QUAT_OFFSET = new THREE.Quaternion();
@@ -214,6 +216,7 @@ export function simulateFairRollBatch(
 
     // Scripted kinematic apparatus (no current stage uses one): posed from the same clock as playback
     const script = physics.kinematicScript;
+    const accelerationAt = physics.accelerationAt?.bind(physics);
     const kinematicBodies: RAPIER.RigidBody[] = [];
     const scriptEndSec = script ? script.durationSec(dieCount) : 0;
     if (script) {
@@ -284,6 +287,15 @@ export function simulateFairRollBatch(
         const r = b.rotation();
         const lv = b.linvel();
         const av = b.angvel();
+
+        if (accelerationAt) {
+          TEMP_POS_B.set(p.x, p.y, p.z);
+          TEMP_VEL.set(lv.x, lv.y, lv.z);
+          if (accelerationAt(TEMP_POS_B, TEMP_VEL, simTime, TEMP_ACC)) {
+            const k = b.mass() * PHYSICS_DT;
+            b.applyImpulse({ x: TEMP_ACC.x * k, y: TEMP_ACC.y * k, z: TEMP_ACC.z * k }, true);
+          }
+        }
 
         pb[pOff] = p.x;
         pb[pOff + 1] = p.y;

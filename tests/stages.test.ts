@@ -18,6 +18,7 @@ import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
 import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
 
 import { GARDEN_PATH_STAGE } from '../src/stages/gardenPath';
+import { KRAKEN_STAGE } from '../src/stages/kraken';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -36,7 +37,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken']);
   });
 });
 
@@ -438,4 +439,45 @@ describe('Garden path (Daržų Takelis)', () => {
       expectAllSettled(stage, specs);
     }
   }, 60_000);
+});
+
+describe("Kraken's maelstrom (Audros Sūkurys)", () => {
+  const stage = KRAKEN_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  it('slides a full 30-die cargo off the pitching deck, through the whirlpool and onto the chart', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `kraken-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    expectAllSettled(stage, specs);
+  }, 90_000);
+
+  it('carries a single die through the whirlpool without it circling for ever', () => {
+    for (let k = 0; k < 4; k++) {
+      const specs: DieThrowSpec[] = [
+        { id: `kraken-one-${k}`, kind: KINDS[k]!, startPos: stage.castStartPositionInto(0, 1, new THREE.Vector3()), startVisualQuat: new THREE.Quaternion() },
+      ];
+      expectAllSettled(stage, specs);
+    }
+  }, 60_000);
+
+  it('lays the deck back at its resting tilt once the swell has passed, the same every replay', () => {
+    expectScriptRestsAndReplays(stage);
+  });
+
+  it('only swirls dice inside the whirlpool', () => {
+    const out = new THREE.Vector3();
+    const still = new THREE.Vector3();
+    const accel = stage.physics.accelerationAt!;
+    expect(accel(new THREE.Vector3(3, 4, -5.6), still, 0, out)).toBe(true);
+    expect(out.length()).toBeGreaterThan(5);
+    expect(accel(new THREE.Vector3(0, 0.4, 5), still, 0, out)).toBe(false);
+    expect(accel(new THREE.Vector3(0, 9, -14), still, 0, out)).toBe(false);
+  });
 });
