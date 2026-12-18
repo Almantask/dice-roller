@@ -91,7 +91,9 @@ export class BalticAudioEngine {
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     const baseFreq =
-      event.surface === 'leather'
+      event.surface === 'soft'
+        ? 300 // Muffled thud on grass and hay
+        : event.surface === 'leather'
         ? 420
         : event.surface === 'tower'
           ? 610 // Hollow "tok-tok" inside the wooden shaft
@@ -120,7 +122,9 @@ export class BalticAudioEngine {
     const isResonant =
       skin === 'amber' || skin === 'white_amber' || skin === 'iron' || skin === 'silver' || skin === 'jade_stone';
     filter.Q.value =
-      event.surface === 'leather'
+      event.surface === 'soft'
+        ? 1.1
+        : event.surface === 'leather'
         ? 1.8
         : event.surface === 'tower'
           ? 7.5
@@ -136,7 +140,7 @@ export class BalticAudioEngine {
 
     const noiseGain = this.ctx.createGain();
     noiseGain.gain.setValueAtTime(gainVal, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.0008, now + (event.surface === 'leather' ? 0.045 : 0.065));
+    noiseGain.gain.exponentialRampToValueAtTime(0.0008, now + (event.surface === 'leather' || event.surface === 'soft' ? 0.045 : 0.065));
 
     noiseSrc.connect(filter);
     filter.connect(noiseGain);
@@ -176,7 +180,9 @@ export class BalticAudioEngine {
     const osc = this.ctx.createOscillator();
     osc.type = skin === 'iron' || skin === 'silver' ? 'triangle' : 'sine';
     const knockFreq =
-      (event.surface === 'leather'
+      (event.surface === 'soft'
+        ? 112
+        : event.surface === 'leather'
         ? 145
         : event.surface === 'tower'
           ? 172

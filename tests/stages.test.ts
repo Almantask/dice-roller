@@ -17,6 +17,7 @@ import { CRAWL_LAYOUT } from '../src/stages/dungeonCrawl/layout';
 import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
 import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
 
+import { GARDEN_PATH_STAGE } from '../src/stages/gardenPath';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -35,7 +36,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path']);
   });
 });
 
@@ -410,4 +411,31 @@ describe('Dungeon crawl (Požemių Žygis)', () => {
   it('swings its ram from rest and back to rest, the same every time', () => {
     expectScriptRestsAndReplays(stage);
   });
+});
+
+describe('Garden path (Daržų Takelis)', () => {
+  const stage = GARDEN_PATH_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  it('carries a full 30-die harvest down the creek into the basket', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `garden-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    expectAllSettled(stage, specs);
+  }, 90_000);
+
+  it('carries a single die all the way down without it stopping in the creek', () => {
+    for (let k = 0; k < 4; k++) {
+      const specs: DieThrowSpec[] = [
+        { id: `garden-one-${k}`, kind: KINDS[k]!, startPos: stage.castStartPositionInto(0, 1, new THREE.Vector3()), startVisualQuat: new THREE.Quaternion() },
+      ];
+      expectAllSettled(stage, specs);
+    }
+  }, 60_000);
 });
