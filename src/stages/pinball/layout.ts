@@ -1,13 +1,14 @@
 /**
- * Geometry and plunger motion of the Pinbolas (Samogitian Pinball Machine): an 18° inclined oak
- * playfield with a right-hand spring-loaded shooter lane, semicircular top arch, three amber-capped
- * brass pop bumpers, forged deflector pins, angled slingshot funnels, twin carved flippers, and a
- * flat leather-lined landing tray at the front (+z, y = 0) where rolled dice settle flat.
+ * Geometry and plunger motion of the Pinbolas (Samogitian Pinball / Bagatelle Machine): an 18°
+ * inclined oak playfield with a right-hand spring-loaded shooter lane, semicircular top arch, and
+ * a multi-tier flipperless obstacle body — upper rollover lane fins, five glowing amber pop
+ * bumpers, four wall-mounted deflector wedges, a central diamond splitter island, and lower brass
+ * deflector pins — draining onto a flat leather-lined landing tray at the front (+z, y = 0).
  *
  * Playfield coordinates use `(x, s, h)`:
  * - `x`: across the cabinet (`-6.8` left wall .. `+4.6` playfield right .. `+5.0..+6.8` shooter lane)
  * - `s`: distance uphill along the 18° deck (`0` at the drain lip .. `19.3` at the top of the arch)
- * - `h`: perpendicular height above the deck (`0` deck .. `2.4` glass cover)
+ * - `h`: perpendicular height above the deck (`0` deck .. `2.45` glass cover)
  */
 import * as THREE from 'three';
 import type { LaunchShot } from '../stageTypes';
@@ -29,14 +30,24 @@ export interface PinDef {
   radius: number;
 }
 
-export interface GuideRailDef {
+/** A straight deflector fin or wall chevron face running from `(x1, s1)` to `(x2, s2)`. */
+export interface DeflectorRailDef {
   x1: number;
   s1: number;
   x2: number;
   s2: number;
   halfT: number;
   restitution: number;
-  kind: 'slingshot' | 'flipper';
+  kind: 'rollover' | 'wedge';
+}
+
+/** A carved oak-and-brass diamond splitter island centred at `(x, s)` with 4 steep faces. */
+export interface DiamondIslandDef {
+  x: number;
+  s: number;
+  halfW: number;
+  halfS: number;
+  restitution: number;
 }
 
 export const PINBALL_LAYOUT = {
@@ -98,32 +109,45 @@ export const PINBALL_LAYOUT = {
   rackStepZ: -1.0,
   rackRows: 10,
 
-  /** Three glowing amber-capped brass pop bumpers arranged in the classic upper triangle. */
+  /** Five glowing amber-capped brass pop bumpers in a two-tier constellation (3 upper crown + 2 lower-mid). */
   bumpers: [
-    { x: -3.3, s: 13.0, radius: 0.92 },
-    { x: 1.1, s: 13.0, radius: 0.92 },
-    { x: -1.1, s: 9.5, radius: 0.92 },
+    { x: -3.5, s: 11.9, radius: 0.88 },
+    { x: 1.3, s: 11.9, radius: 0.88 },
+    { x: -1.1, s: 8.9, radius: 0.92 },
+    { x: -3.7, s: 5.7, radius: 0.72 },
+    { x: 1.5, s: 5.7, radius: 0.72 },
   ] as readonly BumperDef[],
 
-  /** Forged brass deflector pins across the upper, mid, and lower playfield (all gaps >= 2.1). */
+  /** Forged brass deflector pins flanking the lower drain apron (all clearances >= 2.04). */
   pins: [
-    { x: -2.4, s: 15.8, radius: 0.28 },
-    { x: 0.4, s: 15.8, radius: 0.28 },
-    { x: -4.4, s: 9.5, radius: 0.28 },
-    { x: 2.2, s: 9.5, radius: 0.28 },
-    { x: -2.7, s: 6.4, radius: 0.28 },
-    { x: 0.5, s: 6.4, radius: 0.28 },
+    { x: -3.6, s: 1.4, radius: 0.28 },
+    { x: 1.4, s: 1.4, radius: 0.28 },
   ] as readonly PinDef[],
 
-  /** Angled lower slingshots and carved flippers channelling dice cleanly into the 3.8-wide drain. */
-  guides: [
-    // Left and right bouncy slingshot rails above the flippers (steeply downhill: ~50°)
-    { x1: -6.8, s1: 5.7, x2: -4.6, s2: 3.2, halfT: 0.16, restitution: 0.82, kind: 'slingshot' },
-    { x1: 4.6, s1: 5.7, x2: 2.4, s2: 3.2, halfT: 0.16, restitution: 0.82, kind: 'slingshot' },
-    // Twin oak-and-brass flippers flanking the 3.8-unit wide center drain (x = -3.0 .. +0.8)
-    { x1: -4.75, s1: 3.1, x2: -3.0, s2: 1.25, halfT: 0.18, restitution: 0.72, kind: 'flipper' },
-    { x1: 2.55, s1: 3.1, x2: 0.8, s2: 1.25, halfT: 0.18, restitution: 0.72, kind: 'flipper' },
-  ] as readonly GuideRailDef[],
+  /**
+   * Upper rollover lane dividers and four side-wall chevron deflector wedges (mid and lower flanks).
+   * Every face is steeply angled (>= 45° downhill) so dice ricochet vigorously and never stall.
+   */
+  rails: [
+    // Two upper rollover lane dividers forming three top gates inside the semicircular arch
+    { x1: -2.6, s1: 16.0, x2: -2.6, s2: 14.9, halfT: 0.14, restitution: 0.65, kind: 'rollover' },
+    { x1: 0.4, s1: 16.0, x2: 0.4, s2: 14.9, halfT: 0.14, restitution: 0.65, kind: 'rollover' },
+    // Mid-field left & right wall deflector wedges kicking wall-hugging dice back into the bumpers
+    { x1: -6.8, s1: 10.4, x2: -5.4, s2: 9.0, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+    { x1: -5.4, s1: 9.0, x2: -6.8, s2: 7.6, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+    { x1: 4.6, s1: 10.4, x2: 3.2, s2: 9.0, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+    { x1: 3.2, s1: 9.0, x2: 4.6, s2: 7.6, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+    // Lower-field left & right wall deflector wedges scattering dice toward the center splitter & lower pins
+    { x1: -6.8, s1: 4.1, x2: -5.7, s2: 2.9, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+    { x1: -5.7, s1: 2.9, x2: -6.8, s2: 1.7, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+    { x1: 4.6, s1: 4.1, x2: 3.5, s2: 2.9, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+    { x1: 3.5, s1: 2.9, x2: 4.6, s2: 1.7, halfT: 0.15, restitution: 0.72, kind: 'wedge' },
+  ] as readonly DeflectorRailDef[],
+
+  /** Central carved oak-and-brass diamond splitter islands (no flippers/hands — pure gravity cascade). */
+  diamonds: [
+    { x: -1.1, s: 3.2, halfW: 0.66, halfS: 0.94, restitution: 0.74 },
+  ] as readonly DiamondIslandDef[],
 } as const;
 
 const L = PINBALL_LAYOUT;
@@ -217,13 +241,13 @@ export const MULTIBALL_STAGGER_SEC = 0.22;
 
 /**
  * Uphill launch speed along the 18° shooter lane for a pull of `power` (0..1):
- * - Weakest shot (`minPower = 0.12`): ~19.9 u/s — gently crests out of the shooter spout onto the upper-right playfield.
- * - Medium shot (`0.55`): ~29.7 u/s — sweeps across the top arch and drops into the glowing pop bumpers.
- * - Full pull (`1.0`): ~43.5 u/s — rockets all the way around the semicircular arch to the far left wall!
+ * - Weakest shot (`minPower = 0.12`): ~22.2 u/s — gently crests out of the shooter spout onto the upper-right playfield.
+ * - Medium shot (`0.55`): ~33.0 u/s — sweeps across the top arch and drops into the glowing pop bumpers.
+ * - Full pull (`1.0`): ~48.4 u/s — rockets all the way around the semicircular arch to the far left wall!
  */
 export function launchSpeed(power: number): number {
   const p = THREE.MathUtils.clamp(power, 0, 1);
-  return 18.5 + 25.0 * Math.pow(p, 1.35);
+  return 20.6 + 27.8 * Math.pow(p, 1.35);
 }
 
 /** Seconds the plunger takes to snap forward from drawn back to the release stop. */

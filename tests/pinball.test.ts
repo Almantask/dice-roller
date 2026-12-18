@@ -153,6 +153,28 @@ describe('Pinball', () => {
     expectAllSettled(shotSpecs(MAX_PHYSICAL_DICE, shot));
   }, 90_000);
 
+  it('has a complex flipperless obstacle body with generous clearances between all bumpers and pins', () => {
+    // 5 amber pop bumpers, upper rollover fins, 4 side-wall deflector wedges, central diamond island, and lower pins
+    expect(L.bumpers.length).toBeGreaterThanOrEqual(5);
+    expect(L.diamonds.length).toBeGreaterThanOrEqual(1);
+    expect(L.rails.some((r) => r.kind === 'rollover')).toBe(true);
+    expect(L.rails.some((r) => r.kind === 'wedge')).toBe(true);
+    expect(L.rails.every((r) => r.kind === 'rollover' || r.kind === 'wedge')).toBe(true);
+
+    // Every pair of circular obstacles (bumpers & pins) keeps >= 2.0 units clear gap (> 1.32 max die diameter)
+    const circles = [...L.bumpers, ...L.pins];
+    for (let a = 0; a < circles.length; a++) {
+      const ca = circles[a]!;
+      expect(ca.x - ca.radius - L.leftWallX).toBeGreaterThanOrEqual(2.0);
+      expect(L.playfieldRightX - (ca.x + ca.radius)).toBeGreaterThanOrEqual(2.0);
+      for (let b = a + 1; b < circles.length; b++) {
+        const cb = circles[b]!;
+        const gap = Math.hypot(ca.x - cb.x, ca.s - cb.s) - ca.radius - cb.radius;
+        expect(gap).toBeGreaterThanOrEqual(2.0);
+      }
+    }
+  });
+
   it('settles a single die flicked inside the landing tray (no plunger shot)', () => {
     expectAllSettled([
       {

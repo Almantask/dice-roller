@@ -102,8 +102,8 @@ function drawSunRosette(
 
 /**
  * Generates the painted bog-oak pinball playfield deck artwork: wood planks, golden launch
- * chevrons up the shooter lane, sun-rosette halos around the three amber bumpers, a central
- * Samogitian sun medallion, and guiding drain chevrons toward the flippers.
+ * chevrons up the shooter lane, upper rollover gate lanes, sun-rosette halos around all five
+ * amber bumpers, a diamond splitter crest, and twin lower drain chevrons (no flippers).
  */
 function createPlayfieldTexture(theme: ThemeMode, mode: GraphicsMode): THREE.CanvasTexture {
   const pal = PALETTES[theme];
@@ -182,27 +182,57 @@ function createPlayfieldTexture(theme: ThemeMode, mode: GraphicsMode): THREE.Can
   ctx.stroke();
   ctx.restore();
 
-  // 4. Center playfield Samogitian Sun-Rosette medallion
+  // 4. Center playfield Samogitian Sun-Rosette medallion (nested inside the 3 upper crown bumpers)
   const midU = toU(PLAYFIELD_CENTER_X);
-  const medV = toV(11.3);
+  const medV = toV(10.6);
   ctx.fillStyle = 'rgba(168, 52, 40, 0.22)';
   ctx.beginPath();
-  ctx.arc(midU, medV, 2.85 * pxPerU, 0, Math.PI * 2);
+  ctx.arc(midU, medV, 2.75 * pxPerU, 0, Math.PI * 2);
   ctx.fill();
-  drawSunRosette(ctx, midU, medV, 2.85 * pxPerU, pal.playfieldInlay, Math.max(1.5, 2.6 * scale));
+  drawSunRosette(ctx, midU, medV, 2.75 * pxPerU, pal.playfieldInlay, Math.max(1.5, 2.6 * scale));
 
-  // 5. Bumper halos underneath the three amber pop bumpers
+  // 4b. Upper rollover lane chevrons (guiding dice down through the 3 top gates)
+  ctx.strokeStyle = pal.playfieldInlay;
+  ctx.lineWidth = Math.max(1.2, 2.4 * scale);
+  for (const laneX of [-4.0, -1.1, 1.8]) {
+    const lu = toU(laneX);
+    const lv = toV(15.4);
+    ctx.beginPath();
+    ctx.moveTo(lu - 0.34 * pxPerU, lv - 0.16 * pxPerU);
+    ctx.lineTo(lu, lv + 0.2 * pxPerU);
+    ctx.lineTo(lu + 0.34 * pxPerU, lv - 0.16 * pxPerU);
+    ctx.stroke();
+  }
+
+  // 5. Bumper halos underneath all five amber pop bumpers
   for (const b of L.bumpers) {
     const bu = toU(b.x);
     const bv = toV(b.s);
     ctx.fillStyle = 'rgba(223, 171, 83, 0.14)';
     ctx.beginPath();
-    ctx.arc(bu, bv, (b.radius + 0.55) * pxPerU, 0, Math.PI * 2);
+    ctx.arc(bu, bv, (b.radius + 0.48) * pxPerU, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = pal.playfieldInlay;
     ctx.lineWidth = Math.max(1.2, 2.4 * scale);
     ctx.beginPath();
-    ctx.arc(bu, bv, (b.radius + 0.42) * pxPerU, 0, Math.PI * 2);
+    ctx.arc(bu, bv, (b.radius + 0.36) * pxPerU, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 5b. Crimson & gold diamond halo beneath each central splitter island
+  for (const d of L.diamonds) {
+    const padW = d.halfW + 0.42;
+    const padS = d.halfS + 0.46;
+    ctx.fillStyle = 'rgba(168, 52, 40, 0.24)';
+    ctx.strokeStyle = pal.playfieldInlay;
+    ctx.lineWidth = Math.max(1.2, 2.4 * scale);
+    ctx.beginPath();
+    ctx.moveTo(toU(d.x), toV(d.s + padS));
+    ctx.lineTo(toU(d.x + padW), toV(d.s));
+    ctx.lineTo(toU(d.x), toV(d.s - padS));
+    ctx.lineTo(toU(d.x - padW), toV(d.s));
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
   }
 
@@ -215,16 +245,19 @@ function createPlayfieldTexture(theme: ThemeMode, mode: GraphicsMode): THREE.Can
     ctx.stroke();
   }
 
-  // 7. Downward drain chevrons between the flippers pointing into the landing tray
+  // 7. Twin downward drain chevrons guiding dice cleanly off the lower body into the flat tray
   ctx.strokeStyle = pal.playfieldInlay;
-  ctx.lineWidth = Math.max(1.5, 3.0 * scale);
-  for (const s of [4.8, 3.4, 2.0]) {
-    const cv = toV(s);
-    ctx.beginPath();
-    ctx.moveTo(midU - 0.72 * pxPerU, cv - 0.25 * pxPerU);
-    ctx.lineTo(midU, cv + 0.32 * pxPerU);
-    ctx.lineTo(midU + 0.72 * pxPerU, cv - 0.25 * pxPerU);
-    ctx.stroke();
+  ctx.lineWidth = Math.max(1.3, 2.6 * scale);
+  for (const laneX of [-2.4, 0.2]) {
+    const lu = toU(laneX);
+    for (const s of [1.8, 0.95]) {
+      const cv = toV(s);
+      ctx.beginPath();
+      ctx.moveTo(lu - 0.46 * pxPerU, cv - 0.16 * pxPerU);
+      ctx.lineTo(lu, cv + 0.22 * pxPerU);
+      ctx.lineTo(lu + 0.46 * pxPerU, cv - 0.16 * pxPerU);
+      ctx.stroke();
+    }
   }
 
   // 8. Decorative inner border line along playfield edges
@@ -257,10 +290,11 @@ function createHelicalSpringGeometry(length: number, radius: number, wireRadius:
 }
 
 /**
- * Builds the Pinbolas (Samogitian Pinball Machine): a carved bog-oak & hammered-brass tilted
- * cabinet with a glowing Sun-Rosette backbox, semicircular arch, three amber-capped pop bumpers,
- * forged brass pins, slingshots, carved oak flippers, a spring-loaded brass plunger with live
- * compressing coil & inlaid power-gauge gems, a right-flank multiball feeder rack, and a flat
+ * Builds the Pinbolas (Samogitian Flipperless Pinball / Bagatelle Machine): a carved bog-oak &
+ * hammered-brass tilted cabinet with a glowing Sun-Rosette backbox, semicircular arch, upper
+ * rollover lane fins, five amber-capped pop bumpers, four side-wall chevron deflector wedges, a
+ * central diamond splitter island, lower brass deflector pins, a spring-loaded brass plunger with
+ * live compressing coil & inlaid power-gauge gems, a right-flank multiball feeder rack, and a flat
  * elk-leather landing tray at the front.
  */
 export function createPinballVisuals(
@@ -599,41 +633,65 @@ export function createPinballVisuals(
     gem.position.set(sx, headBottomY + headH * 0.52, headZ + 0.41);
   }
 
-  // ---- 4. Three Glowing Amber-Capped Brass Pop Bumpers ----
-  const bumperBaseGeom = new THREE.CylinderGeometry(0.94, 0.98, 0.24, 24);
-  const bumperRingGeom = new THREE.CylinderGeometry(0.92, 0.92, 0.72, 24);
-  const bumperTrimGeom = new THREE.TorusGeometry(0.93, 0.08, 8, 24);
-  const bumperCapGeom = new THREE.SphereGeometry(0.84, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
-  const bumperStarGeom = new THREE.CylinderGeometry(0.32, 0.36, 0.08, 6);
+  // ---- 4. Five Glowing Amber-Capped Brass Pop Bumpers (scaled 1-to-1 to each bumper's radius) ----
+  const bumperBaseGeom = new THREE.CylinderGeometry(1.02, 1.06, 0.24, 24);
+  const bumperRingGeom = new THREE.CylinderGeometry(1.0, 1.0, 0.72, 24);
+  const bumperTrimGeom = new THREE.TorusGeometry(1.01, 0.085, 8, 24);
+  const bumperCapGeom = new THREE.SphereGeometry(0.91, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  const bumperStarGeom = new THREE.CylinderGeometry(0.35, 0.39, 0.08, 6);
 
   for (const b of L.bumpers) {
-    placeOnBoard(arenaGroup, new THREE.Mesh(bumperBaseGeom, ironMat), b.x, b.s, 0.12);
-    placeOnBoard(arenaGroup, new THREE.Mesh(bumperRingGeom, brassMat), b.x, b.s, 0.58);
+    const r = b.radius;
+    const hScale = r < 0.8 ? 0.88 : 1.0;
+
+    const base = placeOnBoard(arenaGroup, new THREE.Mesh(bumperBaseGeom, ironMat), b.x, b.s, 0.12 * hScale);
+    base.scale.set(r, hScale, r);
+
+    const ring = placeOnBoard(arenaGroup, new THREE.Mesh(bumperRingGeom, brassMat), b.x, b.s, 0.58 * hScale);
+    ring.scale.set(r, hScale, r);
+
     // Decorative bounce collar ring
     const trim = new THREE.Mesh(bumperTrimGeom, ironMat);
-    boardToWorldInto(b.x, b.s, 0.45, tmpPos);
+    boardToWorldInto(b.x, b.s, 0.45 * hScale, tmpPos);
     trim.position.copy(tmpPos);
     trim.quaternion.copy(BOARD_QUAT).multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, Math.PI / 2));
+    trim.scale.set(r, r, 1);
     add(arenaGroup, trim, { detail: true });
+
     // Glowing translucent-look amber dome cap
-    const cap = placeOnBoard(arenaGroup, new THREE.Mesh(bumperCapGeom, amberCapMat), b.x, b.s, 0.92);
-    cap.scale.set(1, 0.52, 1);
+    const cap = placeOnBoard(arenaGroup, new THREE.Mesh(bumperCapGeom, amberCapMat), b.x, b.s, 0.92 * hScale);
+    cap.scale.set(r, 0.52 * r, r);
+
     // Raised 6-sided brass cap emblem
-    placeOnBoard(arenaGroup, new THREE.Mesh(bumperStarGeom, brassMat), b.x, b.s, 1.36, 0, { detail: true });
+    const star = placeOnBoard(
+      arenaGroup,
+      new THREE.Mesh(bumperStarGeom, brassMat),
+      b.x,
+      b.s,
+      (0.92 * hScale + 0.48 * r),
+      0,
+      { detail: true }
+    );
+    star.scale.set(r, 1, r);
   }
 
-  // Warm amber glow hovering over the bumper cluster (Best Visuals mode only)
+  // Warm amber lights illuminating the upper crown, arch, and lower bumper tiers (Best Visuals mode only)
   const bumperLight = new THREE.PointLight(0xffa438, 14, 15, 1.5);
-  boardToWorldInto(PLAYFIELD_CENTER_X, 11.8, 3.2, bumperLight.position);
+  boardToWorldInto(PLAYFIELD_CENTER_X, 11.2, 3.2, bumperLight.position);
   arenaGroup.add(bumperLight);
   accentLights.push(bumperLight);
+
+  const lowerBumperLight = new THREE.PointLight(0xff9b30, 11, 13, 1.6);
+  boardToWorldInto(PLAYFIELD_CENTER_X, 4.6, 3.0, lowerBumperLight.position);
+  arenaGroup.add(lowerBumperLight);
+  accentLights.push(lowerBumperLight);
 
   const archLight = new THREE.PointLight(0xffb85c, 10, 14, 1.6);
   boardToWorldInto(0, 16.5, 3.6, archLight.position);
   arenaGroup.add(archLight);
   accentLights.push(archLight);
 
-  // ---- 5. Six Forged Brass Deflector Pins ----
+  // ---- 5. Forged Brass Deflector Pins ----
   const pinPostGeom = new THREE.CylinderGeometry(0.26, 0.28, 0.98, 14);
   const pinCollarGeom = new THREE.CylinderGeometry(0.32, 0.34, 0.18, 14);
   const pinCapGeom = new THREE.SphereGeometry(0.27, 12, 10);
@@ -643,92 +701,158 @@ export function createPinballVisuals(
     placeOnBoard(arenaGroup, new THREE.Mesh(pinCapGeom, amberCapMat), p.x, p.s, 1.08, 0, { detail: true });
   }
 
-  // ---- 6. Angled Slingshots & Carved Oak-and-Brass Flippers ----
-  for (const g of L.guides) {
-    const dx = g.x2 - g.x1;
-    const ds = g.s2 - g.s1;
-    const len = Math.hypot(dx, ds);
-    const mx = (g.x1 + g.x2) * 0.5;
-    const ms = (g.s1 + g.s2) * 0.5;
-    const yaw = Math.atan2(ds, dx);
-    const gh = g.kind === 'flipper' ? 0.88 : 1.02;
+  // ---- 6. Upper Rollover Lane Dividers, Wall Deflector Wedges & Central Diamond Splitter (no flippers!) ----
+  const extrudeBoardQ = BOARD_QUAT.clone().multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, -Math.PI / 2));
 
-    if (g.kind === 'slingshot') {
-      // Carved oak bounce rail wrapped with a gleaming brass band
-      placeOnBoard(
-        arenaGroup,
-        new THREE.Mesh(new THREE.BoxGeometry(len, gh, g.halfT * 2), cabinetMat),
-        mx,
-        ms,
-        gh * 0.5,
-        yaw
-      );
-      placeOnBoard(
-        arenaGroup,
-        new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.16, g.halfT * 2 + 0.08), brassMat),
-        mx,
-        ms,
-        gh * 0.52,
-        yaw,
-        { detail: true }
-      );
-      for (const [px, ps] of [
-        [g.x1, g.s1],
-        [g.x2, g.s2],
-      ] as const) {
-        placeOnBoard(
-          arenaGroup,
-          new THREE.Mesh(new THREE.CylinderGeometry(g.halfT + 0.05, g.halfT + 0.06, gh + 0.12, 12), brassMat),
-          px,
-          ps,
-          (gh + 0.12) * 0.5
-        );
+  // Helper to build a solid extruded prism in playfield `(x, s)` coordinates rising from `h = 0` to `h = height`
+  const addBoardPrism = (pts: readonly [number, number][], height: number, mat: THREE.Material, cast = true): THREE.Mesh => {
+    const shape = new THREE.Shape();
+    shape.moveTo(pts[0]![0], pts[0]![1]);
+    for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i]![0], pts[i]![1]);
+    shape.closePath();
+    const geom = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+    const mesh = new THREE.Mesh(geom, mat);
+    boardToWorldInto(0, 0, 0.004, mesh.position);
+    mesh.quaternion.copy(extrudeBoardQ);
+    return add(arenaGroup, mesh, { cast });
+  };
+
+  // Solid oak backing triangles for the 4 side-wall chevron wedges (pairs of consecutive `wedge` rails)
+  const wedgeRails = L.rails.filter((r) => r.kind === 'wedge');
+  for (let i = 0; i + 1 < wedgeRails.length; i += 2) {
+    const topFace = wedgeRails[i]!;
+    const botFace = wedgeRails[i + 1]!;
+    addBoardPrism(
+      [
+        [topFace.x1, topFace.s1],
+        [topFace.x2, topFace.s2],
+        [botFace.x2, botFace.s2],
+      ],
+      0.98,
+      cabinetMat
+    );
+    // Glowing amber finial stud on each protruding wedge apex
+    placeOnBoard(arenaGroup, new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), amberCapMat), topFace.x2, topFace.s2, 1.14, 0, {
+      detail: true,
+    });
+  }
+
+  for (const r of L.rails) {
+    const dx = r.x2 - r.x1;
+    const ds = r.s2 - r.s1;
+    const len = Math.hypot(dx, ds);
+    const mx = (r.x1 + r.x2) * 0.5;
+    const ms = (r.s1 + r.s2) * 0.5;
+    const yaw = Math.atan2(ds, dx);
+    const rh = r.kind === 'rollover' ? 0.94 : 1.02;
+
+    // Carved oak rail + gleaming brass bounce strip & top trim
+    placeOnBoard(
+      arenaGroup,
+      new THREE.Mesh(new THREE.BoxGeometry(len, rh, r.halfT * 2), cabinetMat),
+      mx,
+      ms,
+      rh * 0.5,
+      yaw
+    );
+    placeOnBoard(
+      arenaGroup,
+      new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.14, r.halfT * 2 + 0.08), brassMat),
+      mx,
+      ms,
+      rh * 0.54,
+      yaw,
+      { detail: true }
+    );
+    placeOnBoard(
+      arenaGroup,
+      new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.1, r.halfT * 2 + 0.04), brassMat),
+      mx,
+      ms,
+      rh + 0.05,
+      yaw,
+      { detail: true }
+    );
+    for (const [px, ps] of [
+      [r.x1, r.s1],
+      [r.x2, r.s2],
+    ] as const) {
+      // Skip post caps at endpoints embedded directly into the left cabinet wall or right lane divider
+      if (r.kind === 'wedge' && (Math.abs(px - L.leftWallX) < 0.05 || Math.abs(px - L.playfieldRightX) < 0.05)) {
+        continue;
       }
-    } else {
-      // Classic tapered pinball flipper paddle: heavy pivot heel + brass-rimmed oak blade
       placeOnBoard(
         arenaGroup,
-        new THREE.Mesh(new THREE.BoxGeometry(len, gh, g.halfT * 1.9), apronMat),
-        mx,
-        ms,
-        gh * 0.5,
-        yaw
+        new THREE.Mesh(new THREE.CylinderGeometry(r.halfT + 0.04, r.halfT + 0.05, rh + 0.1, 12), brassMat),
+        px,
+        ps,
+        (rh + 0.1) * 0.5
       );
+      if (r.kind === 'rollover') {
+        placeOnBoard(arenaGroup, new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), amberCapMat), px, ps, rh + 0.16, 0, {
+          detail: true,
+        });
+      }
+    }
+  }
+
+  // Central carved oak-and-brass diamond splitter islands with glowing Baltic Amber centerpiece gem
+  for (const d of L.diamonds) {
+    const dh = 0.98;
+    const verts: [number, number][] = [
+      [d.x, d.s + d.halfS],
+      [d.x + d.halfW, d.s],
+      [d.x, d.s - d.halfS],
+      [d.x - d.halfW, d.s],
+    ];
+    addBoardPrism(verts, dh, cabinetMat);
+    // Brass bevel edges & corner posts around all 4 steep faces
+    for (let k = 0; k < 4; k++) {
+      const [x1, s1] = verts[k]!;
+      const [x2, s2] = verts[(k + 1) % 4]!;
+      const dx = x2 - x1;
+      const ds = s2 - s1;
+      const len = Math.hypot(dx, ds);
+      const yaw = Math.atan2(ds, dx);
       placeOnBoard(
         arenaGroup,
-        new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.14, g.halfT * 2.1), brassMat),
-        mx,
-        ms,
-        gh + 0.05,
+        new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.14, 0.24), brassMat),
+        (x1 + x2) * 0.5,
+        (s1 + s2) * 0.5,
+        dh * 0.55,
         yaw,
         { detail: true }
       );
-      // Pivot heel post (thick iron-and-brass bolt)
       placeOnBoard(
         arenaGroup,
-        new THREE.Mesh(new THREE.CylinderGeometry(g.halfT * 1.45, g.halfT * 1.5, gh + 0.16, 14), brassMat),
-        g.x1,
-        g.s1,
-        (gh + 0.16) * 0.5
-      );
-      placeOnBoard(
-        arenaGroup,
-        new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, gh + 0.24, 10), ironMat),
-        g.x1,
-        g.s1,
-        (gh + 0.24) * 0.5,
-        0,
+        new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.1, 0.22), brassMat),
+        (x1 + x2) * 0.5,
+        (s1 + s2) * 0.5,
+        dh + 0.05,
+        yaw,
         { detail: true }
       );
-      // Rounded brass tip
       placeOnBoard(
         arenaGroup,
-        new THREE.Mesh(new THREE.CylinderGeometry(g.halfT, g.halfT, gh + 0.08, 12), brassMat),
-        g.x2,
-        g.s2,
-        (gh + 0.08) * 0.5
+        new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, dh + 0.12, 12), brassMat),
+        x1,
+        s1,
+        (dh + 0.12) * 0.5
       );
     }
+    // Glowing Baltic Amber cabochon medallion inlaid on top of the diamond island
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.06, 8, 18), brassMat);
+    boardToWorldInto(d.x, d.s, dh + 0.06, bezel.position);
+    bezel.quaternion.copy(BOARD_QUAT).multiply(new THREE.Quaternion().setFromAxisAngle(X_AXIS, Math.PI / 2));
+    add(arenaGroup, bezel, { detail: true });
+    const jewel = placeOnBoard(
+      arenaGroup,
+      new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), amberCapMat),
+      d.x,
+      d.s,
+      dh + 0.03
+    );
+    jewel.scale.set(1, 0.6, 1.35);
   }
 
   // ---- 7. Slick Drain Apron Ramp & Flat Elk-Leather Landing Tray (y = 0) ----

@@ -59,18 +59,19 @@ const PINBALL_LAUNCHER: StageLauncher = {
 };
 
 /**
- * A Samogitian pinball machine: pull the spring-loaded brass plunger back to your chosen strength
- * and let go — the dice rocket up the shooter lane, curve around the top arch, ricochet down
- * through glowing amber bumpers, brass pins, and carved flippers, and settle flat in the catch tray.
+ * A Samogitian flipperless pinball / bagatelle machine: pull the spring-loaded brass plunger back
+ * to your chosen strength and let go — the dice rocket up the shooter lane, curve around the top
+ * arch, and cascade down through upper rollover gates, five amber pop bumpers, angled side-wall
+ * wedges, a central diamond splitter island, and brass pins before settling flat in the catch tray.
  */
 export const PINBALL_STAGE: RollingStage = {
   id: 'pinball',
   name: 'Pinball',
   balticName: 'Pinbolas',
   description:
-    'Pull back the spring-loaded brass plunger to choose your strength: the dice shoot up the arch and bounce down through amber bumpers and pins.',
+    'Pull back the spring-loaded brass plunger to choose your strength: the dice shoot up the arch and tumble down through amber bumpers, wedges, and pins.',
   iconSvg:
-    '<path d="M5 21V9a7 7 0 0 1 14 0v12H5z" /><path d="M15.5 10v11" /><circle cx="10.2" cy="9" r="1.5" /><circle cx="17.2" cy="14" r="0.8" /><path d="M7.5 16.5l2.2 1.8M13.2 16.5l-2.2 1.8" />',
+    '<path d="M5 21V9a7 7 0 0 1 14 0v12H5z" /><path d="M15.5 10v11" /><circle cx="8.5" cy="9" r="1.2" /><circle cx="12.2" cy="9" r="1.2" /><circle cx="10.3" cy="12.8" r="1.2" /><path d="M10.3 15.6l1.5 1.5-1.5 1.5-1.5-1.5z" /><circle cx="17.2" cy="14" r="0.8" />',
 
   physics: PINBALL_PHYSICS,
   staging: PLUNGER_STAGING,

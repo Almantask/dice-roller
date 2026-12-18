@@ -30,14 +30,14 @@ export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.48 };
 const DECK_FRICTION = 0.03;
 const DECK_RESTITUTION = 0.3;
 /** Smooth-planed landing tray: dice spread out cleanly across the tray instead of piling up at the ramp foot. */
-const TRAY_FRICTION = 0.22;
-const TRAY_RESTITUTION = 0.34;
+const TRAY_FRICTION = 0.28;
+const TRAY_RESTITUTION = 0.28;
 /** Arch wall: ultra-slick and low-bounce so ascending dice hug and glide smoothly around the semicircle. */
 const ARCH_FRICTION = 0.02;
 const ARCH_RESTITUTION = 0.2;
 /** Pop bumpers & brass pins: bouncy metallic kick! */
-const BUMPER_RESTITUTION = 0.88;
-const PIN_RESTITUTION = 0.72;
+const BUMPER_RESTITUTION = 0.8;
+const PIN_RESTITUTION = 0.68;
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -120,7 +120,8 @@ function addBoardCylinder(
  * - Inclined playfield deck (`s ∈ [0, 20]`) and right-hand shooter lane (`s ∈ [laneMinS, 20]`)
  * - Invisible parallel glass cover so dice stay on the playfield and never perch on bumpers/rails
  * - Smooth 16-segment semicircular top arch, curved shooter spout lip, side walls, and shooter backstop
- * - 3 bouncy cylindrical pop bumpers, 6 brass deflector pins, 2 slingshot rails, and twin flippers
+ * - 5 bouncy cylindrical pop bumpers, 2 upper rollover lane fins, 4 wall-mounted chevron wedges,
+ *   a central diamond splitter island, and 2 lower brass deflector pins (no flippers/hands)
  * - Slick drain apron ramp dropping into the flat (`y = 0`) walled landing tray
  */
 function buildPinballColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
@@ -237,7 +238,7 @@ function buildPinballColliders(world: RAPIER.World, obstacles: LockedDieObstacle
     true
   );
 
-  // 6. Concentric inner shooter spout curving 24° left from the top of the divider into the upper arch
+  // 6. Concentric inner shooter spout curving left from the top of the divider into the upper arch
   const spoutRad = (L.spoutArcDeg * Math.PI) / 180;
   const spoutDTheta = spoutRad / L.spoutSegments;
   const spoutR = L.spoutInnerRadius; // inner radius centred at (0, archStartS)
@@ -304,32 +305,76 @@ function buildPinballColliders(world: RAPIER.World, obstacles: LockedDieObstacle
     addBoardCylinder(world, p.radius, p.x, p.s, 0.04, PIN_RESTITUTION);
   }
 
-  // 9. Angled slingshots & carved flippers (channelling dice into the 3.8-wide center drain)
-  for (const g of L.guides) {
-    const dx = g.x2 - g.x1;
-    const ds = g.s2 - g.s1;
+  // 9. Upper rollover lane dividers & wall-mounted chevron deflector wedges (no flippers/hands)
+  const railCapKeys = new Set<string>();
+  for (const r of L.rails) {
+    const dx = r.x2 - r.x1;
+    const ds = r.s2 - r.s1;
     const len = Math.hypot(dx, ds);
-    const mx = (g.x1 + g.x2) * 0.5;
-    const ms = (g.s1 + g.s2) * 0.5;
+    const mx = (r.x1 + r.x2) * 0.5;
+    const ms = (r.s1 + r.s2) * 0.5;
     // Box local +X aligns along (dx, ds): rotation about +Y by yaw sends local +X=(1,0,0) -> (cos yaw, 0, -sin yaw) = (cos yaw, +sin yaw in s)
     const yaw = Math.atan2(ds, dx);
     addBoardBox(
       world,
       len * 0.5,
       wallHalfH,
-      g.halfT,
+      r.halfT,
       mx,
       ms,
       wallHalfH,
       yaw,
       0.04,
-      g.restitution,
+      r.restitution,
       true,
       true
     );
-    // Round caps at both ends so dice glide cleanly off the flipper tips
-    addBoardCylinder(world, g.halfT, g.x1, g.s1, 0.04, g.restitution);
-    addBoardCylinder(world, g.halfT, g.x2, g.s2, 0.04, g.restitution);
+    // Smooth rounded post caps at exposed vertices (skip wall-embedded wedge bases & deduplicate shared apexes)
+    for (const [px, ps] of [
+      [r.x1, r.s1],
+      [r.x2, r.s2],
+    ] as const) {
+      if (r.kind === 'wedge' && (Math.abs(px - L.leftWallX) < 0.05 || Math.abs(px - L.playfieldRightX) < 0.05)) {
+        continue;
+      }
+      const key = `${px.toFixed(2)},${ps.toFixed(2)}`;
+      if (railCapKeys.has(key)) continue;
+      railCapKeys.add(key);
+      addBoardCylinder(world, r.halfT, px, ps, 0.04, r.restitution);
+    }
+  }
+
+  // 9b. Central carved oak-and-brass diamond splitter islands (4 steep faces + rounded nose caps)
+  for (const d of L.diamonds) {
+    const verts: [number, number][] = [
+      [d.x, d.s + d.halfS], // top nose
+      [d.x + d.halfW, d.s], // right corner
+      [d.x, d.s - d.halfS], // bottom tip
+      [d.x - d.halfW, d.s], // left corner
+    ];
+    for (let k = 0; k < 4; k++) {
+      const [x1, s1] = verts[k]!;
+      const [x2, s2] = verts[(k + 1) % 4]!;
+      const dx = x2 - x1;
+      const ds = s2 - s1;
+      const len = Math.hypot(dx, ds);
+      const yaw = Math.atan2(ds, dx);
+      addBoardBox(
+        world,
+        len * 0.5,
+        wallHalfH,
+        0.14,
+        (x1 + x2) * 0.5,
+        (s1 + s2) * 0.5,
+        wallHalfH,
+        yaw,
+        0.04,
+        d.restitution,
+        true,
+        true
+      );
+      addBoardCylinder(world, 0.14, x1, s1, 0.04, d.restitution);
+    }
   }
 
   // 10. Slick drain apron ramp from (boardOriginZ, boardOriginY) down to (trayZBack, 0)
@@ -504,7 +549,7 @@ function pinballEntryKinematics(
   return { pos, linVel, angVel: randomSpin(spec), entryDelaySec };
 }
 
-/** Checks if `(x, s)` is right beside one of the pop bumpers or brass pins (for metallic chime audio). */
+/** Checks if `(x, s)` is right beside a pop bumper, brass pin, or diamond splitter (for metallic chime audio). */
 function nearMetallicObstacle(x: number, y: number, z: number): boolean {
   const { s } = worldToBoardSH(y, z);
   for (const b of L.bumpers) {
@@ -513,12 +558,15 @@ function nearMetallicObstacle(x: number, y: number, z: number): boolean {
   for (const p of L.pins) {
     if (Math.hypot(x - p.x, s - p.s) < p.radius + 0.72) return true;
   }
+  for (const d of L.diamonds) {
+    if (Math.hypot(x - d.x, s - d.s) < Math.max(d.halfW, d.halfS) + 0.75) return true;
+  }
   return false;
 }
 
 export const PINBALL_PHYSICS: StagePhysics = {
-  gravityY: -25.0,
-  maxSimSteps: 2280, // 19 s ceiling: up to 30-die staggered multiball (~6.4 s launch) + arch + bumpers + settle
+  gravityY: -31.0,
+  maxSimSteps: 2640, // 22 s ceiling: 30-die staggered multiball through all 5 bumpers, wedges, and diamond splitter
   buildColliders: buildPinballColliders,
   entryKinematics: pinballEntryKinematics,
 
