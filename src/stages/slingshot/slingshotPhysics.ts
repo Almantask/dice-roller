@@ -27,14 +27,21 @@ function buildSlingColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]
   // Sand, reaching back under the fork so a die bounced back over the front fence lands somewhere
   box(world, hx + 1, 0.5, FIELD_HALF_Z + 4, 0, -0.5, FIELD_CENTER_Z + 3, SAND);
   const t = 0.25;
-  const wallH = 4;
+  // Tall enough that the top of the heap never clips the lid's edge as it leaves the pouch
+  const wallH = 6.5;
+  // The side walls run back past the fork, and an invisible wall closes the space behind it, so a
+  // die that drops short of the fence stays on the sand (and the throw is simply retried)
+  const backZ = FIELD_CENTER_Z + 3 + FIELD_HALF_Z + 4;
+  const sideCz = (L.fieldZBack + backZ) * 0.5;
+  const sideHalfZ = (backZ - L.fieldZBack) * 0.5;
   for (const side of [-1, 1]) {
-    box(world, t, wallH, FIELD_HALF_Z + 2 * t, side * (hx + t), wallH, FIELD_CENTER_Z, { friction: 0.3, restitution: 0.4 });
+    box(world, t, wallH, sideHalfZ + 2 * t, side * (hx + t), wallH, sideCz, { friction: 0.3, restitution: 0.4 });
   }
+  box(world, hx + 2 * t, wallH, t, 0, wallH, backZ + t, { friction: 0.3, restitution: 0.4 });
   // Low front fence (the dice fly over it), the linen backstop at the far end, and a lid
   box(world, hx + 2 * t, L.fenceH * 0.5, t, 0, L.fenceH * 0.5, L.fieldZFront + t, { friction: 0.3, restitution: 0.4 });
   box(world, hx + 2 * t, wallH, t, 0, wallH, L.fieldZBack - t, BACKSTOP);
-  box(world, hx + 1, 0.3, FIELD_HALF_Z + 1, 0, wallH * 2 + 0.3, FIELD_CENTER_Z, { friction: 0.2, restitution: 0.2 });
+  box(world, hx + 1, 0.3, sideHalfZ + 1, 0, wallH * 2 + 0.3, sideCz, { friction: 0.2, restitution: 0.2 });
   buildLockedObstacleColliders(world, obstacles);
 }
 
