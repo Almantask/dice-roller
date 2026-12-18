@@ -153,7 +153,7 @@ export const LT: Messages = {
   'supporter.perkSkins':
     'Visos 8 žemaitiškos medžiagos (Baltijos gintaras, karališkasis gintaras, sidabras, pelkių geležis, šventasis ąžuolas, žalčio akmuo, dažytas ragas, briedžio ragas) ir mišrus rinkinys',
   'supporter.perkStages':
-    'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas, pinbolas, Perkūno ąžuolas ir visi platformos stalai)',
+    'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas, pinbolas, Perkūno ąžuolas, mechanizmai, kambariai, takai ir visi platformos stalai)',
   'supporter.perkCodes':
     'Pridedami 3 vienkartiniai naršyklės atrakinimo kodai jūsų kompiuteriui ar D&D bendražygiams',
   'supporter.buyBtn': 'Atrakinti viską — {price}',
@@ -233,4 +233,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Patraukite žalvarines rogutes ant astronomo žvaigždžių stalo ir paleiskite: kauliukai čiuožia žvaigždėlapiu, Saulės, Mėnulio ir Aušrinės traukos lenkiami, pro akmenų juostą ir nusileidžia aikštelėje.',
   'unlit-room':
     'Įmeskite kauliukus pro tamsaus kambario stogą, kuriame klaidžioja trauka: jie krenta ant dešinės sienos, pakyla iki lubų ir nukrenta ant galinės sienos pro lėtai besisukančias lentas, kol apačia vėl tampa apačia ir jie nurimsta ant grindų.',
+  'chain-reaction':
+    'Paleiskite mechanizmą: žalvarinis rutulys nurieda bėgeliu, palenkia sūpuokles, nuverčia domino eilę ir užkabina svirtį, kuri atveria piltuvo dugną, o bėganti juosta nuneša kauliukus į vėduoklės pavidalo latakus ir ant gelumbės.',
 };

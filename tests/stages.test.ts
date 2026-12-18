@@ -22,6 +22,8 @@ import { KRAKEN_STAGE } from '../src/stages/kraken';
 import { GRAVITY_SLINGSHOT_STAGE } from '../src/stages/gravitySlingshot';
 import { SLED_REST as STAR_SLED_REST } from '../src/stages/gravitySlingshot/layout';
 import { UNLIT_ROOM_STAGE } from '../src/stages/unlitRoom';
+import { CHAIN_REACTION_STAGE } from '../src/stages/chainReaction';
+import { CHAIN_LAYOUT, T as CHAIN_T, ballPosInto, dominoAngleAt, flapAngleAt, leverAngleAt } from '../src/stages/chainReaction/layout';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -38,9 +40,9 @@ describe('Stage registry', () => {
     expect(getStage(null)).toBe(DEFAULT_STAGE);
   });
 
-  it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
+  it('offers every stage on the web, and every stage but the rolling bowl in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot', 'unlit-room']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot', 'unlit-room', 'chain-reaction']);
   });
 });
 
@@ -592,5 +594,73 @@ describe('The unlit room (Tamsus Kambarys)', () => {
     const q = new THREE.Vector3();
     accel(new THREE.Vector3(5, 8, -6), new THREE.Vector3(3, 0, 0), 3.25, q);
     expect(q.equals(out)).toBe(true);
+  });
+});
+
+describe('The chain-reaction contraption (Grandininė Reakcija)', () => {
+  const stage = CHAIN_REACTION_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  it('settles a full 30-die hopper on the landing once the machine has run', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `chain-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    expectAllSettled(stage, specs);
+  }, 90_000);
+
+  it('settles a single die on the landing', () => {
+    for (let k = 0; k < 4; k++) {
+      const specs: DieThrowSpec[] = [
+        { id: `chain-one-${k}`, kind: KINDS[k]!, startPos: stage.castStartPositionInto(0, 1, new THREE.Vector3()), startVisualQuat: new THREE.Quaternion() },
+      ];
+      expectAllSettled(stage, specs);
+    }
+  }, 60_000);
+
+  it('shuts the trapdoor again after the roll, the same every replay', () => {
+    expectScriptRestsAndReplays(stage);
+  });
+
+  it('runs the chain in order: ball, dominoes, lever, trapdoor, then the belt', () => {
+    // The ball is in its cup before the last domino has fallen, and the lever has swung before the trapdoor opens
+    const ball = new THREE.Vector3();
+    const last = 5;
+    const lastFallen = CHAIN_T.firstDomino + last * CHAIN_T.dominoStep + CHAIN_T.dominoFall;
+    expect(CHAIN_T.ballInCup).toBeLessThanOrEqual(lastFallen);
+    expect(lastFallen).toBeLessThanOrEqual(CHAIN_T.leverEnd);
+    expect(CHAIN_T.leverEnd).toBeLessThanOrEqual(CHAIN_T.flapsOpen);
+    // Each domino starts to fall only once the one before it is on its way
+    for (let i = 1; i <= last; i++) {
+      const t = CHAIN_T.firstDomino + i * CHAIN_T.dominoStep;
+      expect(dominoAngleAt(i, t)).toBeCloseTo(0, 6);
+      expect(dominoAngleAt(i - 1, t)).toBeLessThan(0);
+    }
+    // At rest (before and long after) everything is back where it started
+    for (const t of [0, CHAIN_T.resetEnd + 0.1, 12]) {
+      expect(flapAngleAt(t)).toBe(0);
+      expect(leverAngleAt(t)).toBeCloseTo(0, 6);
+      expect(ballPosInto(t, ball).distanceTo(ballPosInto(0, new THREE.Vector3()))).toBeCloseTo(0, 6);
+    }
+    expect(flapAngleAt(CHAIN_T.flapsOpened + 0.5)).toBeGreaterThan(1.4);
+
+    // The belt does nothing until the machine starts it, then drives towards the chute
+    const accel = stage.physics.accelerationAt!;
+    const out = new THREE.Vector3();
+    const onBelt = new THREE.Vector3(-6, CHAIN_LAYOUT.beltTopY + 0.4, 0);
+    expect(accel(onBelt, new THREE.Vector3(), CHAIN_T.beltStart - 0.1, out)).toBe(false);
+    expect(accel(onBelt, new THREE.Vector3(), CHAIN_T.beltStart + 0.1, out)).toBe(true);
+    expect(out.x).toBeGreaterThan(0);
+    // A die already at the belt's speed is not pushed further
+    accel(onBelt, new THREE.Vector3(CHAIN_LAYOUT.beltSpeed, 0, 0), CHAIN_T.beltStart + 1, out);
+    expect(out.x).toBeCloseTo(0, 6);
+    // Nothing touches the dice in the hopper, and once the landing has filled nothing touches them at all
+    expect(accel(new THREE.Vector3(-7, CHAIN_LAYOUT.hopperFloorY + 0.5, 0), new THREE.Vector3(), 1, out)).toBe(false);
+    expect(accel(new THREE.Vector3(8, 0.5, 0), new THREE.Vector3(), 9, out)).toBe(false);
   });
 });
