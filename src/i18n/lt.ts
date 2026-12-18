@@ -56,6 +56,9 @@ export const LT: Messages = {
   'launcher.bannerTouch': 'Trebušetas — palieskite svaidyklės krepšį su kauliukais, patraukite jį atgal ir paleiskite, kad iššautumėte',
   'launcher.bannerMouse':
     'Trebušetas — nutempkite svaidyklės krepšį su kauliukais atgal ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
+  'starmap.bannerTouch': 'Žvaigždžių Svaidyklė — patraukite žalvarines rogutes atgal, patraukite į šoną nusitaikyti ir paleiskite',
+  'starmap.bannerMouse':
+    'Žvaigždžių Svaidyklė — patraukite žalvarines rogutes atgal, patraukite į šoną nusitaikyti ir paleiskite · Tarpas iššauna vidutiniu šūviu',
   'slingshot.bannerTouch': 'Laidynė — patraukite odinį krepšelį atgal, patraukite į šoną nusitaikyti ir paleiskite',
   'slingshot.bannerMouse':
     'Laidynė — patraukite odinį krepšelį atgal, patraukite į šoną nusitaikyti ir paleiskite · Tarpas iššauna vidutiniu šūviu',
@@ -226,4 +229,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Kauliukai nukrenta į šaltinį ant daržo kalnelio ir rieda vingiuotu upeliu pro moliūgus, kopūstus ir po lieptu į pintą derliaus krepšį.',
   'kraken':
     'Kauliukai užkraunami ant laivo, kurį blaško audros bangos: jie nuslysta nuo laivagalio į sūkurį, kuris juos apsuka ir išspjauna ant kapitono jūrlapio.',
+  'gravity-slingshot':
+    'Patraukite žalvarines rogutes ant astronomo žvaigždžių stalo ir paleiskite: kauliukai čiuožia žvaigždėlapiu, Saulės, Mėnulio ir Aušrinės traukos lenkiami, pro akmenų juostą ir nusileidžia aikštelėje.',
 };

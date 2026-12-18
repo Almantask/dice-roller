@@ -19,6 +19,8 @@ import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
 
 import { GARDEN_PATH_STAGE } from '../src/stages/gardenPath';
 import { KRAKEN_STAGE } from '../src/stages/kraken';
+import { GRAVITY_SLINGSHOT_STAGE } from '../src/stages/gravitySlingshot';
+import { SLED_REST as STAR_SLED_REST } from '../src/stages/gravitySlingshot/layout';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -37,7 +39,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot']);
   });
 });
 
@@ -479,5 +481,64 @@ describe("Kraken's maelstrom (Audros Sūkurys)", () => {
     expect(out.length()).toBeGreaterThan(5);
     expect(accel(new THREE.Vector3(0, 0.4, 5), still, 0, out)).toBe(false);
     expect(accel(new THREE.Vector3(0, 9, -14), still, 0, out)).toBe(false);
+  });
+});
+
+describe('Gravity slingshot (Žvaigždžių Svaidyklė)', () => {
+  const stage = GRAVITY_SLINGSHOT_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  const shotSpecs = (n: number, power: number, aimRad: number): DieThrowSpec[] => {
+    const l = stage.launcher!;
+    const shot = { power, windUpSec: 0, aimRad };
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    l.shotPoseInto(l.releaseSec(shot), shot, pos, quat);
+    return Array.from({ length: n }, (_, i) => {
+      const slot = stage.staging.slotPositionInto(i, n, new THREE.Vector3());
+      const startPos = slot.sub(STAR_SLED_REST).applyQuaternion(quat).add(pos);
+      return { id: `g-${i}`, kind: KINDS[i % KINDS.length]!, startPos, startVisualQuat: new THREE.Quaternion(), launch: shot };
+    });
+  };
+
+  it.each([
+    [0.12, 0],
+    [1, 0],
+    [1, 0.24],
+    [1, -0.24],
+    [0.12, 0.24],
+    [0.5, -0.1],
+  ])('lands a 12-die shot at power %f, aim %f on the pad', (power, aim) => {
+    expectAllSettled(stage, shotSpecs(12, power, aim));
+  });
+
+  it('lands a full 30-die sled on the pad', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `g-cast-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    expectAllSettled(stage, specs);
+  }, 90_000);
+
+  it('only bends paths on the map: nothing acts over the pad, and the pull fades before the end', () => {
+    const accel = stage.physics.accelerationAt!;
+    const out = new THREE.Vector3();
+    const fast = new THREE.Vector3(0, 0, -8);
+    // Over the pad (past the ramp's foot) nothing acts, fast or still
+    expect(accel(new THREE.Vector3(0, 0.4, -20), fast, 1, out)).toBe(false);
+    expect(accel(new THREE.Vector3(3, 0.4, -19), new THREE.Vector3(), 1, out)).toBe(false);
+    // A fast die beside Saulė is pulled towards it early on, and not at all once the pull has faded
+    accel(new THREE.Vector3(0.5, 1.3, -3), fast, 1, out);
+    expect(out.x).toBeLessThan(-3);
+    accel(new THREE.Vector3(0.5, 1.3, -3), fast, 7, out);
+    expect(Math.abs(out.x)).toBeLessThan(1e-9);
+    // A still die anywhere on the map drifts towards the pad
+    accel(new THREE.Vector3(5, 1.3, 8), new THREE.Vector3(), 9, out);
+    expect(out.z).toBeLessThan(-4);
   });
 });

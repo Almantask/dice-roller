@@ -51,6 +51,8 @@ export const EN = {
     'Shake Mode Active — Move mouse vigorously to rattle dice in the {container} · Click the {stage} or press Space to Drop!',
   'launcher.bannerTouch': 'Trebuchet — Touch the sling pouch of dice, pull it back and let go to fire',
   'launcher.bannerMouse': 'Trebuchet — Grab the sling pouch of dice, pull it back and let go to fire · Space fires a medium shot',
+  'starmap.bannerTouch': 'Gravity Slingshot — Pull the brass sled back, drag sideways to aim, and let go',
+  'starmap.bannerMouse': 'Gravity Slingshot — Pull the brass sled back, drag sideways to aim, and let go · Space fires a medium shot',
   'slingshot.bannerTouch': 'Slingshot — Pull the leather pouch back, drag sideways to aim, and let go',
   'slingshot.bannerMouse': 'Slingshot — Pull the leather pouch back, drag sideways to aim, and let go · Space fires a medium shot',
   'pinball.bannerTouch': 'Pinball — Pull the brass plunger back to choose your strength and let go to launch',
