@@ -1,0 +1,546 @@
+import RAPIER from '@dimforge/rapier3d-compat';
+import * as THREE from 'three';
+import { drawCryptoRange } from '../../crypto/csprng';
+import type { DieThrowSpec } from '../../physics/fairPhysicsEngine';
+import { type LockedDieObstacle, buildLockedObstacleColliders } from '../../physics/rapierWorld';
+import type { CollisionImpactEvent } from '../../types';
+import type { EntryKinematics, LaunchShot, StagePhysics } from '../stageTypes';
+import {
+  BOARD_NORMAL,
+  BOARD_QUAT,
+  DIE0_REST_POS,
+  MULTIBALL_STAGGER_SEC,
+  PINBALL_LAYOUT as L,
+  PLAYFIELD_CENTER_X,
+  PLAYFIELD_HALF_W,
+  SLOPE_UP,
+  TRAY_CENTER_Z,
+  TRAY_HALF_D,
+  boardToWorldInto,
+  isInsideTray,
+  launchSpeed,
+  shotReleaseSec,
+  worldToBoardSH,
+} from './layout';
+
+/** Shot fired by Cast / Space: a lively medium-strong shot that sweeps across the top arch into the bumpers. */
+export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.48 };
+
+/** Slick waxed oak playfield & shooter lane: dice glide freely up the lane and never stall coming down. */
+const DECK_FRICTION = 0.03;
+const DECK_RESTITUTION = 0.3;
+/** Smooth-planed landing tray: dice spread out cleanly across the tray instead of piling up at the ramp foot. */
+const TRAY_FRICTION = 0.22;
+const TRAY_RESTITUTION = 0.34;
+/** Arch wall: ultra-slick and low-bounce so ascending dice hug and glide smoothly around the semicircle. */
+const ARCH_FRICTION = 0.02;
+const ARCH_RESTITUTION = 0.2;
+/** Pop bumpers & brass pins: bouncy metallic kick! */
+const BUMPER_RESTITUTION = 0.88;
+const PIN_RESTITUTION = 0.72;
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const tmpPos = new THREE.Vector3();
+const tmpQuat = new THREE.Quaternion();
+const tmpLocalQuat = new THREE.Quaternion();
+
+function addCuboid(
+  world: RAPIER.World,
+  hx: number,
+  hy: number,
+  hz: number,
+  x: number,
+  y: number,
+  z: number,
+  friction: number,
+  restitution: number,
+  rot?: THREE.Quaternion,
+  slick = false,
+  bouncy = false
+): void {
+  const desc = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+    .setTranslation(x, y, z)
+    .setFriction(friction)
+    .setRestitution(restitution);
+  if (rot) desc.setRotation({ x: rot.x, y: rot.y, z: rot.z, w: rot.w });
+  if (slick) desc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+  if (bouncy) desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
+  world.createCollider(desc);
+}
+
+/** Places a cuboid specified in playfield `(x, s, h)` coordinates, optionally spun about the board normal. */
+function addBoardBox(
+  world: RAPIER.World,
+  hx: number,
+  hh: number,
+  hs: number,
+  x: number,
+  s: number,
+  h: number,
+  yawRad: number,
+  friction: number,
+  restitution: number,
+  slick = false,
+  bouncy = false
+): void {
+  boardToWorldInto(x, s, h, tmpPos);
+  if (yawRad !== 0) {
+    tmpLocalQuat.setFromAxisAngle(Y_AXIS, yawRad);
+    tmpQuat.multiplyQuaternions(BOARD_QUAT, tmpLocalQuat);
+  } else {
+    tmpQuat.copy(BOARD_QUAT);
+  }
+  addCuboid(world, hx, hh, hs, tmpPos.x, tmpPos.y, tmpPos.z, friction, restitution, tmpQuat, slick, bouncy);
+}
+
+/** Places a vertical (board-normal-aligned) cylinder obstacle spanning floor to glass cover. */
+function addBoardCylinder(
+  world: RAPIER.World,
+  radius: number,
+  x: number,
+  s: number,
+  friction: number,
+  restitution: number
+): void {
+  const halfH = L.glassClearH * 0.5;
+  boardToWorldInto(x, s, halfH, tmpPos);
+  const desc = RAPIER.ColliderDesc.cylinder(halfH, radius)
+    .setTranslation(tmpPos.x, tmpPos.y, tmpPos.z)
+    .setRotation({ x: BOARD_QUAT.x, y: BOARD_QUAT.y, z: BOARD_QUAT.z, w: BOARD_QUAT.w })
+    .setFriction(friction)
+    .setRestitution(restitution)
+    .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+    .setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
+  world.createCollider(desc);
+}
+
+/**
+ * Static colliders of the Pinbolas cabinet:
+ * - Inclined playfield deck (`s ∈ [0, 20]`) and right-hand shooter lane (`s ∈ [laneMinS, 20]`)
+ * - Invisible parallel glass cover so dice stay on the playfield and never perch on bumpers/rails
+ * - Smooth 16-segment semicircular top arch, curved shooter spout lip, side walls, and shooter backstop
+ * - 3 bouncy cylindrical pop bumpers, 6 brass deflector pins, 2 slingshot rails, and twin flippers
+ * - Slick drain apron ramp dropping into the flat (`y = 0`) walled landing tray
+ */
+function buildPinballColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
+  const wallHalfH = L.glassClearH * 0.5;
+  const wallHalfT = L.outerWallT * 0.5;
+  const deckHalfT = 0.4;
+  const archTopS = L.archStartS + L.archRadius + 0.6; // 19.9
+
+  // 1. Main inclined playfield deck (s = 0 .. archTopS)
+  const mainDeckLen = archTopS;
+  addBoardBox(
+    world,
+    PLAYFIELD_HALF_W + L.outerWallT,
+    deckHalfT,
+    mainDeckLen * 0.5,
+    PLAYFIELD_CENTER_X,
+    mainDeckLen * 0.5,
+    -deckHalfT,
+    0,
+    DECK_FRICTION,
+    DECK_RESTITUTION,
+    true
+  );
+
+  // 2. Shooter lane deck (s = laneMinS .. archTopS)
+  const laneLen = archTopS - L.laneMinS;
+  const laneHalfW = (L.laneRightX - L.laneLeftX) * 0.5;
+  addBoardBox(
+    world,
+    laneHalfW + L.outerWallT,
+    deckHalfT,
+    laneLen * 0.5,
+    L.laneCenterX,
+    L.laneMinS + laneLen * 0.5,
+    -deckHalfT,
+    0,
+    DECK_FRICTION,
+    DECK_RESTITUTION,
+    true
+  );
+
+  // 3. Invisible glass cover over the entire playfield and shooter lane
+  const glassHalfW = L.laneRightX + L.outerWallT;
+  const glassLen = archTopS - L.laneMinS;
+  addBoardBox(
+    world,
+    glassHalfW,
+    0.35,
+    glassLen * 0.5,
+    0,
+    L.laneMinS + glassLen * 0.5,
+    L.glassClearH + 0.35,
+    0,
+    0.03,
+    0.2,
+    true
+  );
+
+  // 4. Outer side walls (left playfield wall up to archStartS; right shooter wall from laneMinS to archStartS)
+  addBoardBox(
+    world,
+    wallHalfT,
+    wallHalfH,
+    L.archStartS * 0.5,
+    L.leftWallX - wallHalfT,
+    L.archStartS * 0.5,
+    wallHalfH,
+    0,
+    0.08,
+    0.45,
+    true
+  );
+  const rightWallLen = L.archStartS - L.laneMinS;
+  addBoardBox(
+    world,
+    wallHalfT,
+    wallHalfH,
+    rightWallLen * 0.5,
+    L.laneRightX + wallHalfT,
+    L.laneMinS + rightWallLen * 0.5,
+    wallHalfH,
+    0,
+    0.04,
+    0.35,
+    true
+  );
+  // Shooter lane backstop behind the plunger rest
+  addBoardBox(
+    world,
+    laneHalfW + L.outerWallT,
+    wallHalfH,
+    0.3,
+    L.laneCenterX,
+    L.laneMinS - 0.3,
+    wallHalfH,
+    0,
+    0.2,
+    0.4
+  );
+
+  // 5. Divider wall between playfield and shooter lane (s = laneMinS .. archStartS)
+  const divLen = L.archStartS - L.laneMinS;
+  addBoardBox(
+    world,
+    L.dividerHalfT,
+    wallHalfH,
+    divLen * 0.5,
+    L.dividerCenterX,
+    L.laneMinS + divLen * 0.5,
+    wallHalfH,
+    0,
+    0.04,
+    0.35,
+    true
+  );
+
+  // 6. Concentric inner shooter spout curving 24° left from the top of the divider into the upper arch
+  const spoutRad = (L.spoutArcDeg * Math.PI) / 180;
+  const spoutDTheta = spoutRad / L.spoutSegments;
+  const spoutR = L.spoutInnerRadius; // inner radius centred at (0, archStartS)
+  const spoutHalfLen = spoutR * Math.tan(spoutDTheta * 0.5) + 0.06;
+  for (let i = 0; i < L.spoutSegments; i++) {
+    const phi = (i + 0.5) * spoutDTheta;
+    const cx = spoutR * Math.cos(phi);
+    const cs = L.archStartS + spoutR * Math.sin(phi);
+    // Tangent along increasing phi is (-sin phi, +cos phi); box's local -Z points along (0, +1) at yaw=0
+    // Rotating around board normal (+Y) by +phi turns local -Z -> (-sin phi, +cos phi)!
+    addBoardBox(
+      world,
+      L.dividerHalfT,
+      wallHalfH,
+      spoutHalfLen,
+      cx,
+      cs,
+      wallHalfH,
+      phi,
+      ARCH_FRICTION,
+      0.32,
+      true
+    );
+  }
+  // Smooth rounded cap at the tip of the shooter spout so nothing catches on a corner
+  addBoardCylinder(
+    world,
+    L.dividerHalfT,
+    spoutR * Math.cos(spoutRad),
+    L.archStartS + spoutR * Math.sin(spoutRad),
+    0.04,
+    0.45
+  );
+
+  // 7. Smooth semicircular top arch (16 convex cuboid segments centred at (0, archStartS))
+  const archDTheta = Math.PI / L.archSegments;
+  const archWallHalfT = 0.45;
+  const archCenterR = L.archRadius + archWallHalfT;
+  const archHalfLen = archCenterR * Math.tan(archDTheta * 0.5) + 0.08;
+  for (let i = 0; i < L.archSegments; i++) {
+    const phi = (i + 0.5) * archDTheta;
+    const cx = archCenterR * Math.cos(phi);
+    const cs = L.archStartS + archCenterR * Math.sin(phi);
+    addBoardBox(
+      world,
+      archWallHalfT,
+      wallHalfH,
+      archHalfLen,
+      cx,
+      cs,
+      wallHalfH,
+      phi,
+      ARCH_FRICTION,
+      ARCH_RESTITUTION,
+      true
+    );
+  }
+
+  // 8. Pop bumpers & brass pins (cylinders extending full height to the glass cover)
+  for (const b of L.bumpers) {
+    addBoardCylinder(world, b.radius, b.x, b.s, 0.04, BUMPER_RESTITUTION);
+  }
+  for (const p of L.pins) {
+    addBoardCylinder(world, p.radius, p.x, p.s, 0.04, PIN_RESTITUTION);
+  }
+
+  // 9. Angled slingshots & carved flippers (channelling dice into the 3.8-wide center drain)
+  for (const g of L.guides) {
+    const dx = g.x2 - g.x1;
+    const ds = g.s2 - g.s1;
+    const len = Math.hypot(dx, ds);
+    const mx = (g.x1 + g.x2) * 0.5;
+    const ms = (g.s1 + g.s2) * 0.5;
+    // Box local +X aligns along (dx, ds): rotation about +Y by yaw sends local +X=(1,0,0) -> (cos yaw, 0, -sin yaw) = (cos yaw, +sin yaw in s)
+    const yaw = Math.atan2(ds, dx);
+    addBoardBox(
+      world,
+      len * 0.5,
+      wallHalfH,
+      g.halfT,
+      mx,
+      ms,
+      wallHalfH,
+      yaw,
+      0.04,
+      g.restitution,
+      true,
+      true
+    );
+    // Round caps at both ends so dice glide cleanly off the flipper tips
+    addBoardCylinder(world, g.halfT, g.x1, g.s1, 0.04, g.restitution);
+    addBoardCylinder(world, g.halfT, g.x2, g.s2, 0.04, g.restitution);
+  }
+
+  // 10. Slick drain apron ramp from (boardOriginZ, boardOriginY) down to (trayZBack, 0)
+  const rampRun = L.trayZBack - L.boardOriginZ;
+  const rampDrop = L.boardOriginY;
+  const rampAngle = Math.atan2(rampDrop, rampRun);
+  const rampHalfLen = Math.hypot(rampRun, rampDrop) * 0.5 + 0.06;
+  const rampThickHalf = 0.25;
+  tmpQuat.setFromAxisAngle(X_AXIS, rampAngle);
+  addCuboid(
+    world,
+    PLAYFIELD_HALF_W + 0.2,
+    rampThickHalf,
+    rampHalfLen,
+    PLAYFIELD_CENTER_X,
+    rampDrop * 0.5 - rampThickHalf / Math.cos(rampAngle),
+    L.boardOriginZ + rampRun * 0.5,
+    0.04,
+    0.26,
+    tmpQuat,
+    true
+  );
+
+  // 11. Flat landing tray floor (top at y = 0) & enclosing walls + high ceiling lid
+  addCuboid(
+    world,
+    PLAYFIELD_HALF_W + 1.0,
+    0.5,
+    TRAY_HALF_D + 1.5,
+    PLAYFIELD_CENTER_X,
+    -0.5,
+    TRAY_CENTER_Z - 0.5,
+    TRAY_FRICTION,
+    TRAY_RESTITUTION,
+    undefined,
+    true
+  );
+  // Continuous tall walls enclosing the drain apron and flat landing tray (z = boardOriginZ .. trayZFront)
+  const lowerSpanZ = L.trayZFront - L.boardOriginZ;
+  const lowerCenterZ = (L.boardOriginZ + L.trayZFront) * 0.5;
+  const trayWallHalfH = L.trayPhysicsWallH * 0.5;
+  addCuboid(
+    world,
+    wallHalfT,
+    trayWallHalfH,
+    lowerSpanZ * 0.5 + wallHalfT,
+    L.leftWallX - wallHalfT,
+    trayWallHalfH - 0.2,
+    lowerCenterZ,
+    0.3,
+    0.48
+  );
+  addCuboid(
+    world,
+    L.dividerHalfT,
+    trayWallHalfH,
+    lowerSpanZ * 0.5 + wallHalfT,
+    L.dividerCenterX,
+    trayWallHalfH - 0.2,
+    lowerCenterZ,
+    0.3,
+    0.48
+  );
+  addCuboid(
+    world,
+    PLAYFIELD_HALF_W + L.outerWallT,
+    trayWallHalfH,
+    wallHalfT,
+    PLAYFIELD_CENTER_X,
+    trayWallHalfH - 0.2,
+    L.trayZFront + wallHalfT,
+    0.3,
+    0.48
+  );
+  // Ceiling over the drain apron & landing tray so fast dice never bounce out
+  addCuboid(
+    world,
+    PLAYFIELD_HALF_W + L.outerWallT,
+    0.35,
+    lowerSpanZ * 0.5 + 0.5,
+    PLAYFIELD_CENTER_X,
+    L.trayPhysicsWallH + 0.15,
+    lowerCenterZ,
+    0.15,
+    0.2
+  );
+  // Header baffle closing the gap between the playfield glass (y≈4.28) and tray ceiling (y=6.5) at z = boardOriginZ
+  addCuboid(
+    world,
+    PLAYFIELD_HALF_W + L.outerWallT,
+    1.35,
+    0.25,
+    PLAYFIELD_CENTER_X,
+    5.45,
+    L.boardOriginZ,
+    0.2,
+    0.3
+  );
+
+  buildLockedObstacleColliders(world, obstacles);
+}
+
+function randomSpin(spec: DieThrowSpec): THREE.Vector3 {
+  const u = drawCryptoRange(-1, 1);
+  const theta = drawCryptoRange(0, Math.PI * 2);
+  const s = Math.sqrt(Math.max(0, 1 - u * u));
+  const spinMag = drawCryptoRange(24.0, 36.5);
+  const angVel = new THREE.Vector3(s * Math.cos(theta) * spinMag, u * spinMag, s * Math.sin(theta) * spinMag);
+  if (spec.preferredSpin) {
+    angVel.addScaledVector(spec.preferredSpin, 0.25);
+    if (angVel.length() < 22.0) angVel.setLength(24.0);
+  }
+  return angVel;
+}
+
+/** A single die grabbed off the landing tray and flicked: stays inside the flat landing tray. */
+function flickEntry(spec: DieThrowSpec, indexInBatch: number): EntryKinematics {
+  const pos = spec.startPos.clone();
+  pos.x = THREE.MathUtils.clamp(pos.x, L.leftWallX + 0.85, L.playfieldRightX - 0.85);
+  pos.z = THREE.MathUtils.clamp(pos.z, L.trayZBack + 0.85, L.trayZFront - 0.85);
+  pos.y = Math.max(pos.y, 1.55 + (indexInBatch % 3) * 0.24);
+
+  const linVel = spec.preferredVelocity!.clone();
+  const horiz = Math.hypot(linVel.x, linVel.z);
+  if (horiz < 2.6) {
+    const ang = drawCryptoRange(-Math.PI, Math.PI);
+    const speed = drawCryptoRange(3.2, 5.2);
+    linVel.x = Math.cos(ang) * speed;
+    linVel.z = Math.sin(ang) * speed;
+  } else if (horiz > 14.0) {
+    linVel.x *= 14.0 / horiz;
+    linVel.z *= 14.0 / horiz;
+  } else {
+    linVel.x *= drawCryptoRange(0.96, 1.04);
+    linVel.z *= drawCryptoRange(0.96, 1.04);
+  }
+  linVel.y = THREE.MathUtils.clamp(linVel.y, -2.0, 3.6);
+  if (linVel.y < 1.0) linVel.y = drawCryptoRange(1.2, 2.2);
+
+  return { pos, linVel, angVel: randomSpin(spec) };
+}
+
+/**
+ * Launches each die straight up the inclined right-hand shooter lane at the speed chosen by the
+ * player's plunger pull, with CSPRNG jitter in speed, lane offset, and random-axis spin. Multiple
+ * dice stagger single-file (`MULTIBALL_STAGGER_SEC`) so the narrow shooter lane never jams.
+ */
+function pinballEntryKinematics(
+  spec: DieThrowSpec,
+  indexInBatch: number,
+  _batchSize: number,
+  attempt: number
+): EntryKinematics {
+  if (!spec.launch && spec.preferredVelocity) return flickEntry(spec, indexInBatch);
+  const shot = spec.launch ?? DEFAULT_SHOT;
+
+  const entryDelaySec = shotReleaseSec(shot) + indexInBatch * MULTIBALL_STAGGER_SEC;
+
+  // Start right in front of the plunger tip inside the shooter lane, slightly lifted off the deck
+  // so the airborne symmetry blend finishes smoothly during initial ascent up the lane.
+  const jitterX = drawCryptoRange(-0.12, 0.12);
+  const jitterS = drawCryptoRange(-0.08, 0.08);
+  const startH = L.die0RestH + drawCryptoRange(0.06, 0.16);
+  const pos = boardToWorldInto(L.laneCenterX + jitterX, L.die0RestS + jitterS, startH, new THREE.Vector3());
+
+  // Slight retry boost only on failed attempts so even extreme retries always clear the arch spout
+  const speed = launchSpeed(shot.power) * drawCryptoRange(0.97, 1.03) * (1 + attempt * 0.035);
+  const linVel = SLOPE_UP.clone().multiplyScalar(speed);
+  linVel.x += drawCryptoRange(-0.45, 0.45);
+  linVel.addScaledVector(BOARD_NORMAL, drawCryptoRange(0.4, 1.1));
+
+  return { pos, linVel, angVel: randomSpin(spec), entryDelaySec };
+}
+
+/** Checks if `(x, s)` is right beside one of the pop bumpers or brass pins (for metallic chime audio). */
+function nearMetallicObstacle(x: number, y: number, z: number): boolean {
+  const { s } = worldToBoardSH(y, z);
+  for (const b of L.bumpers) {
+    if (Math.hypot(x - b.x, s - b.s) < b.radius + 0.85) return true;
+  }
+  for (const p of L.pins) {
+    if (Math.hypot(x - p.x, s - p.s) < p.radius + 0.72) return true;
+  }
+  return false;
+}
+
+export const PINBALL_PHYSICS: StagePhysics = {
+  gravityY: -25.0,
+  maxSimSteps: 2280, // 19 s ceiling: up to 30-die staggered multiball (~6.4 s launch) + arch + bumpers + settle
+  buildColliders: buildPinballColliders,
+  entryKinematics: pinballEntryKinematics,
+
+  clampStartPosition(pos) {
+    // Keep launched dice off the floor; tray flicks are already clamped in flickEntry
+    pos.y = Math.max(pos.y, 0.75);
+  },
+
+  classifySurface(x, y, z): CollisionImpactEvent['surface'] {
+    if (isInsideTray(x, z) && y < 1.3) {
+      const nearWall =
+        x < L.leftWallX + 0.65 || x > L.playfieldRightX - 0.65 || z > L.trayZFront - 0.65;
+      if (nearWall) return 'wood';
+      return y < 0.78 ? 'leather' : 'die';
+    }
+    if (nearMetallicObstacle(x, y, z)) return 'bumper';
+    return 'wood';
+  },
+
+  isValidRest(pos, alignmentDot) {
+    return alignmentDot >= 0.97 && pos.y >= 0.08 && pos.y <= 1.35 && isInsideTray(pos.x, pos.z);
+  },
+};
+
+export { DIE0_REST_POS };

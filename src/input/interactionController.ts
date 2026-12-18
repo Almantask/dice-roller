@@ -151,13 +151,19 @@ export class InteractionController {
     return this.raycaster.ray.intersectPlane(this.launchPlane, out) !== null;
   }
 
-  /** Takes hold of the launcher's arm if the press is on its bucket. */
+  private isRayOnLauncher(l: StageLauncher): boolean {
+    return l.isGrabHit
+      ? l.isGrabHit(this.raycaster.ray)
+      : this.raycaster.ray.distanceToPoint(l.grabCenter) <= l.grabRadius;
+  }
+
+  /** Takes hold of the launcher handle if the press lands on it. */
   private tryStartLaunchDraw(ev: PointerEvent): boolean {
     const l = this.launcher;
     if (!l) return false;
     this.updateNdc(ev.clientX, ev.clientY);
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    if (this.raycaster.ray.distanceToPoint(l.grabCenter) > l.grabRadius) return false;
+    if (!this.isRayOnLauncher(l)) return false;
     const start = new THREE.Vector3();
     if (!this.projectOntoLaunchPlane(ev.clientX, ev.clientY, start)) return false;
     if (!this.callbacks.onLaunchDrawStart()) return false;
@@ -244,9 +250,15 @@ export class InteractionController {
     this.hoverDirty = false;
     const prev = this.hoveredDieId;
     const hovered = this.raycastDie(this.pendingHoverX, this.pendingHoverY);
+    let overLauncher = false;
+    if (!hovered && this.launcher) {
+      this.updateNdc(this.pendingHoverX, this.pendingHoverY);
+      this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+      overLauncher = this.isRayOnLauncher(this.launcher);
+    }
+    this.domElement.style.cursor = hovered || overLauncher ? 'grab' : 'default';
     if (hovered !== prev) {
       this.hoveredDieId = hovered;
-      this.domElement.style.cursor = hovered ? 'grab' : 'default';
       return true;
     }
     return false;

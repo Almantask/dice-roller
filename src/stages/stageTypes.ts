@@ -56,28 +56,48 @@ export interface LaunchShot {
 }
 
 /**
- * A throwing arm drawn back by hand and released (the trebuchet). Its poses are fixed functions of
- * the shot (no randomness), so playback and the fair sim agree on when the dice leave the bucket.
- * All poses are of the staging group, whose rest pose is `StagingVisuals.restPos` with no rotation.
+ * A mechanical launcher drawn back by hand and released (e.g. the trebuchet arm or pinball plunger).
+ * Its poses are fixed functions of the shot (no randomness), so playback and the fair sim agree on
+ * when the dice launch. All poses are of the staging group, whose rest pose is
+ * `StagingVisuals.restPos` with no rotation.
  */
 export interface StageLauncher {
-  /** Arm drawn back by `power` (0 = at rest). */
+  /** Launcher drawn back by `power` (0 = at rest). */
   drawnPoseInto(power: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void;
-  /** Arm `tSec` after a shot starts: winds back, swings, strikes the crossbar and returns to rest. */
-  shotPoseInto(tSec: number, shot: LaunchShot, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void;
-  /** Seconds from the start of a shot until the dice leave the bucket (their entry into the sim). */
+  /** Launcher `tSec` after a shot starts: winds back, fires, and returns to rest. */
+  shotPoseInto(
+    tSec: number,
+    shot: LaunchShot,
+    outPos: THREE.Vector3,
+    outQuat: THREE.Quaternion,
+    batchSize?: number
+  ): void;
+  /** Seconds from the start of a shot until the first die leaves the launcher (its entry into the sim). */
   releaseSec(shot: LaunchShot): number;
-  /** Seconds from the start of a shot until the arm is back at rest. */
+  /** Seconds from the start of a shot until the launcher is back at rest. */
   shotDurationSec(shot: LaunchShot): number;
-  /** Shot fired by Cast and the keyboard, where nobody draws the arm by hand. */
+  /** Shot fired by Cast and the keyboard, where nobody draws the launcher by hand. */
   defaultShot: LaunchShot;
-  /** Weakest hand-drawn shot that fires; a smaller pull lets the arm spring back unfired. */
+  /** Weakest hand-drawn shot that fires; a smaller pull lets the launcher spring back unfired. */
   minPower: number;
-  /** Pressing within `grabRadius` of this point (the loaded bucket at rest) takes hold of the arm. */
+  /** Pressing within `grabRadius` of this point takes hold of the launcher (unless `isGrabHit` overrides it). */
   grabCenter: THREE.Vector3;
   grabRadius: number;
+  /** Optional custom ray test for taking hold of the launcher (e.g. along a plunger rod). */
+  isGrabHit?(ray: THREE.Ray): boolean;
   /** Power of a drag from `start` to `current`, both on the horizontal plane through `grabCenter`. */
   powerFromDrag(start: THREE.Vector3, current: THREE.Vector3): number;
+  /**
+   * Whether staged slot `slotIndex` rides the launcher group while waiting/drawn (default true, as in
+   * the trebuchet pouch; false for extra dice waiting in a separate feeder rack beside a pinball lane).
+   */
+  slotRidesLauncher?(slotIndex: number): boolean;
+  /** Seconds after `releaseSec(shot)` when the launch thump plays (default 0.1). */
+  thumpOffsetSec?: number;
+  /** Audio surface of the launch thump (default 'wood'). */
+  thumpSurface?: CollisionImpactEvent['surface'];
+  /** Prefix of the how-to banner i18n keys (`<prefix>.bannerTouch` / `<prefix>.bannerMouse`). */
+  bannerKeyPrefix?: 'launcher' | 'pinball';
 }
 
 /**

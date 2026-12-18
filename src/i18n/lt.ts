@@ -56,6 +56,9 @@ export const LT: Messages = {
   'launcher.bannerTouch': 'Trebušetas — palieskite svaidyklės krepšį su kauliukais, patraukite jį atgal ir paleiskite, kad iššautumėte',
   'launcher.bannerMouse':
     'Trebušetas — nutempkite svaidyklės krepšį su kauliukais atgal ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
+  'pinball.bannerTouch': 'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte',
+  'pinball.bannerMouse':
+    'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
 
   'history.title': 'METIMŲ METRAŠTIS',
   'common.close': 'Uždaryti',
@@ -111,7 +114,7 @@ export const LT: Messages = {
   'method.cast': 'metimas',
   'method.shaken': 'papurtymas',
   'method.thrown': 'sviedimas',
-  'method.launched': 'trebušetas',
+  'method.launched': 'iššauta',
 
   'audit.title': 'Įrodomai atsitiktinė ir neapgaunama fizikos architektūra',
   'audit.body1Html':
@@ -144,7 +147,7 @@ export const LT: Messages = {
   'supporter.perkSkins':
     'Visos 8 žemaitiškos medžiagos (Baltijos gintaras, karališkasis gintaras, sidabras, pelkių geležis, šventasis ąžuolas, žalčio akmuo, dažytas ragas, briedžio ragas) ir mišrus rinkinys',
   'supporter.perkStages':
-    'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas ir visi platformos stalai)',
+    'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas, pinbolas ir visi platformos stalai)',
   'supporter.perkCodes':
     'Pridedami 3 vienkartiniai naršyklės atrakinimo kodai jūsų kompiuteriui ar D&D bendražygiams',
   'supporter.buyBtn': 'Atrakinti viską — {price}',
@@ -204,4 +207,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Papurtykite kauliukus rankiniame padėkle ir svieskite juos ilgu tuščiu stalu; kamera seka kiekvieną kauliuką.',
   trebuchet:
     'Patraukite trebušeto svaidyklės krepšį su kauliukais atgal ir paleiskite – kauliukai išskris aukštai ir nukris į aptvertą lauką.',
+  pinball:
+    'Patraukite spyruoklinį pinbolo stūmoklį norima jėga ir paleiskite – kauliukai šaus į viršų per arką ir atšokdami nuo gintarinių buferių nuriedės žemyn.',
 };

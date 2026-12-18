@@ -104,6 +104,8 @@ interface RuntimeDie {
   launchOriginQuat: THREE.Quaternion;
   /** Where it left the bucket minus where the sim started it (the heap is spread out in the sim). */
   launchOffset: THREE.Vector3;
+  /** True when the die started outside the launcher (e.g. settled on the table) and must gather in first. */
+  launchNeedsGather: boolean;
 }
 
 const MIXED_SKIN_BY_POOL_TYPE: Record<PoolDieType, DiceMaterialSkin> = {
@@ -414,6 +416,7 @@ class SamogitianDiceApp {
       launchLocalQuat: new THREE.Quaternion(),
       launchOriginQuat: new THREE.Quaternion(),
       launchOffset: new THREE.Vector3(),
+      launchNeedsGather: false,
     };
     this.diceById.set(id, die);
     this.permanentDiceCount += 1;
@@ -1276,52 +1279,101 @@ class SamogitianDiceApp {
 
     const participants = [...this.dice];
     const specs: DieThrowSpec[] = participants.map((d) => {
+      const rides = launcher.slotRidesLauncher?.(d.traySlotIndex) ?? true;
       this.stage.staging.slotPositionInto(d.traySlotIndex, this.permanentDiceCount, d.launchLocal);
-      if (d.location === 'tray') {
-        // In the bucket, d.pos is relative to the arm at rest: it starts from where it is drawn now
+      if (d.location === 'tray' && rides) {
+        // In the launcher, d.pos is relative to the launcher at rest: it starts from where it is drawn now
         d.rollOrigin.copy(d.pos).sub(restPos).applyQuaternion(armNowQuat).add(armNowPos);
         d.launchOriginQuat.multiplyQuaternions(armNowQuat, d.visualQuat);
+        d.launchNeedsGather = false;
       } else {
         d.rollOrigin.copy(d.pos);
         d.launchOriginQuat.copy(d.visualQuat);
+        d.launchNeedsGather = d.location !== 'tray';
       }
       d.launchLocalQuat.copy(d.visualQuat);
       return {
         id: d.id,
         kind: d.kind,
-        startPos: d.launchLocal.clone().sub(restPos).applyQuaternion(this.tempArmQuat).add(this.tempArmPos),
-        startVisualQuat: this.tempArmQuat.clone().multiply(d.launchLocalQuat),
+        startPos: rides
+          ? d.launchLocal.clone().sub(restPos).applyQuaternion(this.tempArmQuat).add(this.tempArmPos)
+          : d.launchLocal.clone(),
+        startVisualQuat: rides ? this.tempArmQuat.clone().multiply(d.launchLocalQuat) : d.launchLocalQuat.clone(),
         launch: shot,
       };
     });
 
-    this.beginRollExecution(participants, specs, 'launched', false, shot);
+    const batch = this.beginRollExecution(participants, specs, 'launched', false, shot);
+    if (!batch) return;
     for (let i = 0; i < specs.length; i++) {
-      const track = this.activeRoll!.batch.tracks[i]!;
+      const track = batch.tracks[i]!;
       const die = this.diceById.get(track.id)!;
-      const p = track.positions;
-      die.launchOffset.set(specs[i]!.startPos.x - p[0]!, specs[i]!.startPos.y - p[1]!, specs[i]!.startPos.z - p[2]!);
+      const rides = launcher.slotRidesLauncher?.(die.traySlotIndex) ?? true;
+      if (rides) {
+        const p = track.positions;
+        die.launchOffset.set(specs[i]!.startPos.x - p[0]!, specs[i]!.startPos.y - p[1]!, specs[i]!.startPos.z - p[2]!);
+      } else {
+        die.launchOffset.set(0, 0, 0);
+      }
     }
   }
 
   /**
-   * Before a launched die leaves the bucket it rides the arm (moving in first if it was elsewhere);
-   * after, its sim track is shown with the heap's spread eased in. `die.pos` and `visualQuat` hold
-   * the track's pose on entry.
+   * Before a launched die enters the sim:
+   * - Riding dice (trebuchet pouch, pinball die 0) ride the launcher pose (moving in first if elsewhere)
+   *   and ease out their spread offset after release.
+   * - Feeder-rack dice (pinball multiball 1..29) gather to their rack slot if coming from the tray,
+   *   wait calmly, then arc briskly into the shooter breech right before their staggered entry.
    */
-  private applyLaunchPose(die: RuntimeDie, track: { entryDelaySec: number }, shot: LaunchShot, t: number): void {
+  private applyLaunchPose(
+    die: RuntimeDie,
+    track: { entryDelaySec: number; positions: Float32Array },
+    shot: LaunchShot,
+    t: number,
+    batchSize: number
+  ): void {
     const launcher = this.stage.launcher!;
+    const rides = launcher.slotRidesLauncher?.(die.traySlotIndex) ?? true;
     if (t >= track.entryDelaySec) {
-      const u = (t - track.entryDelaySec) / LAUNCH_SPREAD_EASE_SEC;
-      if (u < 1) die.pos.addScaledVector(die.launchOffset, 1 - THREE.MathUtils.smootherstep(u, 0, 1));
+      if (rides) {
+        const u = (t - track.entryDelaySec) / LAUNCH_SPREAD_EASE_SEC;
+        if (u < 1) die.pos.addScaledVector(die.launchOffset, 1 - THREE.MathUtils.smootherstep(u, 0, 1));
+      }
       return;
     }
+
+    if (!rides) {
+      const feedHopSec = 0.16;
+      const hopStart = Math.max(0, track.entryDelaySec - feedHopSec);
+      const gatherSec = Math.min(hopStart, Math.max(0.28, shot.windUpSec * 0.7));
+      // Target entry point in the shooter breech (start of the rapier track)
+      this.tempRidePos.set(track.positions[0]!, track.positions[1]!, track.positions[2]!);
+      if (t >= hopStart) {
+        const u = THREE.MathUtils.smoothstep(t, hopStart, track.entryDelaySec);
+        // Hop smoothly from the feeder rack slot (or rollOrigin if hop started immediately) into the breech
+        const fromPos = die.launchNeedsGather && gatherSec <= 1e-4 ? die.rollOrigin : die.launchLocal;
+        die.pos.lerpVectors(fromPos, this.tempRidePos, u);
+        die.pos.y += Math.sin(Math.PI * u) * 1.45;
+        die.visualQuat.copy(die.launchLocalQuat);
+      } else if (die.launchNeedsGather && gatherSec > 1e-4 && t < gatherSec) {
+        const s = THREE.MathUtils.smoothstep(t, 0, gatherSec);
+        const lift = Math.min(2, die.rollOrigin.distanceTo(die.launchLocal) * 0.25);
+        die.pos.lerpVectors(die.rollOrigin, die.launchLocal, s);
+        die.pos.y += Math.sin(Math.PI * s) * lift;
+        die.visualQuat.slerpQuaternions(die.launchOriginQuat, die.launchLocalQuat, s);
+      } else {
+        die.pos.copy(die.launchLocal);
+        die.visualQuat.copy(die.launchLocalQuat);
+      }
+      return;
+    }
+
     const restPos = this.sceneManager.stageVisuals.staging.restPos;
-    launcher.shotPoseInto(t, shot, this.tempArmPos, this.tempArmQuat);
+    launcher.shotPoseInto(t, shot, this.tempArmPos, this.tempArmQuat, batchSize);
     this.tempRidePos.copy(die.launchLocal).sub(restPos).applyQuaternion(this.tempArmQuat).add(this.tempArmPos);
     this.tempRideQuat.multiplyQuaternions(this.tempArmQuat, die.launchLocalQuat);
     const gatherSec = Math.min(track.entryDelaySec, Math.max(shot.windUpSec, LAUNCH_GATHER_MIN_SEC));
-    if (t < gatherSec) {
+    if (die.launchNeedsGather && t < gatherSec) {
       const s = THREE.MathUtils.smoothstep(t, 0, gatherSec);
       const lift = Math.min(2, die.rollOrigin.distanceTo(this.tempRidePos) * 0.25);
       die.pos.lerpVectors(die.rollOrigin, this.tempRidePos, s);
@@ -1339,13 +1391,13 @@ class SamogitianDiceApp {
     castMethod: CastMethod,
     tiltTrayAnim: boolean,
     launch?: LaunchShot
-  ): void {
+  ): PreSimulatedRollBatch | null {
     const trial = this.entitlements.consumeTrialCastIfLocked(this.isCurrentlyUsingLockedContent());
     if (!trial.allowed) {
       this.returnAllToTray();
       this.revertLockedSelectionsToFree();
       this.hud.openSupporterModal('trialEnded');
-      return;
+      return null;
     }
     if (trial.exhaustedNow) {
       this.openSupporterAfterRoll = true;
@@ -1388,12 +1440,16 @@ class SamogitianDiceApp {
       nextImpactIndex: 0,
       trayPourAnimSec: tiltTrayAnim ? this.stage.staging.releaseAnimation.durationSec : 0,
       launch,
-      launchThumpSec: launch && this.stage.launcher ? this.stage.launcher.releaseSec(launch) + 0.1 : undefined,
+      launchThumpSec:
+        launch && this.stage.launcher
+          ? this.stage.launcher.releaseSec(launch) + (this.stage.launcher.thumpOffsetSec ?? 0.1)
+          : undefined,
       flightAhead: launch && this.stage.camera.frameAll ? computeFlightAhead(batch) : undefined,
     };
 
     this.sceneManager.markShadowsDirty();
     this.syncHud();
+    return batch;
   }
 
   private finalizeActiveRoll(): void {
@@ -1610,14 +1666,15 @@ class SamogitianDiceApp {
         }
       }
     } else if (this.activeRoll?.launch && this.stage.launcher) {
-      // The launcher's arm swings on the same clock as the dice riding it
+      // The launcher moves on the same clock as the dice riding it
       hasMotion = true;
       shadowsMoved = true;
       this.stage.launcher.shotPoseInto(
         this.activeRoll.elapsedSec + dtSec,
         this.activeRoll.launch,
         trayGroup.position,
-        trayGroup.quaternion
+        trayGroup.quaternion,
+        this.activeRoll.batch.tracks.length
       );
     } else if (this.launchDrawPower !== null && this.stage.launcher) {
       // Held by the player: the arm follows the draw closely, with a little give
@@ -1691,10 +1748,18 @@ class SamogitianDiceApp {
         this.vibrate(strongestTableKnock, false);
       }
       if (this.activeRoll.launchThumpSec !== undefined && t >= this.activeRoll.launchThumpSec) {
-        // The arm slams into its padded crossbar
+        // The launcher strikes its stop (trebuchet crossbar or pinball plunger snap)
         this.activeRoll.launchThumpSec = undefined;
         this.audio.playImpact(
-          { time: t, x: trayRest.x, y: trayRest.y + 3, z: trayRest.z, intensity: 1, surface: 'wood', dieKind: 'd20' },
+          {
+            time: t,
+            x: trayRest.x,
+            y: trayRest.y + 3,
+            z: trayRest.z,
+            intensity: 1,
+            surface: this.stage.launcher?.thumpSurface ?? 'wood',
+            dieKind: 'd20',
+          },
           this.skin
         );
         this.vibrate(0.9, false);
@@ -1702,13 +1767,18 @@ class SamogitianDiceApp {
 
       let followY = 0;
       let followCount = 0;
-      for (let i = 0; i < batch.tracks.length; i++) {
+      const batchSize = batch.tracks.length;
+      for (let i = 0; i < batchSize; i++) {
         const track = batch.tracks[i]!;
         const die = this.diceById.get(track.id);
         if (!die) continue;
         sampleTrackPoseAtTime(track, t, die.pos, die.visualQuat);
         if (this.activeRoll.launch) {
-          this.applyLaunchPose(die, track, this.activeRoll.launch, t);
+          this.applyLaunchPose(die, track, this.activeRoll.launch, t, batchSize);
+          if (t >= track.entryDelaySec) {
+            followY += die.pos.y;
+            followCount += 1;
+          }
         } else if (t < track.entryDelaySec) {
           this.applyEntryHop(die, track.entryDelaySec, t);
         } else {
@@ -1765,8 +1835,11 @@ class SamogitianDiceApp {
         }
       }
 
-      // A launcher's bucket dice ride its arm: their slots are kept relative to the arm at rest
-      const ridesArm = rideArm && d.location === 'tray';
+      // Riding staged dice move with the launcher (trebuchet pouch, or pinball die 0 on the plunger tip)
+      const ridesArm =
+        rideArm &&
+        d.location === 'tray' &&
+        (this.stage.launcher?.slotRidesLauncher?.(d.traySlotIndex) ?? true);
       if (ridesArm) {
         d.visual.root.position.copy(d.pos).sub(trayRest).applyQuaternion(trayGroup.quaternion).add(trayGroup.position);
         d.visual.mesh.quaternion.multiplyQuaternions(trayGroup.quaternion, d.visualQuat);

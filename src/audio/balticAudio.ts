@@ -97,11 +97,13 @@ export class BalticAudioEngine {
           ? 610 // Hollow "tok-tok" inside the wooden shaft
           : event.surface === 'bowl'
             ? 760 // Ringing turned maple
-            : event.surface === 'iron'
-          ? 1850
-          : event.surface === 'die'
-            ? 1650
-            : 880;
+            : event.surface === 'bumper'
+              ? 2200 // Shimmering hammered-brass pinball bumper
+              : event.surface === 'iron'
+                ? 1850
+                : event.surface === 'die'
+                  ? 1650
+                  : 880;
     const skinMult =
       skin === 'iron' || skin === 'silver'
         ? 1.36
@@ -122,9 +124,11 @@ export class BalticAudioEngine {
           ? 7.5
           : event.surface === 'bowl'
             ? 9.5
-            : isResonant
-              ? 5.5
-              : 3.2;
+            : event.surface === 'bumper'
+              ? 12.0
+              : isResonant
+                ? 5.5
+                : 3.2;
 
     const noiseGain = this.ctx.createGain();
     noiseGain.gain.setValueAtTime(gainVal, now);
@@ -135,7 +139,36 @@ export class BalticAudioEngine {
     noiseGain.connect(panner);
     noiseSrc.start(now);
 
-    // 2. Woody / bone / metallic body knock partial
+    // 2. Woody / bone / metallic body knock partial (or ringing brass bell for pinball bumpers)
+    if (event.surface === 'bumper') {
+      const bellBase = (780 + Math.abs(event.x) * 32) * (0.95 + Math.random() * 0.1);
+      const partials = [
+        { ratio: 1.0, gain: gainVal * 0.52, dur: 0.14 },
+        { ratio: 1.52, gain: gainVal * 0.28, dur: 0.095 },
+      ];
+      partials.forEach((p, idx) => {
+        const bellOsc = this.ctx!.createOscillator();
+        bellOsc.type = idx === 0 ? 'sine' : 'triangle';
+        bellOsc.frequency.setValueAtTime(bellBase * p.ratio, now);
+        bellOsc.frequency.exponentialRampToValueAtTime(bellBase * p.ratio * 0.985, now + p.dur);
+
+        const bellGain = this.ctx!.createGain();
+        bellGain.gain.setValueAtTime(p.gain, now);
+        bellGain.gain.exponentialRampToValueAtTime(0.0008, now + p.dur);
+
+        bellOsc.connect(bellGain);
+        bellGain.connect(panner);
+        if (idx === 0) {
+          bellOsc.onended = () => {
+            panner.disconnect();
+          };
+        }
+        bellOsc.start(now);
+        bellOsc.stop(now + p.dur + 0.005);
+      });
+      return;
+    }
+
     const osc = this.ctx.createOscillator();
     osc.type = skin === 'iron' || skin === 'silver' ? 'triangle' : 'sine';
     const knockFreq =

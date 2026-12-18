@@ -848,9 +848,16 @@ export class SamogitianHud {
       this.shownStageId = vm.stageId;
       const stage = getStage(vm.stageId);
       const container = localName(stage.staging.shaker ?? stage.staging);
-      this.shakeBannerEl.textContent = stage.launcher
-        ? t(isCoarsePointer() ? 'launcher.bannerTouch' : 'launcher.bannerMouse')
-        : t(isCoarsePointer() ? 'shake.bannerTouch' : 'shake.bannerMouse', { container, stage: localName(stage) });
+      if (stage.launcher) {
+        const prefix = stage.launcher.bannerKeyPrefix ?? 'launcher';
+        const key = `${prefix}.${isCoarsePointer() ? 'bannerTouch' : 'bannerMouse'}` as MessageKey;
+        this.shakeBannerEl.textContent = t(key);
+      } else {
+        this.shakeBannerEl.textContent = t(isCoarsePointer() ? 'shake.bannerTouch' : 'shake.bannerMouse', {
+          container,
+          stage: localName(stage),
+        });
+      }
     }
     this.setCameraLabel(vm.cameraPreset);
     this.shakeBtnEl.style.display = vm.stageHasShaker ? '' : 'none';

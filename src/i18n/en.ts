@@ -51,6 +51,8 @@ export const EN = {
     'Shake Mode Active — Move mouse vigorously to rattle dice in the {container} · Click the {stage} or press Space to Drop!',
   'launcher.bannerTouch': 'Trebuchet — Touch the sling pouch of dice, pull it back and let go to fire',
   'launcher.bannerMouse': 'Trebuchet — Grab the sling pouch of dice, pull it back and let go to fire · Space fires a medium shot',
+  'pinball.bannerTouch': 'Pinball — Pull the brass plunger back to choose your strength and let go to launch',
+  'pinball.bannerMouse': 'Pinball — Pull the brass plunger back to set your strength and let go to launch · Space fires a medium shot',
 
   'history.title': 'METIMŲ METRAŠTIS · Roll History',
   'common.close': 'Close',
@@ -106,7 +108,7 @@ export const EN = {
   'method.cast': 'cast',
   'method.shaken': 'shaken',
   'method.thrown': 'thrown',
-  'method.launched': 'trebuchet',
+  'method.launched': 'launched',
 
   'audit.title': 'Provably Random & Un-Gameable Physics Architecture',
   'audit.body1Html':
@@ -139,7 +141,7 @@ export const EN = {
   'supporter.perkSkins':
     'All 8 Samogitian craft materials (Baltic Amber, Royal White Amber, Silver & Niello, Bog Iron, Sacred Oak, Žaltys Stone, Crimson Horn, Antler Bone) + Mixed Set',
   'supporter.perkStages':
-    'Every 3D physics rolling stage (Dice Tower, Trebuchet, and all platform tables)',
+    'Every 3D physics rolling stage (Dice Tower, Trebuchet, Pinball, and all platform tables)',
   'supporter.perkCodes':
     'Includes 3 single-use Web unlock codes for your computer browsers or D&D tablemates',
   'supporter.buyBtn': 'Unlock Everything — {price}',
