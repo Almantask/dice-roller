@@ -2,7 +2,7 @@
 
 Twenty agents, each with a different gaming perspective, pitched one new Rolling Stage each (December 2026). One was
 built: **Thunder Oak** (*Perkūno Ąžuolas*, `src/stages/thunderOak`), which merged the peg-cascade ideas. These are the
-eight ideas kept for later, in the order they were picked.
+eight ideas kept for later, in the order they were picked, plus a ninth added by the user: rolling from cupped hands.
 
 How they fit the engine: every roll is pre-simulated in full before playback, and the outcome is committed before
 the first physics step. So a player can only shape a roll **before it is cast** (for example, a launch power, angle or
@@ -20,3 +20,4 @@ gravity needs new engine work.
 | 9 | **Slingshot Stage** | Game-feel / haptics designer | Pull back a leather sling between oak posts. The bands creak, the haptics rise with tension, then a snap fires the dice into a linen backstop and catch basin. | Low–Medium | Reuses the `StageLauncher` draw-and-release that the Trebuchet and Pinball use. The new parts are band visuals and a haptic curve. Close to the Trebuchet. |
 | 6 | **Chain Reaction Contraption** | Rube Goldberg physics nerd | A released ball tips a seesaw, topples dominoes, trips a lever and opens a trapdoor, and the dice ride a conveyor out. The player can rearrange one or two parts first. | High | Every moving part must replay deterministically. Scripted parts (`kinematicScript`) are the safe route; truly dynamic jointed bodies would need engine work. |
 | 1 | **The Dungeon Crawl** | D&D 5e Dungeon Master | Pull a lever to open a portcullis. Dice drop through a dungeon cut-away past pendulums, a swinging door and a rubble pit into a treasure room, where a chest creaks open. | Medium | A multi-room version of #15. The two could be built as one stage, with #15's shaft feeding #1's rooms. |
+| + | **Iš Saujos** (From Cupped Hands) | The user's own idea | The dice rest in two cupped hands. Shake them (mouse, or shake the phone), then open the hands with a swing: the dice spill and roll across the table the way a real hand-roll does. On the phone, the phone *is* the hands. | Low–Medium | No engine work. The hands are a `StagingShaker`, and the phone swing is the existing motion cast (`MotionCastController` release velocity and wrist spin). |

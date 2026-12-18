@@ -1,4 +1,4 @@
-# Build plans for the eight shortlisted stages
+# Build plans for the nine shortlisted stages
 
 Companion to [stage-ideas-shortlist.md](stage-ideas-shortlist.md). Each stage follows the pattern the existing ones use
 (`src/stages/<id>/`: `layout.ts`, `<id>Physics.ts`, a staging file, `<id>Visuals.ts`, `index.ts`), is registered in
@@ -186,17 +186,48 @@ trapdoor, and the dice ride a conveyor out onto a landing felt.
 - **Risk:** it is the most authoring-heavy. Build the timeline with a small keyframe helper (`poseAt` from keyframes
   with easing) that the other E1 stages can reuse.
 
+## 9. Iš Saujos, rolling from cupped hands (*Ridenimas iš saujos*): effort low–medium, no engine work
+
+**Concept:** the oldest dice roller there is. The dice rest in two cupped hands. Shake them, then open the hands with a
+forward swing, and they spill and roll across a linen-covered table.
+
+- **Input:** Shake Mode is the core of this stage. The cupped hands are the `StagingShaker` (lifted and rattled by the
+  mouse or by shaking the phone). Pouring opens the hands. On the phone, the throw is the existing motion cast: the
+  `ShakerRelease` from `MotionCastController` (hand velocity and wrist spin at the release point) becomes each die's
+  `preferredVelocity` and `preferredSpin` in `pourThrow`, so a gentle swing makes a short roll and a hard one makes a
+  long roll. Cast without shaking plays a default toss.
+- **Staging:** dice wait in the open palms (`slotPositionInto` arranges up to about 12 in the palms and the rest in a
+  small linen pouch beside them). `maxDice` around 12, as the other shakers; larger pools are cast from the pouch.
+- **Physics:** the hands' shake container is a rounded bowl of convex cuboids (the bowl wall-ring builder at a small
+  radius) with a lid while shaking. The rolling surface is a long table with a soft linen top (higher friction, low
+  restitution, so dice roll instead of skidding) and a low raised back rail to catch long throws, like the Open Table's
+  far end. No moving apparatus.
+- **Release animation:** `releaseAnimation.poseInto` swings the hands forward, then parts and tips them, peaking as
+  the dice leave. The two hands are one staging group: the parting is a pose of the child meshes driven from the same
+  remaining-time value.
+- **Visuals:** the main art task is a stylised low-poly pair of hands built from capsules (palm, finger segments),
+  skinned in a warm wood-carving or clay look so they read as a craft object rather than a realistic hand. Fingers curl
+  closed while shaking and open on release. Optional: a woven bracelet with Baltic patterns on one wrist.
+- **Audio and haptics:** a muffled rattle while shaking (dice on skin is a new `'skin'` surface, softer than wood), a
+  short haptic pulse per rattle hit (the existing shake haptics), and soft rolls on linen.
+- **Camera:** low and close behind the hands, like your own view, then `follow` along the table as the dice roll.
+- **Tests:** a full 12-die pour from the hands settles on the table; weak and strong `ShakerRelease` values both settle
+  inside the rest region; a 30-die Cast from the pouch settles.
+- **Risk:** hands are easy to get uncanny. Keep them stylised and chunky, and keep the camera on the dice, not the
+  hands.
+
 ---
 
 ## Recommended order
 
 | Order | Stage | Why here |
 |---|---|---|
-| 1 | Slingshot Stage | Smallest step: reuses the launcher input. E3 and E4 are small and useful elsewhere. |
-| 2 | Oubliette Pit | Builds E1 (multi-body kinematics), which four later stages need. |
-| 3 | Dungeon Crawl | Extends #2's kit, so it is cheap right after it. |
-| 4 | Harvest Moon Garden Path | No engine work; a calm counterpoint to the dungeon pair. |
-| 5 | Kraken's Maelstrom | Uses E1 on a single large body (the deck). |
-| 6 | Gravity Slingshot | Builds E2 (force fields) and reuses E3. |
-| 7 | The Unlit Room | Needs both E1 and E2, plus the most shader work. |
-| 8 | Chain Reaction Contraption | Most authoring; benefits from the keyframe helper and everything before it. |
+| 1 | Iš Saujos (cupped hands) | No engine work: reuses Shake Mode and the phone motion cast. Most natural on the phone. |
+| 2 | Slingshot Stage | Small step: reuses the launcher input. E3 and E4 are small and useful elsewhere. |
+| 3 | Oubliette Pit | Builds E1 (multi-body kinematics), which four later stages need. |
+| 4 | Dungeon Crawl | Extends the Oubliette's kit, so it is cheap right after it. |
+| 5 | Harvest Moon Garden Path | No engine work; a calm counterpoint to the dungeon pair. |
+| 6 | Kraken's Maelstrom | Uses E1 on a single large body (the deck). |
+| 7 | Gravity Slingshot | Builds E2 (force fields) and reuses E3. |
+| 8 | The Unlit Room | Needs both E1 and E2, plus the most shader work. |
+| 9 | Chain Reaction Contraption | Most authoring; benefits from the keyframe helper and everything before it. |
