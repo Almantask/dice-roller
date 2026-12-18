@@ -12,6 +12,7 @@ import { DUNGEON_CRAWL_STAGE } from './dungeonCrawl';
 import { GARDEN_PATH_STAGE } from './gardenPath';
 import { KRAKEN_STAGE } from './kraken';
 import { GRAVITY_SLINGSHOT_STAGE } from './gravitySlingshot';
+import { UNLIT_ROOM_STAGE } from './unlitRoom';
 import type { RollingStage } from './stageTypes';
 
 /** Every rolling stage (also used to name stages in old roll history records). */
@@ -30,6 +31,7 @@ export const STAGES: readonly RollingStage[] = [
   GARDEN_PATH_STAGE,
   KRAKEN_STAGE,
   GRAVITY_SLINGSHOT_STAGE,
+  UNLIT_ROOM_STAGE,
 ];
 
 /** The phone app offers motion casting onto the open table, the tower, the trebuchet, the pinball plunger, and the thunder oak. */
@@ -46,6 +48,7 @@ const NATIVE_STAGES: readonly RollingStage[] = [
   GARDEN_PATH_STAGE,
   KRAKEN_STAGE,
   GRAVITY_SLINGSHOT_STAGE,
+  UNLIT_ROOM_STAGE,
 ];
 
 /** True inside the Capacitor Android/iOS shell (not in a browser). */

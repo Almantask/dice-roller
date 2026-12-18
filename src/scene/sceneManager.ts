@@ -290,6 +290,13 @@ export class SceneManager {
       this.mistRim.color.setHex(0x88b0d8);
       this.mistRim.intensity = 0.78;
     }
+    const k = this.stage.camera.lightScale ?? 1;
+    if (k !== 1) {
+      this.hemiLight.intensity *= k;
+      this.keySpot.intensity *= k;
+      this.mistRim.intensity *= k;
+      this.scene.environmentIntensity *= k;
+    }
     this.markSceneDirty();
     this.markShadowsDirty();
   }
@@ -351,8 +358,10 @@ export class SceneManager {
     old.dispose();
 
     const oldFogScale = this.stage.camera.fogScale ?? 1;
+    const oldLightScale = this.stage.camera.lightScale ?? 1;
     this.stage = stage;
     if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density *= (stage.camera.fogScale ?? 1) / oldFogScale;
+    if ((stage.camera.lightScale ?? 1) !== oldLightScale) this.applyLightingAndEnvironment();
     this.camera.far = stage.camera.far ?? 65;
     this.camera.updateProjectionMatrix();
     this.stageVisuals = stage.buildVisuals(this.themeMode, this.graphicsMode);
@@ -636,16 +645,17 @@ export class SceneManager {
 
     if (!isPerf) {
       // Best Visuals: cozy hearth flicker
+      const k = this.stage.camera.lightScale ?? 1;
       if (this.themeMode === 'dark') {
         const flicker =
           Math.sin(this.elapsed * 5.7) * 1.1 +
           Math.sin(this.elapsed * 13.3) * 0.55 +
           Math.cos(this.elapsed * 2.3) * 0.75;
-        this.hearthLight.intensity = 17.5 + flicker;
-        this.candleFillLight.intensity = 7.4 - flicker * 0.25;
+        this.hearthLight.intensity = (17.5 + flicker) * k;
+        this.candleFillLight.intensity = (7.4 - flicker * 0.25) * k;
       } else {
-        this.hearthLight.intensity = 4.5;
-        this.candleFillLight.intensity = 3.5;
+        this.hearthLight.intensity = 4.5 * k;
+        this.candleFillLight.intensity = 3.5 * k;
       }
     } else {
       // Performance Mode: true on-demand rendering (0% GPU usage when idle!)

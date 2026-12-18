@@ -231,4 +231,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Kauliukai užkraunami ant laivo, kurį blaško audros bangos: jie nuslysta nuo laivagalio į sūkurį, kuris juos apsuka ir išspjauna ant kapitono jūrlapio.',
   'gravity-slingshot':
     'Patraukite žalvarines rogutes ant astronomo žvaigždžių stalo ir paleiskite: kauliukai čiuožia žvaigždėlapiu, Saulės, Mėnulio ir Aušrinės traukos lenkiami, pro akmenų juostą ir nusileidžia aikštelėje.',
+  'unlit-room':
+    'Įmeskite kauliukus pro tamsaus kambario stogą, kuriame klaidžioja trauka: jie krenta ant dešinės sienos, pakyla iki lubų ir nukrenta ant galinės sienos pro lėtai besisukančias lentas, kol apačia vėl tampa apačia ir jie nurimsta ant grindų.',
 };

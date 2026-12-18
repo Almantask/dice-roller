@@ -306,6 +306,11 @@ export interface StageCameraRig {
   fogScale?: number;
   /** The camera's far plane (default 65): wide stages framed from afar need it further out. */
   far?: number;
+  /**
+   * Scales the scene's own lights and environment for this stage (default 1): a stage that is
+   * meant to be dark brings its own light and turns the room's down.
+   */
+  lightScale?: number;
 }
 
 export interface FrameAllRig {

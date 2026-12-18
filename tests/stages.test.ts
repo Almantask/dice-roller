@@ -21,6 +21,7 @@ import { GARDEN_PATH_STAGE } from '../src/stages/gardenPath';
 import { KRAKEN_STAGE } from '../src/stages/kraken';
 import { GRAVITY_SLINGSHOT_STAGE } from '../src/stages/gravitySlingshot';
 import { SLED_REST as STAR_SLED_REST } from '../src/stages/gravitySlingshot/layout';
+import { UNLIT_ROOM_STAGE } from '../src/stages/unlitRoom';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -39,7 +40,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot', 'unlit-room']);
   });
 });
 
@@ -540,5 +541,56 @@ describe('Gravity slingshot (Žvaigždžių Svaidyklė)', () => {
     // A still die anywhere on the map drifts towards the pad
     accel(new THREE.Vector3(5, 1.3, 8), new THREE.Vector3(), 9, out);
     expect(out.z).toBeLessThan(-4);
+  });
+});
+
+describe('The unlit room (Tamsus Kambarys)', () => {
+  const stage = UNLIT_ROOM_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  it('settles a full 30-die drop on the floor once its gravity has wandered', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `room-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    expectAllSettled(stage, specs);
+  }, 90_000);
+
+  it('settles a single die on the floor', () => {
+    for (let k = 0; k < 4; k++) {
+      const specs: DieThrowSpec[] = [
+        { id: `room-one-${k}`, kind: KINDS[k]!, startPos: stage.castStartPositionInto(0, 1, new THREE.Vector3()), startVisualQuat: new THREE.Quaternion() },
+      ];
+      expectAllSettled(stage, specs);
+    }
+  }, 60_000);
+
+  it('stands the boards back on edge after the drift, the same every replay', () => {
+    expectScriptRestsAndReplays(stage);
+  });
+
+  it('wanders gravity onto the walls and ceiling, and is plain down again well before the dice settle', () => {
+    const accel = stage.physics.accelerationAt!;
+    const out = new THREE.Vector3();
+    const p = new THREE.Vector3(0, 3, 0);
+    const v = new THREE.Vector3();
+    // Before the drift and from its end on, nothing is added to plain gravity
+    for (const t of [0, 1, 1.4, 5.6, 6, 9]) expect(accel(p, v, t, out)).toBe(false);
+    // On the right wall: the added field cancels down and pulls right at full strength
+    expect(accel(p, v, 2.25, out)).toBe(true);
+    expect(out.x).toBeCloseTo(25, 5);
+    expect(out.y).toBeCloseTo(25, 5);
+    // Up at the ceiling: twice gravity upwards added
+    accel(p, v, 3.25, out);
+    expect(out.y).toBeCloseTo(50, 5);
+    // The same everywhere in the room at once
+    const q = new THREE.Vector3();
+    accel(new THREE.Vector3(5, 8, -6), new THREE.Vector3(3, 0, 0), 3.25, q);
+    expect(q.equals(out)).toBe(true);
   });
 });
