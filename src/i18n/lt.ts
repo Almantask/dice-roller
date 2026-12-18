@@ -56,6 +56,9 @@ export const LT: Messages = {
   'launcher.bannerTouch': 'Trebušetas — palieskite svaidyklės krepšį su kauliukais, patraukite jį atgal ir paleiskite, kad iššautumėte',
   'launcher.bannerMouse':
     'Trebušetas — nutempkite svaidyklės krepšį su kauliukais atgal ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
+  'slingshot.bannerTouch': 'Laidynė — patraukite odinį krepšelį atgal, patraukite į šoną nusitaikyti ir paleiskite',
+  'slingshot.bannerMouse':
+    'Laidynė — patraukite odinį krepšelį atgal, patraukite į šoną nusitaikyti ir paleiskite · Tarpas iššauna vidutiniu šūviu',
   'pinball.bannerTouch': 'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte',
   'pinball.bannerMouse':
     'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
@@ -213,4 +216,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Įmeskite kauliukus į šventojo Perkūno ąžuolo lają ir stebėkite, kaip jie, atšokdami nuo šakų, nukrinta į samanotą aikštelę.',
   'cupped-hands':
     'Pakratykite kauliukus sudėtose saujose ir mostelėkite pirmyn – jie išbyrės ilgu lininiu audeklu dengtu stalu.',
+  'slingshot':
+    'Patraukite ąžuolinės laidynės odinį krepšelį atgal, šiek tiek nusitaikykite ir paleiskite – kauliukai nušvilps smėlėtu lauku į lininę užuolaidą.',
 };

@@ -53,6 +53,8 @@ export interface LaunchShot {
   power: number;
   /** Seconds the arm takes to wind back to `power` before it fires; 0 when drawn back by hand. */
   windUpSec: number;
+  /** Sideways aim (radians, positive to the left of straight ahead) for launchers that can be aimed. */
+  aimRad?: number;
 }
 
 /**
@@ -62,8 +64,8 @@ export interface LaunchShot {
  * `StagingVisuals.restPos` with no rotation.
  */
 export interface StageLauncher {
-  /** Launcher drawn back by `power` (0 = at rest). */
-  drawnPoseInto(power: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void;
+  /** Launcher drawn back by `power` (0 = at rest), aimed by `aimRad` when it can be aimed. */
+  drawnPoseInto(power: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion, aimRad?: number): void;
   /** Launcher `tSec` after a shot starts: winds back, fires, and returns to rest. */
   shotPoseInto(
     tSec: number,
@@ -87,6 +89,10 @@ export interface StageLauncher {
   isGrabHit?(ray: THREE.Ray): boolean;
   /** Power of a drag from `start` to `current`, both on the horizontal plane through `grabCenter`. */
   powerFromDrag(start: THREE.Vector3, current: THREE.Vector3): number;
+  /** Sideways aim (radians) of the same drag, for launchers that can be aimed (default: none). */
+  aimFromDrag?(start: THREE.Vector3, current: THREE.Vector3): number;
+  /** Haptic knocks felt while drawing to full power (default 4, one per quarter). */
+  drawTicks?: number;
   /**
    * Whether staged slot `slotIndex` rides the launcher group while waiting/drawn (default true, as in
    * the trebuchet pouch; false for extra dice waiting in a separate feeder rack beside a pinball lane).
@@ -97,7 +103,7 @@ export interface StageLauncher {
   /** Audio surface of the launch thump (default 'wood'). */
   thumpSurface?: CollisionImpactEvent['surface'];
   /** Prefix of the how-to banner i18n keys (`<prefix>.bannerTouch` / `<prefix>.bannerMouse`). */
-  bannerKeyPrefix?: 'launcher' | 'pinball';
+  bannerKeyPrefix?: 'launcher' | 'pinball' | 'slingshot' | 'cannon' | 'starmap' | 'contraption';
 }
 
 /**

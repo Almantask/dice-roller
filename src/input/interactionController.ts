@@ -24,9 +24,9 @@ export interface InteractionCallbacks {
   /** The launcher's bucket was pressed: true when its arm can be drawn back now. */
   onLaunchDrawStart: () => boolean;
   /** The arm is being drawn back by this much (0..1). */
-  onLaunchDraw: (power: number) => void;
+  onLaunchDraw: (power: number, aimRad: number) => void;
   /** Let go of the drawn arm. */
-  onLaunchRelease: (power: number) => void;
+  onLaunchRelease: (power: number, aimRad: number) => void;
   /** The draw was interrupted (a second finger, a cancelled pointer): the arm springs back unfired. */
   onLaunchCancel: () => void;
 }
@@ -102,7 +102,7 @@ export class InteractionController {
   private activeGrabDieId: string | null = null;
   /** The stage's launcher (the trebuchet), wound back by dragging its pouch. */
   private launcher: StageLauncher | null = null;
-  private launchDrag: { pointerId: number; start: THREE.Vector3; power: number } | null = null;
+  private launchDrag: { pointerId: number; start: THREE.Vector3; power: number; aim: number } | null = null;
   private launchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private grabPos = new THREE.Vector3();
   private velocityHistory: VelocitySample[] = [];
@@ -167,7 +167,7 @@ export class InteractionController {
     const start = new THREE.Vector3();
     if (!this.projectOntoLaunchPlane(ev.clientX, ev.clientY, start)) return false;
     if (!this.callbacks.onLaunchDrawStart()) return false;
-    this.launchDrag = { pointerId: ev.pointerId, start, power: 0 };
+    this.launchDrag = { pointerId: ev.pointerId, start, power: 0, aim: 0 };
     this.domElement.style.cursor = 'grabbing';
     return true;
   }
@@ -389,7 +389,8 @@ export class InteractionController {
     if (this.launchDrag && ev.pointerId === this.launchDrag.pointerId) {
       if (this.launcher && this.projectOntoLaunchPlane(ev.clientX, ev.clientY, this.intersectPoint)) {
         this.launchDrag.power = this.launcher.powerFromDrag(this.launchDrag.start, this.intersectPoint);
-        this.callbacks.onLaunchDraw(this.launchDrag.power);
+        this.launchDrag.aim = this.launcher.aimFromDrag?.(this.launchDrag.start, this.intersectPoint) ?? 0;
+        this.callbacks.onLaunchDraw(this.launchDrag.power, this.launchDrag.aim);
       }
       return;
     }
@@ -498,10 +499,10 @@ export class InteractionController {
     if (wasPinching) return;
 
     if (this.launchDrag && this.launchDrag.pointerId === ev.pointerId) {
-      const { power } = this.launchDrag;
+      const { power, aim } = this.launchDrag;
       this.launchDrag = null;
       this.domElement.style.cursor = 'default';
-      this.callbacks.onLaunchRelease(power);
+      this.callbacks.onLaunchRelease(power, aim);
       return;
     }
 

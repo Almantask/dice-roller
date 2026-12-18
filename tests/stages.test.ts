@@ -9,6 +9,8 @@ import { DICE_TOWER_STAGE } from '../src/stages/diceTower';
 import { ROLLING_BOWL_STAGE } from '../src/stages/rollingBowl';
 import { THUNDER_OAK_STAGE } from '../src/stages/thunderOak';
 import { CUPPED_HANDS_STAGE } from '../src/stages/cuppedHands';
+import { SLINGSHOT_STAGE } from '../src/stages/slingshot';
+import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
 import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
@@ -28,7 +30,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot']);
   });
 });
 
@@ -259,5 +261,51 @@ describe('Cupped hands (Iš Saujos)', () => {
       return { id: `h-${i}`, kind: KINDS[i % KINDS.length]!, startPos, startVisualQuat: new THREE.Quaternion(), preferredVelocity, preferredSpin: new THREE.Vector3(2, 1, 0) };
     });
     expectAllSettled(stage, specs);
+  });
+});
+
+describe('Slingshot (Laidynė)', () => {
+  const stage = SLINGSHOT_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  const shotSpecs = (n: number, power: number, aimRad: number): DieThrowSpec[] => {
+    const l = stage.launcher!;
+    const shot = { power, windUpSec: 0, aimRad };
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    l.shotPoseInto(l.releaseSec(shot), shot, pos, quat);
+    return Array.from({ length: n }, (_, i) => {
+      const slot = stage.staging.slotPositionInto(i, n, new THREE.Vector3());
+      const startPos = slot.sub(SLING_POUCH_REST).applyQuaternion(quat).add(pos);
+      return { id: `s-${i}`, kind: KINDS[i % KINDS.length]!, startPos, startVisualQuat: new THREE.Quaternion(), launch: shot };
+    });
+  };
+
+  it.each([
+    [0.12, 0],
+    [1, 0],
+    [1, 0.21],
+    [1, -0.21],
+    [0.5, 0.1],
+  ])('lands a 12-die shot at power %f, aim %f inside the field', (power, aim) => {
+    expectAllSettled(stage, shotSpecs(12, power, aim));
+  });
+
+  it('lands a full 30-die pouch at full power', () => {
+    expectAllSettled(stage, shotSpecs(30, 1, 0));
+  }, 60_000);
+
+  it('holds the pouch drawn back and aimed, and back at rest after the shot', () => {
+    const l = stage.launcher!;
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    l.drawnPoseInto(1, p, q, 0.2);
+    expect(p.z).toBeGreaterThan(SLING_POUCH_REST.z + 2.5);
+    expect(p.x).toBeGreaterThan(0.3);
+    const shot = { power: 0.8, windUpSec: 0.3, aimRad: 0 };
+    l.shotPoseInto(l.shotDurationSec(shot) + 0.01, shot, p, q);
+    expect(p.distanceTo(SLING_POUCH_REST)).toBeLessThan(1e-6);
   });
 });

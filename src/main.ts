@@ -217,6 +217,8 @@ class SamogitianDiceApp {
   private launchDrawPower: number | null = null;
   /** Quarter steps of the draw already felt as a knock, so each step is felt once. */
   private launchDrawStep = 0;
+  /** Sideways aim of the launcher being drawn (radians), for launchers that can be aimed. */
+  private launchDrawAim = 0;
 
   // Active roll playback state
   private activeRoll: {
@@ -309,8 +311,8 @@ class SamogitianDiceApp {
         onPinchZoom: (delta, x, y) => this.sceneManager.zoomBy(delta, x, y),
         onOrbit: (yaw, pitch) => this.sceneManager.orbitBy(yaw, pitch),
         onLaunchDrawStart: () => this.launchDrawStart(),
-        onLaunchDraw: (power) => this.launchDraw(power),
-        onLaunchRelease: (power) => this.launchRelease(power),
+        onLaunchDraw: (power, aim) => this.launchDraw(power, aim),
+        onLaunchRelease: (power, aim) => this.launchRelease(power, aim),
         onLaunchCancel: () => this.launchCancel(),
       },
       this.stage.input
@@ -1230,20 +1232,23 @@ class SamogitianDiceApp {
     this.clearRollResult();
     this.launchDrawPower = 0;
     this.launchDrawStep = 0;
+    this.launchDrawAim = 0;
     this.syncHud();
     return true;
   }
 
-  private launchDraw(power: number): void {
+  private launchDraw(power: number, aim = 0): void {
     if (this.launchDrawPower === null) return;
     this.launchDrawPower = power;
-    // Feel the arm creak back, a knock for every quarter drawn
-    const step = Math.floor(power * 4 + 1e-6);
-    if (step > this.launchDrawStep) this.vibrate(0.15 + step * 0.08, false);
+    this.launchDrawAim = aim;
+    // Feel the launcher creak back: a knock for every step drawn (a quarter, unless it says otherwise)
+    const ticks = this.stage.launcher?.drawTicks ?? 4;
+    const step = Math.floor(power * ticks + 1e-6);
+    if (step > this.launchDrawStep) this.vibrate(0.15 + (step / ticks) * 0.32, false);
     this.launchDrawStep = step;
   }
 
-  private launchRelease(power: number): void {
+  private launchRelease(power: number, aim = 0): void {
     if (this.launchDrawPower === null) return;
     this.launchDrawPower = null;
     const launcher = this.stage.launcher;
@@ -1252,7 +1257,7 @@ class SamogitianDiceApp {
       this.syncHud();
       return;
     }
-    this.fireLauncher({ power, windUpSec: 0 });
+    this.fireLauncher({ power, windUpSec: 0, aimRad: aim });
   }
 
   private launchCancel(): void {
@@ -1680,7 +1685,7 @@ class SamogitianDiceApp {
       // Held by the player: the arm follows the draw closely, with a little give
       hasMotion = true;
       shadowsMoved = true;
-      this.stage.launcher.drawnPoseInto(this.launchDrawPower, this.tempArmPos, this.tempArmQuat);
+      this.stage.launcher.drawnPoseInto(this.launchDrawPower, this.tempArmPos, this.tempArmQuat, this.launchDrawAim);
       const follow = Math.min(1, dtSec * 22);
       trayGroup.position.lerp(this.tempArmPos, follow);
       trayGroup.quaternion.slerp(this.tempArmQuat, follow);

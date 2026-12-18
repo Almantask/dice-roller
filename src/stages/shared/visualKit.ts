@@ -35,7 +35,8 @@ export function canvasTexture(
 /** Speckled noise over a base colour: a quick stone, earth or plaster surface. */
 export function speckleTexture(
   base: string,
-  speckle: (rnd: () => number) => string,
+  /** Colour of one speck, given a fresh random number in [0, 1). */
+  speckle: (r: number) => string,
   count = 2600,
   opts: { seed?: number; repeat?: [number, number]; size?: number } = {}
 ): THREE.CanvasTexture {
@@ -47,7 +48,7 @@ export function speckleTexture(
       ctx.fillStyle = base;
       ctx.fillRect(0, 0, size, size);
       for (let i = 0; i < count; i++) {
-        ctx.fillStyle = speckle(rnd);
+        ctx.fillStyle = speckle(rnd());
         const s = 1 + rnd() * 3;
         ctx.fillRect(rnd() * size, rnd() * size, s, s);
       }
