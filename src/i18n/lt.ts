@@ -211,4 +211,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Patraukite spyruoklinį pinbolo stūmoklį norima jėga ir paleiskite – kauliukai šaus į viršų per arką ir atšokdami nuo gintarinių buferių nuriedės žemyn.',
   'thunder-oak':
     'Įmeskite kauliukus į šventojo Perkūno ąžuolo lają ir stebėkite, kaip jie, atšokdami nuo šakų, nukrinta į samanotą aikštelę.',
+  'cupped-hands':
+    'Pakratykite kauliukus sudėtose saujose ir mostelėkite pirmyn – jie išbyrės ilgu lininiu audeklu dengtu stalu.',
 };

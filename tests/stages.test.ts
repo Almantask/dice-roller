@@ -8,6 +8,7 @@ import { TOWER_LAYOUT } from '../src/stages/diceTower/layout';
 import { DICE_TOWER_STAGE } from '../src/stages/diceTower';
 import { ROLLING_BOWL_STAGE } from '../src/stages/rollingBowl';
 import { THUNDER_OAK_STAGE } from '../src/stages/thunderOak';
+import { CUPPED_HANDS_STAGE } from '../src/stages/cuppedHands';
 import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
@@ -27,7 +28,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands']);
   });
 });
 
@@ -236,5 +237,27 @@ describe('Thunder oak', () => {
       const f = Math.ceil((track.entryDelaySec + track.blendDurationSec) * 120);
       expect(track.positions[f * 3 + 1]!).toBeGreaterThan(OAK_LAYOUT.canopyBottomY);
     }
+  });
+});
+
+describe('Cupped hands (Iš Saujos)', () => {
+  const stage = CUPPED_HANDS_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  it.each([
+    ['a gentle', new THREE.Vector3(0.2, 1, -3)],
+    ['a hard', new THREE.Vector3(-3, 2.5, -19)],
+    ['no', null],
+  ])('settles a full palm of dice spilled with %s swing', (_label, swing) => {
+    const shaker = stage.staging.shaker!;
+    const release = swing ? { velocity: swing, spin: new THREE.Vector3(0, 0, 4) } : undefined;
+    const specs: DieThrowSpec[] = Array.from({ length: shaker.maxDice! }, (_, i) => {
+      const pos = shaker.initialDieLocalPositionInto(i, new THREE.Vector3()).add(shaker.restPos);
+      const { startPos, preferredVelocity } = shaker.pourThrow(i, { pos, lastShakeVel: new THREE.Vector3(1, 0, -2) }, release);
+      return { id: `h-${i}`, kind: KINDS[i % KINDS.length]!, startPos, startVisualQuat: new THREE.Quaternion(), preferredVelocity, preferredSpin: new THREE.Vector3(2, 1, 0) };
+    });
+    expectAllSettled(stage, specs);
   });
 });
