@@ -11,9 +11,12 @@ import { THUNDER_OAK_STAGE } from '../src/stages/thunderOak';
 import { CUPPED_HANDS_STAGE } from '../src/stages/cuppedHands';
 import { SLINGSHOT_STAGE } from '../src/stages/slingshot';
 import { OUBLIETTE_STAGE } from '../src/stages/oubliette';
+import { DUNGEON_CRAWL_STAGE } from '../src/stages/dungeonCrawl';
 import { OUB_LAYOUT } from '../src/stages/oubliette/layout';
+import { CRAWL_LAYOUT } from '../src/stages/dungeonCrawl/layout';
 import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
 import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
+
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -32,7 +35,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl']);
   });
 });
 
@@ -368,6 +371,43 @@ describe('Oubliette (Požemio Šulinys)', () => {
   });
 
   it('swings its rams from rest and back to rest, the same every time', () => {
+    expectScriptRestsAndReplays(stage);
+  });
+});
+
+describe('Dungeon crawl (Požemių Žygis)', () => {
+  const stage = DUNGEON_CRAWL_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  it('crawls a full 30-die party down through every room into the treasure room', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `crawl-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    expectAllSettled(stage, specs);
+  }, 90_000);
+
+  it('finishes every symmetry blend behind the solid stone at the top', () => {
+    const n = 6;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `blend-${i}`,
+      kind: KINDS[i]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    const batch = simulateFairRollBatch(specs, [], stage.physics);
+    for (const track of batch.tracks) {
+      const f = Math.ceil((track.entryDelaySec + track.blendDurationSec) * 120);
+      expect(track.positions[f * 3 + 1]!).toBeGreaterThan(CRAWL_LAYOUT.solidFrontY);
+    }
+  });
+
+  it('swings its ram from rest and back to rest, the same every time', () => {
     expectScriptRestsAndReplays(stage);
   });
 });

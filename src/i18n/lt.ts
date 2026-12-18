@@ -220,4 +220,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Patraukite ąžuolinės laidynės odinį krepšelį atgal, šiek tiek nusitaikykite ir paleiskite – kauliukai nušvilps smėlėtu lauku į lininę užuolaidą.',
   'oubliette':
     'Patraukite surūdijusią svirtį: liukas numeta kauliukus akmeniniu šuliniu pro siūbuojančius geležinius taranus ir groteles ant fakelais apšviestų plokščių.',
+  'dungeon-crawl':
+    'Pasiųskite kauliukus į perpjautą požemį: pro siūbuojantį taraną, pro girgždančias duris, lataku žemyn ir per griuvėsius į lobių menę, kur atsidaro skrynia.',
 };
