@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@capacitor/android": "^9.1.0",
-    "@capacitor/core": "^9.1.0",
+    "@capacitor/core": "^9.2.0",
     "@dimforge/rapier3d-compat": "^0.21.0",
     "three": "^0.187.0"
   },
