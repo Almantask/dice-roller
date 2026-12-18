@@ -62,6 +62,8 @@ export interface PreSimulatedRollBatch {
   proofs: CsprngDrawProof[];
   batchDigestHex: string;
   timestamp: number;
+  /** How many physics trials it took to find one where every die tumbled and settled validly. */
+  attempts: number;
 }
 
 const TEMP_POS = new THREE.Vector3();
@@ -79,7 +81,9 @@ const IDENTITY_QUAT = new THREE.Quaternion(0, 0, 0, 1);
 export function simulateFairRollBatch(
   specs: DieThrowSpec[],
   obstacles: LockedDieObstacle[] = [],
-  physics: StagePhysics = OAK_TABLE_PHYSICS
+  physics: StagePhysics = OAK_TABLE_PHYSICS,
+  /** Trials before the last one is shown anyway (tests use 1 to measure a single trial). */
+  maxAttempts = 14
 ): PreSimulatedRollBatch {
   const maxSimSteps = physics.maxSimSteps;
   if (specs.length === 0) {
@@ -92,7 +96,6 @@ export function simulateFairRollBatch(
   const batchDigestHex = computeBatchProofDigest(proofs, timestamp);
 
   const dieCount = specs.length;
-  const maxAttempts = 14;
 
   // Reuse buffers across retry attempts to avoid large repeated TypedArray allocations
   const posBuffers = Array.from({ length: dieCount }, () => new Float32Array((maxSimSteps + 1) * 3));
@@ -108,8 +111,10 @@ export function simulateFairRollBatch(
 
   let chosenImpacts: CollisionImpactEvent[] = [];
   let chosenSteps = 0;
+  let attemptsUsed = 0;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    attemptsUsed = attempt + 1;
     const world = new RAPIER.World({ x: 0, y: physics.gravityY, z: 0 });
     world.timestep = PHYSICS_DT;
     physics.buildColliders(world, obstacles);
@@ -434,6 +439,7 @@ export function simulateFairRollBatch(
   return {
     tracks,
     impacts: chosenImpacts,
+    attempts: attemptsUsed,
     durationSec: chosenSteps * PHYSICS_DT,
     proofs,
     batchDigestHex,

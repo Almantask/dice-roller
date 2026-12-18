@@ -5,7 +5,7 @@ import type { DieThrowSpec } from '../../physics/fairPhysicsEngine';
 import { type LockedDieObstacle, buildLockedObstacleColliders } from '../../physics/rapierWorld';
 import type { CollisionImpactEvent } from '../../types';
 import { pendulumBody } from '../dungeonKit/pendulum';
-import { type ColliderOpts, ball, box, isFlatRest, randomEntrySpin } from '../shared/physicsKit';
+import { ball, box, isFlatRest, randomEntrySpin, tiltedSlab, type ColliderOpts } from '../shared/physicsKit';
 import type { EntryKinematics, StageKinematicScript, StagePhysics } from '../stageTypes';
 import {
   CHUTE2_CEILING,
@@ -24,6 +24,8 @@ import {
   RUBBLE,
   YARD_CX,
   YARD_HALF_W,
+  pitFloorYAt,
+  PIT_SIDE_SLOPE,
   TREASURE_CZ,
   TREASURE_HALF_D,
   isInsideTreasureRoom,
@@ -34,7 +36,7 @@ const STONE: ColliderOpts = { friction: 0.3, restitution: 0.38 };
 /** Floors the dice travel along are worn slick: they slide and tumble on, never stop. */
 const SLICK: ColliderOpts = { friction: 0.06, restitution: 0.32, slick: true };
 /** Worn flagstones: the dice slide on and spread out instead of piling up at the gate. */
-const TREASURE_FLOOR: ColliderOpts = { friction: 0.16, restitution: 0.36, slick: true };
+const TREASURE_FLOOR: ColliderOpts = { friction: 0.12, restitution: 0.36, slick: true };
 /** The rubble ramp has some grip, so the dice tumble down it instead of shooting off the end. */
 const RAMP: ColliderOpts = { friction: 0.14, restitution: 0.3, slick: true };
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -120,18 +122,24 @@ function buildCrawlColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]
   const underTop = L.chute2LipY - L.slabThick;
   box(world, (L.rightX - L.chute2LipX) * 0.5, underTop * 0.5, CRAWL_HALF_D, (L.rightX + L.chute2LipX) * 0.5, underTop * 0.5, CRAWL_CZ, STONE);
 
-  // The pit: its floor tilts down towards the gate, under a rock ceiling
-  const pitRun = zf - zb;
-  const pitAngle = Math.atan2(L.pitFloorBackY - L.pitFloorFrontY, pitRun);
-  rot.setFromAxisAngle(X_AXIS, pitAngle);
-  box(world, PIT_HALF_W + 0.05, 0.25, Math.hypot(pitRun, L.pitFloorBackY - L.pitFloorFrontY) * 0.5 + 0.02, PIT_CX, (L.pitFloorBackY + L.pitFloorFrontY) * 0.5 - 0.25 / Math.cos(pitAngle), CRAWL_CZ, { ...SLICK, rotation: rot });
+  // The pit: its floor tilts down towards the gate, and a little to the right, so the dice that
+  // came down the ramp heading left fan out across the whole yard (oversized: its edges run into
+  // the walls and the rock under the ramp)
+  const pitDzSlope = -(L.pitFloorBackY - L.pitFloorFrontY) / (zf - zb);
+  tiltedSlab(world, PIT_CX, pitFloorYAt(PIT_CX, CRAWL_CZ), CRAWL_CZ, PIT_SIDE_SLOPE, pitDzSlope, PIT_HALF_W + 0.1, CRAWL_HALF_D + 0.05, SLICK);
   box(world, PIT_HALF_W, 0.3, CRAWL_HALF_D, PIT_CX, L.pitCeilY + 0.3, CRAWL_CZ, STONE);
+  // Its left wall is iron-bound and springy: the dice that come off the ramp heading left bounce
+  // back across the pit instead of all spilling out of the gate's left end
+  box(world, 0.05, (L.pitCeilY - 0.4) * 0.5, CRAWL_HALF_D, L.leftX + 0.05, (L.pitCeilY + 0.4) * 0.5, CRAWL_CZ, { friction: 0.05, restitution: 0.8, slick: true, bouncy: true });
   // ... and an apron from the gate down onto the yard, across the yard's whole width (no side
-  // edges for a die to lean on)
+  // edges for a die to lean on), with the same sideways tilt so it meets the pit's floor seamlessly
+  // (it starts a hair in front of the gate: the pit's floor overhangs it, so there is no lip)
   const apronRun = L.apronFrontZ - zf;
-  const apronAngle = Math.atan2(L.pitFloorFrontY, apronRun);
-  rot.setFromAxisAngle(X_AXIS, apronAngle);
-  box(world, YARD_HALF_W, 0.25, Math.hypot(apronRun, L.pitFloorFrontY) * 0.5 + 0.02, YARD_CX, L.pitFloorFrontY * 0.5 - 0.25 / Math.cos(apronAngle), zf + apronRun * 0.5, { ...SLICK, rotation: rot });
+  const apronDz = -L.pitFloorFrontY / apronRun;
+  const a0 = zf + 0.02;
+  const a1 = L.apronFrontZ + 0.3;
+  const apronMidZ = (a0 + a1) * 0.5;
+  tiltedSlab(world, YARD_CX, pitFloorYAt(YARD_CX, zf) + apronDz * (apronMidZ - zf), apronMidZ, PIT_SIDE_SLOPE, apronDz, YARD_HALF_W + 0.5, (a1 - a0) * 0.5, SLICK);
 
   // The treasure yard: slick flagstones (the dice spread out), walls and a lid
   box(world, YARD_HALF_W + 1, 0.5, TREASURE_HALF_D + 1, YARD_CX, -0.5, TREASURE_CZ, TREASURE_FLOOR);
@@ -143,6 +151,7 @@ function buildCrawlColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]
   // The yard's back beside the dungeon's left wall
   box(world, (L.leftX - L.yardLeftX) * 0.5 + wt, yardWallH, wt, (L.leftX + L.yardLeftX) * 0.5, yardWallH - 0.2, zf - wt, yardWall);
   box(world, YARD_HALF_W + 0.5, 0.3, TREASURE_HALF_D, YARD_CX, L.treasureLidY + 0.3, TREASURE_CZ, STONE);
+
 
   buildLockedObstacleColliders(world, obstacles);
 }

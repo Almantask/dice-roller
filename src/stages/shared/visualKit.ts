@@ -160,6 +160,32 @@ export function addMesh(
   return mesh;
 }
 
+/** The visual twin of physicsKit's `tiltedSlab`: a slab whose top is y = cy + dydx·(x − cx) + dydz·(z − cz). */
+export function tiltedSlabMesh(
+  parent: THREE.Object3D,
+  mat: THREE.Material,
+  cx: number,
+  cy: number,
+  cz: number,
+  dydx: number,
+  dydz: number,
+  halfX: number,
+  halfZ: number,
+  thick = 0.3
+): THREE.Mesh {
+  const n = new THREE.Vector3(-dydx, 1, -dydz).normalize();
+  const ex = new THREE.Vector3(1, dydx, 0).normalize();
+  const ez = new THREE.Vector3().crossVectors(ex, n).normalize();
+  ex.crossVectors(n, ez).normalize();
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(halfX * 2 * Math.hypot(1, dydx), thick, halfZ * 2 * Math.hypot(1, dydz)), mat);
+  mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ex, n, ez));
+  mesh.position.set(cx - n.x * thick * 0.5, cy - n.y * thick * 0.5, cz - n.z * thick * 0.5);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
 /** The common StageVisuals plumbing: dispose everything, swap theme/mode via callbacks. */
 export function simpleStageVisuals(
   arenaGroup: THREE.Group,

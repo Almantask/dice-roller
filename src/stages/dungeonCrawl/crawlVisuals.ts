@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GraphicsMode, ThemeMode } from '../../types';
 import { buildTorch, flagstoneTexture, flicker, stoneBlockTexture } from '../dungeonKit/dungeonTextures';
 import { buildPendulumMesh, pendulumPoseInto } from '../dungeonKit/pendulum';
-import { addMesh, instanced, plankTexture, simpleStageVisuals } from '../shared/visualKit';
+import { addMesh, instanced, plankTexture, simpleStageVisuals, tiltedSlabMesh } from '../shared/visualKit';
 import type { StageVisuals } from '../stageTypes';
 import {
   CHUTE2_CEILING,
@@ -15,11 +15,13 @@ import {
   CRAWL_SWING,
   PIT_CX,
   PIT_HALF_W,
+  PIT_SIDE_SLOPE,
   RUBBLE,
   YARD_CX,
   TREASURE_CZ,
   chestOpenAt,
   doorOpenAt,
+  pitFloorYAt,
   slabYAt,
 } from './layout';
 
@@ -130,7 +132,8 @@ export function crawlVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   arena.add(rock(underRamp, rockMat, ZB, nicheZ));
   const front = new THREE.Shape(underRamp.map(([x, y]) => new THREE.Vector2(x, y)));
   const hole = new THREE.Path();
-  const nicheY = L.pitFloorFrontY;
+  // The chest's niche opens at floor level, where the apron runs out under the yard
+  const nicheY = Math.max(0.02, pitFloorYAt(L.chestX, ZF));
   hole.moveTo(L.chestX - 1.25, nicheY);
   hole.lineTo(L.chestX + 1.25, nicheY);
   hole.lineTo(L.chestX + 1.25, nicheY + 1.6);
@@ -152,16 +155,19 @@ export function crawlVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   arena.add(slabMesh(L.rightX, L.chute2RightY, L.chute2LipX, L.chute2LipY, L.slabThick, slabMat));
 
   // The pit's floor tilting down to the gate, the apron, and a stone lintel over the gate
-  const pitRun = DEPTH;
-  const pitAngle = Math.atan2(L.pitFloorBackY - L.pitFloorFrontY, pitRun);
-  addMesh(arena, new THREE.BoxGeometry(PIT_HALF_W * 2, 0.3, Math.hypot(pitRun, L.pitFloorBackY - L.pitFloorFrontY)), slabMat, PIT_CX, (L.pitFloorBackY + L.pitFloorFrontY) / 2 - 0.15, (ZB + ZF) / 2, {
-    rot: new THREE.Euler(pitAngle, 0, 0),
-  });
-  addMesh(arena, new THREE.BoxGeometry(PIT_HALF_W * 2, L.pitFloorBackY, DEPTH), voidMat, PIT_CX, L.pitFloorBackY / 2 - 0.3, (ZB + ZF) / 2, { cast: false });
+  const pitDz = -(L.pitFloorBackY - L.pitFloorFrontY) / DEPTH;
+  const pitCz = (ZB + ZF) / 2;
+  tiltedSlabMesh(arena, slabMat, PIT_CX, pitFloorYAt(PIT_CX, pitCz), pitCz, PIT_SIDE_SLOPE, pitDz, PIT_HALF_W, DEPTH / 2);
   const apronRun = L.apronFrontZ - ZF;
-  addMesh(arena, new THREE.BoxGeometry(L.rightX - L.yardLeftX, 0.3, Math.hypot(apronRun, L.pitFloorFrontY)), floorMat, YARD_CX, L.pitFloorFrontY / 2 - 0.15, ZF + apronRun / 2, {
-    rot: new THREE.Euler(Math.atan2(L.pitFloorFrontY, apronRun), 0, 0),
-  });
+  const apronDz = -L.pitFloorFrontY / apronRun;
+  const apronCz = ZF + apronRun / 2 + 0.15;
+  tiltedSlabMesh(arena, floorMat, YARD_CX, pitFloorYAt(YARD_CX, ZF) + apronDz * (apronCz - ZF), apronCz, PIT_SIDE_SLOPE, apronDz, (L.rightX - L.yardLeftX) / 2, apronRun / 2 + 0.15);
+  // The pit's springy left wall: an iron plate with rivets
+  const plate = addMesh(arena, new THREE.BoxGeometry(0.08, L.pitCeilY - 0.6, DEPTH - 0.2), ironMat, L.leftX + 0.04, (L.pitCeilY + 0.6) / 2, (ZB + ZF) / 2);
+  plate.castShadow = false;
+  for (const y of [1.3, 2.6, 3.9]) {
+    for (const z of [ZB + 0.5, (ZB + ZF) / 2, ZF - 0.5]) addMesh(arena, new THREE.SphereGeometry(0.07, 6, 4), ironMat, L.leftX + 0.09, y, z, { cast: false });
+  }
   addMesh(arena, new THREE.BoxGeometry(PIT_HALF_W * 2 + 0.4, L.pitCeilY - L.gateTopY, 0.45), slabMat, PIT_CX, (L.pitCeilY + L.gateTopY) / 2, ZF + 0.2);
 
   // Rubble on the ramp: the boulders the dice hit, and loose stones along the back

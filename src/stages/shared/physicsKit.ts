@@ -10,6 +10,8 @@ export interface ColliderOpts {
   rotation?: THREE.Quaternion;
   /** Use this collider's own (low) friction instead of averaging it with the dice's grip. */
   slick?: boolean;
+  /** Use this collider's own (high) restitution instead of averaging it with the dice's. */
+  bouncy?: boolean;
 }
 
 function finish(desc: RAPIER.ColliderDesc, opts: ColliderOpts): RAPIER.ColliderDesc {
@@ -17,6 +19,7 @@ function finish(desc: RAPIER.ColliderDesc, opts: ColliderOpts): RAPIER.ColliderD
   const r = opts.rotation;
   if (r) desc.setRotation({ x: r.x, y: r.y, z: r.z, w: r.w });
   if (opts.slick) desc.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+  if (opts.bouncy) desc.setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max);
   return desc;
 }
 
@@ -101,6 +104,63 @@ export function randomEntrySpin(spec: DieThrowSpec): THREE.Vector3 {
     if (angVel.length() < 22.0) angVel.setLength(24.0);
   }
   return angVel;
+}
+
+/**
+ * A sloped board whose top face runs straight from `foot` up to `top`, `halfSpan` either side
+ * across the slope: a berm at a wall's foot, so a die that slides into the wall rolls back off it
+ * instead of coming to rest leaning on it.
+ */
+export function ramp(
+  world: RAPIER.World,
+  foot: { x: number; y: number; z: number },
+  top: { x: number; y: number; z: number },
+  halfSpan: number,
+  opts: ColliderOpts = {},
+  thick = 0.3
+): void {
+  const d = new THREE.Vector3(top.x - foot.x, top.y - foot.y, top.z - foot.z);
+  const len = d.length();
+  d.normalize();
+  const horiz = new THREE.Vector3(d.x, 0, d.z).normalize();
+  const span = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), horiz).normalize();
+  const n = new THREE.Vector3().crossVectors(d, span).normalize();
+  if (n.y < 0) {
+    n.negate();
+    span.negate();
+  }
+  // Right-handed basis: span = n × d
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(span, n, d));
+  const cx = (foot.x + top.x) * 0.5 - n.x * thick * 0.5;
+  const cy = (foot.y + top.y) * 0.5 - n.y * thick * 0.5;
+  const cz = (foot.z + top.z) * 0.5 - n.z * thick * 0.5;
+  box(world, halfSpan, thick * 0.5, len * 0.5, cx, cy, cz, { ...opts, rotation: q });
+}
+
+/**
+ * A slab whose top face is the plane y = cy + dydx·(x − cx) + dydz·(z − cz), covering about
+ * `halfX` × `halfZ` round (cx, cz): a floor that slopes two ways at once.
+ */
+export function tiltedSlab(
+  world: RAPIER.World,
+  cx: number,
+  cy: number,
+  cz: number,
+  dydx: number,
+  dydz: number,
+  halfX: number,
+  halfZ: number,
+  opts: ColliderOpts = {},
+  thick = 0.5
+): void {
+  const n = new THREE.Vector3(-dydx, 1, -dydz).normalize();
+  const ex = new THREE.Vector3(1, dydx, 0).normalize();
+  const ez = new THREE.Vector3().crossVectors(ex, n).normalize();
+  ex.crossVectors(n, ez).normalize();
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ex, n, ez));
+  const hx = halfX * Math.hypot(1, dydx);
+  const hz = halfZ * Math.hypot(1, dydz);
+  box(world, hx, thick * 0.5, hz, cx - n.x * thick * 0.5, cy - n.y * thick * 0.5, cz - n.z * thick * 0.5, { ...opts, rotation: q });
 }
 
 /** Whether (x, z) lies inside an axis-aligned rectangle (shrunk by `margin`). */

@@ -67,8 +67,8 @@ export const DUNGEON_CRAWL_STAGE: RollingStage = {
   },
 
   camera: {
-    angled: { pos: { x: 2.0, y: 11.5, z: 37.0 }, lookAt: { x: 0, y: 8.0, z: 0 }, pullback: { x: 0.2, y: 0.6, z: 1.8 } },
-    overhead: { pos: { x: 0, y: 26, z: 9.0 }, lookAt: { x: 0, y: 0, z: 1.0 }, pullback: { x: 0, y: 1.2, z: 0 } },
+    angled: { pos: { x: -0.6, y: 12.0, z: 39.5 }, lookAt: { x: -1.8, y: 7.6, z: 0 }, pullback: { x: 0.2, y: 0.6, z: 1.8 } },
+    overhead: { pos: { x: YARD_CX, y: 26, z: 9.0 }, lookAt: { x: YARD_CX, y: 0, z: 1.0 }, pullback: { x: 0, y: 1.2, z: 0 } },
     closeup: { offset: { x: 0.2, y: 8.4, z: 6.8 }, lookAtY: 0.3, defaultFocus: { x: 0, z: TREASURE_CZ } },
     follow: { weight: 0.45 },
   },

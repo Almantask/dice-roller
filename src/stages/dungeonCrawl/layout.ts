@@ -39,14 +39,14 @@ export const CRAWL_LAYOUT = {
   slabThick: 0.3,
 
   // The pit at the ramp's foot: its floor tilts towards the front gate
-  pitFloorBackY: 2.2,
+  pitFloorBackY: 1.5,
   pitFloorFrontY: 0.9,
   pitCeilY: 5.2,
   gateTopY: 3.6,
-  apronFrontZ: 5.0,
+  apronFrontZ: 2.6,
 
   // The treasure yard in front of the dungeon (floor y = 0), reaching past its left wall
-  yardLeftX: -8.8,
+  yardLeftX: -10.6,
   roomFrontZ: 9.0,
   treasureLidY: 6.5,
   /** The chest's niche in the rock under the ramp (decorative: no die can reach it). */
@@ -69,6 +69,14 @@ export const CRAWL_CZ = (L.zBack + L.zFront) * 0.5;
 export const CRAWL_HALF_D = (L.zFront - L.zBack) * 0.5;
 export const TREASURE_CZ = (L.zFront + L.roomFrontZ) * 0.5;
 export const YARD_CX = (L.yardLeftX + L.rightX) * 0.5;
+/** The pit's floor (and the apron after it) also falls this much per unit to the right. */
+export const PIT_SIDE_SLOPE = -0.12;
+
+/** Height of the pit's floor at (x, z): down towards the gate and a little to the right. */
+export function pitFloorYAt(x: number, z: number): number {
+  const dz = (L.pitFloorBackY - L.pitFloorFrontY) / (L.zFront - L.zBack);
+  return L.pitFloorFrontY + (L.zFront - z) * dz + (x - PIT_CX) * PIT_SIDE_SLOPE;
+}
 export const YARD_HALF_W = (L.rightX - L.yardLeftX) * 0.5;
 export const TREASURE_HALF_D = (L.roomFrontZ - L.zFront) * 0.5;
 export const PIT_CX = (L.leftX + L.chute2LipX) * 0.5;

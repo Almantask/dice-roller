@@ -90,8 +90,10 @@ function buildGardenColliders(world: RAPIER.World, obstacles: LockedDieObstacle[
   box(world, L.basketHalfX + 0.4, L.mouthY * 0.5, 0.2, 0, L.mouthY * 0.5, L.zMouth - 0.2, WICKER);
   for (const side of [-1, 1]) {
     box(world, 0.2, wallH, BASKET_HALF_Z + 0.4, side * (L.basketHalfX + 0.2), wallH - 0.3, BASKET_CZ, WICKER);
-    const backHalf = (L.basketHalfX - L.creekHalfX) * 0.5 + 0.2;
-    box(world, backHalf, wallH, 0.2, side * (L.creekHalfX + backHalf), wallH, L.zMouth - 0.2, WICKER);
+    // Behind the banks' ends, never poking into the creek where the banks curve in
+    const inner = L.creekHalfX + 0.45;
+    const backHalf = (L.basketHalfX + 0.4 - inner) * 0.5;
+    box(world, backHalf, wallH, 0.2, side * (inner + backHalf), wallH, L.zMouth - 0.2, WICKER);
   }
   box(world, L.basketHalfX + 0.4, wallH, 0.2, 0, wallH - 0.3, L.basketFrontZ + 0.2, WICKER);
   box(world, L.basketHalfX + 0.4, 0.3, BASKET_HALF_Z + 0.4, 0, 5.2, BASKET_CZ, { friction: 0.2, restitution: 0.2 });
