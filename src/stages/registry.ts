@@ -7,6 +7,7 @@ import { OPEN_TABLE_STAGE } from './openTable';
 import { ROLLING_BOWL_STAGE } from './rollingBowl';
 import { CUPPED_HANDS_STAGE } from './cuppedHands';
 import { SLINGSHOT_STAGE } from './slingshot';
+import { OUBLIETTE_STAGE } from './oubliette';
 import type { RollingStage } from './stageTypes';
 
 /** Every rolling stage (also used to name stages in old roll history records). */
@@ -20,6 +21,7 @@ export const STAGES: readonly RollingStage[] = [
   THUNDER_OAK_STAGE,
   CUPPED_HANDS_STAGE,
   SLINGSHOT_STAGE,
+  OUBLIETTE_STAGE,
 ];
 
 /** The phone app offers motion casting onto the open table, the tower, the trebuchet, the pinball plunger, and the thunder oak. */
@@ -31,6 +33,7 @@ const NATIVE_STAGES: readonly RollingStage[] = [
   THUNDER_OAK_STAGE,
   CUPPED_HANDS_STAGE,
   SLINGSHOT_STAGE,
+  OUBLIETTE_STAGE,
 ];
 
 /** True inside the Capacitor Android/iOS shell (not in a browser). */

@@ -10,6 +10,8 @@ import { ROLLING_BOWL_STAGE } from '../src/stages/rollingBowl';
 import { THUNDER_OAK_STAGE } from '../src/stages/thunderOak';
 import { CUPPED_HANDS_STAGE } from '../src/stages/cuppedHands';
 import { SLINGSHOT_STAGE } from '../src/stages/slingshot';
+import { OUBLIETTE_STAGE } from '../src/stages/oubliette';
+import { OUB_LAYOUT } from '../src/stages/oubliette/layout';
 import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
 import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
 import type { RollingStage } from '../src/stages/stageTypes';
@@ -30,7 +32,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, but only the open table, the tower, the trebuchet, pinball and the thunder oak in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette']);
   });
 });
 
@@ -307,5 +309,65 @@ describe('Slingshot (Laidynė)', () => {
     const shot = { power: 0.8, windUpSec: 0.3, aimRad: 0 };
     l.shotPoseInto(l.shotDurationSec(shot) + 0.01, shot, p, q);
     expect(p.distanceTo(SLING_POUCH_REST)).toBeLessThan(1e-6);
+  });
+});
+
+/** A scripted apparatus replays exactly, and is at the same rest pose before and after a roll. */
+function expectScriptRestsAndReplays(stage: RollingStage) {
+  const script = stage.physics.kinematicScript!;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const qa = new THREE.Quaternion();
+  const qb = new THREE.Quaternion();
+  for (const n of [1, 7, MAX_PHYSICAL_DICE]) {
+    const end = script.durationSec(n);
+    for (const body of script.bodies) {
+      body.poseAt(0, n, a, qa);
+      for (const t of [end, end + 3]) {
+        body.poseAt(t, n, b, qb);
+        expect(a.distanceTo(b)).toBeLessThan(1e-9);
+        expect(Math.abs(qa.dot(qb))).toBeGreaterThan(1 - 1e-9);
+      }
+      body.poseAt(end * 0.4, n, a, qa);
+      body.poseAt(end * 0.4, n, b, qb);
+      expect(a.equals(b) && qa.equals(qb)).toBe(true);
+    }
+  }
+}
+
+describe('Oubliette (Požemio Šulinys)', () => {
+  const stage = OUBLIETTE_STAGE;
+  beforeAll(async () => {
+    await initRapier();
+  });
+
+  it('drops a full 30-die pool past the rams and grates onto the flagstones', () => {
+    const n = MAX_PHYSICAL_DICE;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `oub-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    expectAllSettled(stage, specs);
+  }, 90_000);
+
+  it('finishes every symmetry blend behind the solid stone above the bars', () => {
+    const n = 6;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `blend-${i}`,
+      kind: KINDS[i]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    const batch = simulateFairRollBatch(specs, [], stage.physics);
+    for (const track of batch.tracks) {
+      const f = Math.ceil((track.entryDelaySec + track.blendDurationSec) * 120);
+      expect(track.positions[f * 3 + 1]!).toBeGreaterThan(OUB_LAYOUT.latticeTopY);
+    }
+  });
+
+  it('swings its rams from rest and back to rest, the same every time', () => {
+    expectScriptRestsAndReplays(stage);
   });
 });

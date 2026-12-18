@@ -101,7 +101,9 @@ export class BalticAudioEngine {
               ? 2200 // Shimmering hammered-brass pinball bumper
               : event.surface === 'iron'
                 ? 1850
-                : event.surface === 'die'
+                : event.surface === 'stone'
+                  ? 1240 // Dull, dry click on flagstones
+                  : event.surface === 'die'
                   ? 1650
                   : 880;
     const skinMult =
@@ -126,7 +128,9 @@ export class BalticAudioEngine {
             ? 9.5
             : event.surface === 'bumper'
               ? 12.0
-              : isResonant
+              : event.surface === 'stone'
+                ? 2.2
+                : isResonant
                 ? 5.5
                 : 3.2;
 
@@ -178,7 +182,9 @@ export class BalticAudioEngine {
           ? 172
           : event.surface === 'bowl'
             ? 196
-            : 230) *
+            : event.surface === 'stone'
+              ? 262
+              : 230) *
       pitchScale *
       skinMult;
     osc.frequency.setValueAtTime(knockFreq * 1.35, now);

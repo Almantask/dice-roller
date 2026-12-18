@@ -1461,6 +1461,7 @@ class SamogitianDiceApp {
     if (!this.activeRoll) return;
     const { batch, castMethod } = this.activeRoll;
     this.activeRoll = null;
+    this.sceneManager.stageVisuals.poseKinematics?.(0, batch.tracks.length);
 
     const entries = batch.tracks.map((track) => {
       const die = this.diceById.get(track.id)!;
@@ -1689,12 +1690,12 @@ class SamogitianDiceApp {
       const follow = Math.min(1, dtSec * 22);
       trayGroup.position.lerp(this.tempArmPos, follow);
       trayGroup.quaternion.slerp(this.tempArmQuat, follow);
-    } else if (this.activeRoll && this.stage.physics.kinematicScript) {
-      // Scripted apparatus (no current stage uses one): replay its pose on the same clock as the dice
+    } else if (this.activeRoll && this.stage.physics.kinematicScript?.stagingBodyIndex !== undefined) {
+      // Scripted staging apparatus: replay its pose on the same clock as the dice
       hasMotion = true;
       shadowsMoved = true;
       const script = this.stage.physics.kinematicScript;
-      script.bodies[script.stagingBodyIndex]!.poseAt(
+      script.bodies[script.stagingBodyIndex!]!.poseAt(
         this.activeRoll.elapsedSec + dtSec,
         this.activeRoll.batch.tracks.length,
         trayGroup.position,
@@ -1736,6 +1737,8 @@ class SamogitianDiceApp {
       this.activeRoll.elapsedSec += dtSec;
       const t = this.activeRoll.elapsedSec;
       const { batch } = this.activeRoll;
+      // Every scripted moving part (pendulums, doors, waves) follows the same clock as the dice
+      this.sceneManager.stageVisuals.poseKinematics?.(t, batch.tracks.length);
 
       let strongestTableKnock = 0;
       while (

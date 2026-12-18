@@ -218,4 +218,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Pakratykite kauliukus sudėtose saujose ir mostelėkite pirmyn – jie išbyrės ilgu lininiu audeklu dengtu stalu.',
   'slingshot':
     'Patraukite ąžuolinės laidynės odinį krepšelį atgal, šiek tiek nusitaikykite ir paleiskite – kauliukai nušvilps smėlėtu lauku į lininę užuolaidą.',
+  'oubliette':
+    'Patraukite surūdijusią svirtį: liukas numeta kauliukus akmeniniu šuliniu pro siūbuojančius geležinius taranus ir groteles ant fakelais apšviestų plokščių.',
 };

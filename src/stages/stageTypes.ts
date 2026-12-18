@@ -172,8 +172,8 @@ export interface StageKinematicScript {
   bodies: StageKinematicBody[];
   /** When the script is back at rest for an `n`-die batch; the sim never ends before this. */
   durationSec(n: number): number;
-  /** During playback the staging visuals group follows this body's pose. */
-  stagingBodyIndex: number;
+  /** During playback the staging visuals group follows this body's pose (none: it plays its release animation). */
+  stagingBodyIndex?: number;
 }
 
 export interface StageRestRegion {
@@ -324,6 +324,12 @@ export interface StageVisuals {
   staging: StagingVisuals;
   setTheme(theme: ThemeMode): void;
   setGraphicsMode(mode: GraphicsMode): void;
+  /**
+   * Poses every scripted moving part (pendulums, doors, waves) `tSec` into the playback of an
+   * `n`-die roll, on the same clock as the dice. Called every frame of a roll, and with `tSec = 0`
+   * once the roll is over: a script's pose at 0 and after its duration must be the same rest pose.
+   */
+  poseKinematics?(tSec: number, n: number): void;
   /**
    * Frees the stage's geometries and materials. The procedural textures are cached per module
    * (shared by every build) and are not disposed here.
