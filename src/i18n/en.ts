@@ -141,7 +141,7 @@ export const EN = {
   'supporter.perkSkins':
     'All 8 Samogitian craft materials (Baltic Amber, Royal White Amber, Silver & Niello, Bog Iron, Sacred Oak, Žaltys Stone, Crimson Horn, Antler Bone) + Mixed Set',
   'supporter.perkStages':
-    'Every 3D physics rolling stage (Dice Tower, Trebuchet, Pinball, and all platform tables)',
+    'Every 3D physics rolling stage (Dice Tower, Trebuchet, Pinball, Thunder Oak, and all platform tables)',
   'supporter.perkCodes':
     'Includes 3 single-use Web unlock codes for your computer browsers or D&D tablemates',
   'supporter.buyBtn': 'Unlock Everything — {price}',

@@ -147,7 +147,7 @@ export const LT: Messages = {
   'supporter.perkSkins':
     'Visos 8 žemaitiškos medžiagos (Baltijos gintaras, karališkasis gintaras, sidabras, pelkių geležis, šventasis ąžuolas, žalčio akmuo, dažytas ragas, briedžio ragas) ir mišrus rinkinys',
   'supporter.perkStages':
-    'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas, pinbolas ir visi platformos stalai)',
+    'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas, pinbolas, Perkūno ąžuolas ir visi platformos stalai)',
   'supporter.perkCodes':
     'Pridedami 3 vienkartiniai naršyklės atrakinimo kodai jūsų kompiuteriui ar D&D bendražygiams',
   'supporter.buyBtn': 'Atrakinti viską — {price}',
@@ -209,4 +209,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Patraukite trebušeto svaidyklės krepšį su kauliukais atgal ir paleiskite – kauliukai išskris aukštai ir nukris į aptvertą lauką.',
   pinball:
     'Patraukite spyruoklinį pinbolo stūmoklį norima jėga ir paleiskite – kauliukai šaus į viršų per arką ir atšokdami nuo gintarinių buferių nuriedės žemyn.',
+  'thunder-oak':
+    'Įmeskite kauliukus į šventojo Perkūno ąžuolo lają ir stebėkite, kaip jie, atšokdami nuo šakų, nukrinta į samanotą aikštelę.',
 };
