@@ -12,11 +12,13 @@ import {
   POUCH_REST,
   SLING_LAYOUT as L,
   isInsideField,
+  launchElevation,
+  launchSpeed,
   shotDirInto,
   shotReleaseSec,
 } from './layout';
 
-export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.45, aimRad: 0 };
+export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.7, aimRad: 0 };
 
 const SAND = { friction: 0.42, restitution: 0.28 };
 /** The hanging linen soaks up a hard shot: dice drop at its foot instead of bouncing back. */
@@ -80,8 +82,8 @@ function slingEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _batchSi
   shotDirInto(aim + drawCryptoRange(-0.025, 0.025), dir);
   side.set(-dir.z, 0, dir.x);
   const offsetSide = (pos.x - POUCH_REST.x) * side.x + (pos.z - POUCH_REST.z) * side.z;
-  const speed = THREE.MathUtils.lerp(8.5, 21.5, power) * drawCryptoRange(0.97, 1.03) * Math.max(0.8, 1 - attempt * 0.02);
-  const elevation = THREE.MathUtils.lerp(0.5, 0.32, power) + drawCryptoRange(-0.04, 0.04);
+  const speed = launchSpeed(power) * drawCryptoRange(0.97, 1.03) * Math.max(0.8, 1 - attempt * 0.02);
+  const elevation = launchElevation(power) + drawCryptoRange(-0.04, 0.04);
   const linVel = dir.clone().multiplyScalar(speed * Math.cos(elevation));
   linVel.y = speed * Math.sin(elevation) + (pos.y - POUCH_REST.y - 0.42) * 0.6;
   linVel.addScaledVector(side, offsetSide * 0.45 + drawCryptoRange(-0.3, 0.3));
@@ -91,7 +93,7 @@ function slingEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _batchSi
 
 export const SLING_PHYSICS: StagePhysics = {
   gravityY: -25.0,
-  maxSimSteps: 960, // 8 s: draw and snap (~0.6 s), a flat flight (<1 s), rolling and settling
+  maxSimSteps: 1020, // 8.5 s: draw and snap (~1 s), a flat flight (<1 s), rolling and settling
   buildColliders: buildSlingColliders,
   entryKinematics: slingEntryKinematics,
 

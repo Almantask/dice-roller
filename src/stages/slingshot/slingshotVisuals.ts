@@ -7,32 +7,45 @@ import { FIELD_CENTER_Z, FIELD_HALF_Z, POUCH_REST, SLING_LAYOUT as L } from './l
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** A strap from a fixed fork tip to a point on the moving pouch, re-posed just before each render. */
-function addStrap(arena: THREE.Group, tip: THREE.Vector3, pouch: THREE.Group, attachLocal: THREE.Vector3, mat: THREE.Material): void {
-  const geom = new THREE.CylinderGeometry(0.075, 0.075, 1, 8);
+const BAND_REST_COLOR = new THREE.Color('#5c2414');
+const BAND_TAUT_COLOR = new THREE.Color('#b8784a');
+
+/**
+ * A rubber band from a fixed fork tip to a point on the moving pouch, re-posed just before each
+ * render: it thins as it stretches (keeping its volume) and pales as the rubber goes taut.
+ */
+function addBand(arena: THREE.Group, tip: THREE.Vector3, pouch: THREE.Group, attachLocal: THREE.Vector3): THREE.MeshStandardMaterial {
+  const geom = new THREE.CylinderGeometry(1, 1, 1, 10);
   geom.translate(0, 0.5, 0);
-  const strap = new THREE.Mesh(geom, mat);
-  strap.frustumCulled = false;
-  strap.castShadow = true;
+  const mat = new THREE.MeshStandardMaterial({ color: BAND_REST_COLOR.clone(), roughness: 0.55 });
+  const band = new THREE.Mesh(geom, mat);
+  band.frustumCulled = false;
+  band.castShadow = true;
   const attach = new THREE.Vector3();
   const d = new THREE.Vector3();
-  strap.onBeforeRender = () => {
+  const restLen = attach.copy(attachLocal).add(POUCH_REST).distanceTo(tip);
+  const restRadius = 0.12;
+  band.onBeforeRender = () => {
     attach.copy(attachLocal);
     pouch.localToWorld(attach);
     d.subVectors(attach, tip);
     const len = Math.max(0.01, d.length());
-    strap.position.copy(tip);
-    strap.quaternion.setFromUnitVectors(UP, d.divideScalar(len));
-    strap.scale.set(1, len, 1);
-    strap.updateMatrixWorld();
+    const stretch = len / restLen;
+    const r = Math.max(0.035, restRadius / Math.sqrt(Math.max(1, stretch)));
+    band.position.copy(tip);
+    band.quaternion.setFromUnitVectors(UP, d.divideScalar(len));
+    band.scale.set(r, len, r);
+    band.updateMatrixWorld();
+    mat.color.lerpColors(BAND_REST_COLOR, BAND_TAUT_COLOR, THREE.MathUtils.smoothstep(stretch, 1.2, 9) * 0.7);
   };
-  // Shadow passes render before the colour pass: keep the strap posed for them too
-  strap.onBeforeShadow = strap.onBeforeRender as unknown as THREE.Object3D['onBeforeShadow'];
-  arena.add(strap);
+  // Shadow passes render before the colour pass: keep the band posed for them too
+  band.onBeforeShadow = band.onBeforeRender as unknown as THREE.Object3D['onBeforeShadow'];
+  arena.add(band);
+  return mat;
 }
 
 /**
- * Builds Laidynė: a carved oak slingshot with bronze-capped fork tips and leather straps, a sandy
+ * Builds Laidynė: a carved oak slingshot with bronze-capped fork tips and rubber bands, a sandy
  * field between plank fences, and a linen backstop hung between two poles at the far end.
  */
 export function createSlingshotVisuals(initialTheme: ThemeMode = 'dark', initialMode: GraphicsMode = 'visuals'): StageVisuals {
@@ -49,7 +62,6 @@ export function createSlingshotVisuals(initialTheme: ThemeMode = 'dark', initial
   const fenceMat = new THREE.MeshStandardMaterial({ map: fenceTex, roughness: 0.8 });
   const bronzeMat = new THREE.MeshStandardMaterial({ color: '#d49b47', roughness: 0.3, metalness: 0.9 });
   const leatherMat = new THREE.MeshStandardMaterial({ color: '#6e3f1f', roughness: 0.7, side: THREE.DoubleSide });
-  const strapMat = new THREE.MeshStandardMaterial({ color: '#4a2a14', roughness: 0.6 });
   const stoneMat = new THREE.MeshStandardMaterial({ color: '#77746c', roughness: 0.9, flatShading: true });
 
   const arena = new THREE.Group();
@@ -115,7 +127,7 @@ export function createSlingshotVisuals(initialTheme: ThemeMode = 'dark', initial
     lug.rotation.y = Math.PI / 2;
     pouch.add(lug);
   }
-  tips.forEach((tip, k) => addStrap(arena, tip, pouch, new THREE.Vector3((k === 0 ? -1 : 1) * 1.72, 0.38, 0), strapMat));
+  tips.forEach((tip, k) => addBand(arena, tip, pouch, new THREE.Vector3((k === 0 ? -1 : 1) * 1.72, 0.38, 0)));
 
   return simpleStageVisuals(arena, { group: pouch, restPos: POUCH_REST.clone() }, {
     textures: [sandTex, grassTex, linenTex, fenceTex],
