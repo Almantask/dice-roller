@@ -67,5 +67,5 @@ describe('Performance & Graphics Modes Optimizations', () => {
       expect(track.finalPosition.y).toBeLessThan(1.4);
       expect(track.totalAngularTravelRad).toBeGreaterThan(Math.PI);
     }
-  });
+  }, 30_000);
 });

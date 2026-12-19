@@ -1,7 +1,7 @@
 # Rolling stage ideas: shortlist
 
 Twenty agents, each with a different gaming perspective, pitched one new Rolling Stage each (December 2026). One was
-built: **Thunder Oak** (*Perkūno Ąžuolas*, `src/stages/thunderOak`), which merged the peg-cascade ideas. These are the
+built first: **Thunder Oak** (*Perkūno Ąžuolas*), which merged the peg-cascade ideas; it was later removed. These are the
 eight ideas kept for later, in the order they were picked, plus a ninth added by the user: rolling from cupped hands.
 
 How they fit the engine: every roll is pre-simulated in full before playback, and the outcome is committed before

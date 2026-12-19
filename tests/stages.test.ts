@@ -7,7 +7,6 @@ import { MAX_PHYSICAL_DICE } from '../src/rules/dndEvaluator';
 import { TOWER_LAYOUT } from '../src/stages/diceTower/layout';
 import { DICE_TOWER_STAGE } from '../src/stages/diceTower';
 import { ROLLING_BOWL_STAGE } from '../src/stages/rollingBowl';
-import { THUNDER_OAK_STAGE } from '../src/stages/thunderOak';
 import { CUPPED_HANDS_STAGE } from '../src/stages/cuppedHands';
 import { SLINGSHOT_STAGE } from '../src/stages/slingshot';
 import { OUBLIETTE_STAGE } from '../src/stages/oubliette';
@@ -15,7 +14,6 @@ import { DUNGEON_CRAWL_STAGE } from '../src/stages/dungeonCrawl';
 import { OUB_LAYOUT } from '../src/stages/oubliette/layout';
 import { CRAWL_LAYOUT } from '../src/stages/dungeonCrawl/layout';
 import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
-import { OAK_LAYOUT } from '../src/stages/thunderOak/layout';
 
 import { GARDEN_PATH_STAGE } from '../src/stages/gardenPath';
 import { KRAKEN_STAGE } from '../src/stages/kraken';
@@ -42,7 +40,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, and every stage but the rolling bowl in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'thunder-oak', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot', 'unlit-room', 'chain-reaction']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot', 'unlit-room', 'chain-reaction']);
   });
 });
 
@@ -216,41 +214,6 @@ describe('Rolling bowl', () => {
       })),
       obstacles
     );
-  });
-});
-
-describe('Thunder oak', () => {
-  const stage = THUNDER_OAK_STAGE;
-  beforeAll(async () => {
-    await initRapier();
-  });
-
-  // Jam test: a full pool must rain down through the boughs, none left balanced on a branch
-  it('passes a full 30-die pool through the boughs into the clearing', () => {
-    const n = MAX_PHYSICAL_DICE;
-    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
-      id: `oak-${i}`,
-      kind: KINDS[i % KINDS.length]!,
-      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
-      startVisualQuat: new THREE.Quaternion(),
-    }));
-    expectAllSettled(stage, specs);
-  }, 60_000);
-
-  // Fairness invariant 3: the symmetry blend happens inside the crown, out of sight
-  it('finishes every symmetry blend above the bottom of the crown', () => {
-    const n = 6;
-    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
-      id: `blend-${i}`,
-      kind: KINDS[i]!,
-      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
-      startVisualQuat: new THREE.Quaternion(),
-    }));
-    const batch = simulateFairRollBatch(specs, [], stage.physics);
-    for (const track of batch.tracks) {
-      const f = Math.ceil((track.entryDelaySec + track.blendDurationSec) * 120);
-      expect(track.positions[f * 3 + 1]!).toBeGreaterThan(OAK_LAYOUT.canopyBottomY);
-    }
   });
 });
 

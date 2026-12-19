@@ -1,5 +1,4 @@
 import { PINBALL_STAGE } from './pinball';
-import { THUNDER_OAK_STAGE } from './thunderOak';
 import { TREBUCHET_STAGE } from './trebuchet';
 import { DICE_TOWER_STAGE } from './diceTower';
 import { OAK_TABLE_STAGE } from './oakTable';
@@ -24,7 +23,6 @@ export const STAGES: readonly RollingStage[] = [
   OPEN_TABLE_STAGE,
   TREBUCHET_STAGE,
   PINBALL_STAGE,
-  THUNDER_OAK_STAGE,
   CUPPED_HANDS_STAGE,
   SLINGSHOT_STAGE,
   OUBLIETTE_STAGE,
@@ -42,7 +40,6 @@ const NATIVE_STAGES: readonly RollingStage[] = [
   DICE_TOWER_STAGE,
   TREBUCHET_STAGE,
   PINBALL_STAGE,
-  THUNDER_OAK_STAGE,
   CUPPED_HANDS_STAGE,
   SLINGSHOT_STAGE,
   OUBLIETTE_STAGE,
