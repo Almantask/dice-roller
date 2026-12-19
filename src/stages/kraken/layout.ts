@@ -69,6 +69,12 @@ export const DECK_BARRELS = [
 /** The foremast stands on the forecastle, beyond the bow wall, clear of the dice. */
 export const DECK_MAST = { x: 0, z: -L.deckLen - 0.75, r: 0.24, h: 7.5 };
 
+/** Height of the whirlpool's water at radius `r` from its axis: level at the eye, sea level at the rim. */
+export function funnelY(r: number): number {
+  const u = THREE.MathUtils.clamp((r - L.eyeR) / (L.rimR - L.eyeR), 0, 1);
+  return L.eyeY + (L.seaY - L.eyeY) * (u * 0.55 + 0.45 * Math.sqrt(u)) - 0.04;
+}
+
 export const KRAKEN_CAPACITY = L.rackCols * L.rackRows;
 
 /** Slot `i` in the cargo rack behind the bow, front row first. */

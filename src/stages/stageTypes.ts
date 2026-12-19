@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
-import type { DieThrowSpec } from '../physics/fairPhysicsEngine';
+import type { DieThrowSpec, SimulatedDieTrack } from '../physics/fairPhysicsEngine';
 import type { LockedDieObstacle } from '../physics/rapierWorld';
 import type { CollisionImpactEvent, GraphicsMode, ThemeMode } from '../types';
 
@@ -342,6 +342,12 @@ export interface StageVisuals {
    * once the roll is over: a script's pose at 0 and after its duration must be the same rest pose.
    */
   poseKinematics?(tSec: number, n: number): void;
+  /**
+   * Called with every die's pre-simulated path as a roll starts to play, before the first
+   * `poseKinematics` of it, so the stage can plan effects along the paths (a splash where a die hits
+   * water). Purely visual: it never changes the roll.
+   */
+  onRollStart?(tracks: readonly SimulatedDieTrack[]): void;
   /**
    * Frees the stage's geometries and materials. The procedural textures are cached per module
    * (shared by every build) and are not disposed here.

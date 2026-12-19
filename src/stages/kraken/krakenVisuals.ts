@@ -3,6 +3,7 @@ import type { GraphicsMode, ThemeMode } from '../../types';
 import { addMesh, canvasTexture, plankTexture, seeded, simpleStageVisuals } from '../shared/visualKit';
 import type { StageVisuals } from '../stageTypes';
 import { CHART_CZ, CHART_HALF_Z, DECK_BARRELS, DECK_MAST, KRAKEN_LAYOUT as L, deckPoseInto, swellAt } from './layout';
+import { type SplashEvent, createFunnel, createSplashes, createWaterClock, findSplashes, makeSeaSwirl } from './whirlpoolWater';
 
 /** The sea's surface: flat behind the whirlpool, rising towards the tub's walls round it (a vortex). */
 function seaY(x: number, z: number): number {
@@ -95,32 +96,6 @@ function chartTexture(): THREE.CanvasTexture {
     ctx.lineWidth = 2;
     ctx.strokeRect(30, 30, w - 60, h - 60);
   });
-}
-
-function swirlTexture(): THREE.CanvasTexture {
-  return canvasTexture(
-    256,
-    256,
-    (ctx, rnd, w, h) => {
-      ctx.fillStyle = '#1f4a5a';
-      ctx.fillRect(0, 0, w, h);
-      // Streaks running diagonally: on the cone's UVs they spiral down to the eye
-      for (let i = 0; i < 46; i++) {
-        ctx.strokeStyle = rnd() < 0.5 ? 'rgba(200,235,240,0.55)' : 'rgba(20,50,60,0.6)';
-        ctx.lineWidth = 2 + rnd() * 5;
-        const x = rnd() * w;
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + w * 0.6, h);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(x - w, 0);
-        ctx.lineTo(x - w * 0.4, h);
-        ctx.stroke();
-      }
-    },
-    { repeat: [3, 1] }
-  );
 }
 
 function seaTexture(): THREE.CanvasTexture {
@@ -235,7 +210,6 @@ function barrelGeometry(r: number, halfLen: number): THREE.BufferGeometry {
  */
 export function krakenVisuals(initialTheme: ThemeMode = 'dark', initialMode: GraphicsMode = 'visuals'): StageVisuals {
   const chartTex = chartTexture();
-  const swirlTex = swirlTexture();
   const seaTex = seaTexture();
   const oakTex = plankTexture('#6b4a2c', '#2e1d0e', { repeat: [3, 1], seed: 9 });
   const deckTex = plankTexture('#9a7a52', '#4a3420', { repeat: [1, 3], seed: 4 });
@@ -247,7 +221,6 @@ export function krakenVisuals(initialTheme: ThemeMode = 'dark', initialMode: Gra
   const ironMat = new THREE.MeshStandardMaterial({ color: '#2f2d2b', roughness: 0.5, metalness: 0.8 });
   const brassMat = new THREE.MeshStandardMaterial({ color: '#b08a3c', roughness: 0.35, metalness: 0.9 });
   const seaMat = new THREE.MeshStandardMaterial({ map: seaTex, color: '#a9cfd8', roughness: 0.25, metalness: 0.15, transparent: true, opacity: 0.92 });
-  const swirlMat = new THREE.MeshStandardMaterial({ map: swirlTex, roughness: 0.2, metalness: 0.15, side: THREE.DoubleSide });
   const eyeMat = new THREE.MeshBasicMaterial({ color: '#06131a' });
   const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.7 });
   const hullMat = new THREE.MeshStandardMaterial({ color: '#3b2716', roughness: 0.75 });
@@ -301,23 +274,21 @@ export function krakenVisuals(initialTheme: ThemeMode = 'dark', initialMode: Gra
     rot: new THREE.Euler(Math.atan2(L.rampBackY, run), 0, 0),
   });
 
-  // The sea, rising round the whirlpool, and the whirlpool's spinning cone
+  // The sea, rising round the whirlpool and flowing into it, and the whirlpool's funnel of churning water
+  const waterClock = createWaterClock();
   const sea = seaGeometry();
+  makeSeaSwirl(seaMat, waterClock, new THREE.Vector2(4 / (L.tubHalfX * 2), 7 / (L.tubFrontZ - L.tubBackZ)));
   const seaMesh = new THREE.Mesh(sea.geom, seaMat);
   seaMesh.receiveShadow = true;
   arena.add(seaMesh);
-  const conePts: THREE.Vector2[] = [];
-  for (let k = 0; k <= 12; k++) {
-    const u = k / 12;
-    // A curved funnel: steeper near the eye
-    const r = L.eyeR + (L.rimR - L.eyeR) * u;
-    const y = L.eyeY + (L.seaY - L.eyeY) * (u * 0.55 + 0.45 * Math.sqrt(u)) - 0.04;
-    conePts.push(new THREE.Vector2(r, y));
-  }
-  const cone = new THREE.Mesh(new THREE.LatheGeometry(conePts, 48), swirlMat);
-  cone.position.set(L.whirlX, 0, L.whirlZ);
-  cone.receiveShadow = true;
+  const funnel = createFunnel(waterClock);
+  const cone = funnel.mesh;
   arena.add(cone);
+  // Splashes where the dice hit the water, found along their paths as each roll starts
+  const splashes = createSplashes(seaY);
+  arena.add(splashes.group);
+  let splashPlan: SplashEvent[] = [];
+  let nextSplash = 0;
   const eye = addMesh(arena, new THREE.CircleGeometry(L.eyeR + 0.05, 32), eyeMat, L.whirlX, L.eyeY - 0.02, L.whirlZ, { cast: false });
   eye.rotation.x = -Math.PI / 2;
 
@@ -326,7 +297,8 @@ export function krakenVisuals(initialTheme: ThemeMode = 'dark', initialMode: Gra
   cone.onBeforeRender = () => {
     if (!animOn) return;
     const t = performance.now() / 1000;
-    cone.rotation.y = -t * 1.1;
+    // Kept small so the shaders' float maths stays precise however long the page is open
+    waterClock.uniform.value = t % 3600;
     seaTex.offset.set(t * 0.02, -t * 0.05);
   };
   seaMesh.onBeforeRender = () => {
@@ -468,7 +440,7 @@ export function krakenVisuals(initialTheme: ThemeMode = 'dark', initialMode: Gra
   arena.add(lightning);
 
   return simpleStageVisuals(arena, { group: stagingGroup, restPos: stagingRest }, {
-    textures: [chartTex, swirlTex, seaTex, oakTex, deckTex, staveTex],
+    textures: [chartTex, seaTex, oakTex, deckTex, staveTex, ...splashes.textures],
     theme: initialTheme,
     mode: initialMode,
     onTheme: (light) => {
@@ -480,8 +452,16 @@ export function krakenVisuals(initialTheme: ThemeMode = 'dark', initialMode: Gra
       rain.visible = visuals;
       lantern.visible = visuals;
     },
+    onRollStart(tracks) {
+      splashPlan = findSplashes(tracks, seaY);
+      nextSplash = 0;
+    },
     poseKinematics(t, n) {
       poseShip(t, n);
+      while (nextSplash < splashPlan.length && splashPlan[nextSplash]!.time <= t) {
+        const s = splashPlan[nextSplash++]!;
+        splashes.splash(s.x, s.z, s.strength);
+      }
       const s = swellAt(t, n);
       // Two flashes per swell cycle at most, the same every replay
       const phase = (t * 0.9) % 1;

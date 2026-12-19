@@ -17,6 +17,7 @@ import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
 
 import { GARDEN_PATH_STAGE } from '../src/stages/gardenPath';
 import { KRAKEN_STAGE } from '../src/stages/kraken';
+import { KRAKEN_LAYOUT, funnelY as krakenFunnelY } from '../src/stages/kraken/layout';
 import { GRAVITY_SLINGSHOT_STAGE } from '../src/stages/gravitySlingshot';
 import { SLED_REST as STAR_SLED_REST } from '../src/stages/gravitySlingshot/layout';
 import { UNLIT_ROOM_STAGE } from '../src/stages/unlitRoom';
@@ -447,6 +448,35 @@ describe("Kraken's maelstrom (Audros Sūkurys)", () => {
     expect(out.length()).toBeGreaterThan(5);
     expect(accel(new THREE.Vector3(0, 0.4, 5), still, 0, out)).toBe(false);
     expect(accel(new THREE.Vector3(0, 9, -14), still, 0, out)).toBe(false);
+  });
+
+  it('shakes the dice touching the water as the whirlpool swirls, never over its eye', () => {
+    const out = new THREE.Vector3();
+    const still = new THREE.Vector3();
+    const accel = stage.physics.accelerationAt!;
+    // A die resting on the funnel half way down: over a few seconds the crests lift it past gravity
+    // and the eddies push it both ways along x
+    const r = (KRAKEN_LAYOUT.eyeR + KRAKEN_LAYOUT.rimR) / 2;
+    const onWater = new THREE.Vector3(r, krakenFunnelY(r) + 0.5, KRAKEN_LAYOUT.whirlZ);
+    let maxUp = 0;
+    let minX = 0;
+    let maxX = 0;
+    for (let t = 0; t < 4; t += 1 / 120) {
+      accel(onWater, still, t, out);
+      maxUp = Math.max(maxUp, out.y);
+      minX = Math.min(minX, out.x);
+      maxX = Math.max(maxX, out.x);
+    }
+    expect(maxUp).toBeGreaterThan(-stage.physics.gravityY);
+    expect(minX).toBeLessThan(-5);
+    expect(maxX).toBeGreaterThan(5);
+    // Over the eye, or flying clear above the water, it only swirls
+    for (const p of [new THREE.Vector3(0.6, KRAKEN_LAYOUT.eyeY + 0.3, KRAKEN_LAYOUT.whirlZ), onWater.clone().setY(krakenFunnelY(r) + 1.6)]) {
+      for (let t = 0; t < 2; t += 1 / 30) {
+        accel(p, still, t, out);
+        expect(out.y).toBe(0);
+      }
+    }
   });
 });
 

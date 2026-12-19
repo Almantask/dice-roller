@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SimulatedDieTrack } from '../../physics/fairPhysicsEngine';
 
 /** Small deterministic PRNG: stage props grow the same every time. Cosmetic only, never for outcomes. */
 export function seeded(seed: number): () => number {
@@ -197,6 +198,7 @@ export function simpleStageVisuals(
     theme: 'light' | 'dark';
     mode: 'visuals' | 'performance';
     poseKinematics?: (tSec: number, n: number) => void;
+    onRollStart?: (tracks: readonly SimulatedDieTrack[]) => void;
   }
 ) {
   let theme = opts.theme;
@@ -217,6 +219,7 @@ export function simpleStageVisuals(
       opts.onMode?.(mode === 'visuals');
     },
     poseKinematics: opts.poseKinematics,
+    onRollStart: opts.onRollStart,
     dispose() {
       arenaGroup.traverse((o) => disposeOf(o));
       staging.group.traverse((o) => disposeOf(o));

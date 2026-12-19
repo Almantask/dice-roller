@@ -17,6 +17,7 @@ import {
   KRAKEN_LAYOUT as L,
   KRAKEN_STAGGER_SEC,
   deckPoseInto,
+  funnelY,
   isOnChart,
   krakenScriptEnd,
 } from './layout';
@@ -40,6 +41,13 @@ const rot = new THREE.Quaternion();
 const SWIRL_ACCEL = 15;
 const SWIRL_MAX_SPEED = 5.5;
 const SWIRL_REACH = L.rimR + 2.4;
+/**
+ * The whirlpool's chop: each crest of its spiral waves (the ones drawn on the water) lifts a die as
+ * it passes under it, and eddies jostle it from side to side, so the dice bob, hop and tumble as they
+ * swirl round. Only where the water is (not over the eye), and only on dice touching it.
+ */
+const CHOP_LIFT = 36;
+const CHOP_JOSTLE = 8;
 
 const deckBody = {
   buildColliders(world: RAPIER.World, body: RAPIER.RigidBody) {
@@ -145,7 +153,7 @@ export const KRAKEN_PHYSICS: StagePhysics = {
   entryKinematics: krakenEntryKinematics,
   kinematicScript: KRAKEN_SCRIPT,
 
-  accelerationAt(pos, vel, _t, out) {
+  accelerationAt(pos, vel, t, out) {
     const dx = pos.x - L.whirlX;
     const dz = pos.z - L.whirlZ;
     const r = Math.hypot(dx, dz);
@@ -155,6 +163,20 @@ export const KRAKEN_PHYSICS: StagePhysics = {
     const vt = vel.x * tx + vel.z * tz;
     const k = THREE.MathUtils.clamp((SWIRL_MAX_SPEED - vt) / SWIRL_MAX_SPEED, 0, 1);
     out.set(tx * SWIRL_ACCEL * k, 0, tz * SWIRL_ACCEL * k);
+
+    const inWater =
+      THREE.MathUtils.smoothstep(r, L.eyeR + 0.1, L.eyeR + 0.7) * (1 - THREE.MathUtils.smoothstep(r, L.rimR - 0.2, L.rimR + 0.4));
+    if (inWater > 0 && pos.y - funnelY(r) < 1.1) {
+      const wave = Math.sin(7 * Math.atan2(dz, dx) - 11 * Math.log(r) - 3.1 * t);
+      // Lift straight off the water (along the funnel's normal), never up its slope, so the chop
+      // never holds the dice back from the eye
+      const slope = (funnelY(r + 0.05) - funnelY(r - 0.05)) / 0.1;
+      const lift = (CHOP_LIFT * inWater * THREE.MathUtils.smoothstep(wave, 0.55, 1)) / Math.hypot(1, slope);
+      out.x += -lift * slope * (dx / r) + CHOP_JOSTLE * inWater * Math.sin(5.3 * t + 2.1 * pos.z + 0.7);
+      out.y += lift;
+      out.z += -lift * slope * (dz / r) + CHOP_JOSTLE * inWater * Math.sin(4.7 * t - 1.9 * pos.x + 2.3);
+      return true;
+    }
     return k > 0;
   },
 
