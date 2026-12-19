@@ -6,8 +6,6 @@ import { OPEN_TABLE_STAGE } from './openTable';
 import { ROLLING_BOWL_STAGE } from './rollingBowl';
 import { CUPPED_HANDS_STAGE } from './cuppedHands';
 import { SLINGSHOT_STAGE } from './slingshot';
-import { OUBLIETTE_STAGE } from './oubliette';
-import { DUNGEON_CRAWL_STAGE } from './dungeonCrawl';
 import { GARDEN_PATH_STAGE } from './gardenPath';
 import { KRAKEN_STAGE } from './kraken';
 import { GRAVITY_SLINGSHOT_STAGE } from './gravitySlingshot';
@@ -25,8 +23,6 @@ export const STAGES: readonly RollingStage[] = [
   PINBALL_STAGE,
   CUPPED_HANDS_STAGE,
   SLINGSHOT_STAGE,
-  OUBLIETTE_STAGE,
-  DUNGEON_CRAWL_STAGE,
   GARDEN_PATH_STAGE,
   KRAKEN_STAGE,
   GRAVITY_SLINGSHOT_STAGE,
@@ -42,8 +38,6 @@ const NATIVE_STAGES: readonly RollingStage[] = [
   PINBALL_STAGE,
   CUPPED_HANDS_STAGE,
   SLINGSHOT_STAGE,
-  OUBLIETTE_STAGE,
-  DUNGEON_CRAWL_STAGE,
   GARDEN_PATH_STAGE,
   KRAKEN_STAGE,
   GRAVITY_SLINGSHOT_STAGE,

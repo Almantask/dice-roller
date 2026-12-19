@@ -9,10 +9,6 @@ import { DICE_TOWER_STAGE } from '../src/stages/diceTower';
 import { ROLLING_BOWL_STAGE } from '../src/stages/rollingBowl';
 import { CUPPED_HANDS_STAGE } from '../src/stages/cuppedHands';
 import { SLINGSHOT_STAGE } from '../src/stages/slingshot';
-import { OUBLIETTE_STAGE } from '../src/stages/oubliette';
-import { DUNGEON_CRAWL_STAGE } from '../src/stages/dungeonCrawl';
-import { OUB_LAYOUT } from '../src/stages/oubliette/layout';
-import { CRAWL_LAYOUT } from '../src/stages/dungeonCrawl/layout';
 import { POUCH_REST as SLING_POUCH_REST } from '../src/stages/slingshot/layout';
 
 import { GARDEN_PATH_STAGE } from '../src/stages/gardenPath';
@@ -41,7 +37,7 @@ describe('Stage registry', () => {
 
   it('offers every stage on the web, and every stage but the rolling bowl in the phone app', () => {
     expect(stagesFor(false)).toEqual(STAGES);
-    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'cupped-hands', 'slingshot', 'oubliette', 'dungeon-crawl', 'garden-path', 'kraken', 'gravity-slingshot', 'unlit-room', 'chain-reaction']);
+    expect(stagesFor(true).map((s) => s.id)).toEqual(['open-table', 'dice-tower', 'trebuchet', 'pinball', 'cupped-hands', 'slingshot', 'garden-path', 'kraken', 'gravity-slingshot', 'unlit-room', 'chain-reaction']);
   });
 });
 
@@ -308,80 +304,6 @@ function expectScriptRestsAndReplays(stage: RollingStage) {
     }
   }
 }
-
-describe('Oubliette (Požemio Šulinys)', () => {
-  const stage = OUBLIETTE_STAGE;
-  beforeAll(async () => {
-    await initRapier();
-  });
-
-  it('drops a full 30-die pool past the rams and grates onto the flagstones', () => {
-    const n = MAX_PHYSICAL_DICE;
-    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
-      id: `oub-${i}`,
-      kind: KINDS[i % KINDS.length]!,
-      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
-      startVisualQuat: new THREE.Quaternion(),
-    }));
-    expectAllSettled(stage, specs);
-  }, 90_000);
-
-  it('finishes every symmetry blend behind the solid stone above the bars', () => {
-    const n = 6;
-    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
-      id: `blend-${i}`,
-      kind: KINDS[i]!,
-      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
-      startVisualQuat: new THREE.Quaternion(),
-    }));
-    const batch = simulateFairRollBatch(specs, [], stage.physics);
-    for (const track of batch.tracks) {
-      const f = Math.ceil((track.entryDelaySec + track.blendDurationSec) * 120);
-      expect(track.positions[f * 3 + 1]!).toBeGreaterThan(OUB_LAYOUT.latticeTopY);
-    }
-  });
-
-  it('swings its rams from rest and back to rest, the same every time', () => {
-    expectScriptRestsAndReplays(stage);
-  });
-});
-
-describe('Dungeon crawl (Požemių Žygis)', () => {
-  const stage = DUNGEON_CRAWL_STAGE;
-  beforeAll(async () => {
-    await initRapier();
-  });
-
-  it('crawls a full 30-die party down through every room into the treasure room', () => {
-    const n = MAX_PHYSICAL_DICE;
-    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
-      id: `crawl-${i}`,
-      kind: KINDS[i % KINDS.length]!,
-      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
-      startVisualQuat: new THREE.Quaternion(),
-    }));
-    expectAllSettled(stage, specs);
-  }, 90_000);
-
-  it('finishes every symmetry blend behind the solid stone at the top', () => {
-    const n = 6;
-    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
-      id: `blend-${i}`,
-      kind: KINDS[i]!,
-      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
-      startVisualQuat: new THREE.Quaternion(),
-    }));
-    const batch = simulateFairRollBatch(specs, [], stage.physics);
-    for (const track of batch.tracks) {
-      const f = Math.ceil((track.entryDelaySec + track.blendDurationSec) * 120);
-      expect(track.positions[f * 3 + 1]!).toBeGreaterThan(CRAWL_LAYOUT.solidFrontY);
-    }
-  });
-
-  it('swings its ram from rest and back to rest, the same every time', () => {
-    expectScriptRestsAndReplays(stage);
-  });
-});
 
 describe('Garden path (Daržų Takelis)', () => {
   const stage = GARDEN_PATH_STAGE;
