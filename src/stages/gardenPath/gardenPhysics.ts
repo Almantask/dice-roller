@@ -1,139 +1,192 @@
-import type RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { drawCryptoRange } from '../../crypto/csprng';
 import type { DieThrowSpec } from '../../physics/fairPhysicsEngine';
 import { type LockedDieObstacle, buildLockedObstacleColliders } from '../../physics/rapierWorld';
 import type { CollisionImpactEvent } from '../../types';
-import { type ColliderOpts, ball, box, isFlatRest, randomEntrySpin } from '../shared/physicsKit';
+import { type ColliderOpts, box, isFlatRest, randomEntrySpin, tiltedSlab } from '../shared/physicsKit';
 import type { EntryKinematics, StagePhysics } from '../stageTypes';
 import {
   BASKET_CZ,
   BASKET_HALF_Z,
-  CREEK_STONES,
+  BEND_OUTER_R,
+  COURSE_HALF_X,
   GARDEN_HOP_SEC,
   GARDEN_LANES,
   GARDEN_LANE_STEP,
   GARDEN_LAYOUT as L,
-  GARDEN_SLOPE_RAD,
   GARDEN_STAGGER_SEC,
-  creekX,
+  HEAD_Y,
+  LAST_BANK_Z,
+  LEDGE_FRONT_Z,
+  NOSE_R,
+  WEIR_X0,
+  WEIR_X1,
+  TERRACES,
+  bedY,
+  bendCX,
+  flowAt,
   isInsideBasket,
-  slopeY,
+  lipZ,
+  rowZ,
+  terraceAt,
+  terraceDir,
 } from './layout';
 
-/** Wet grass and creek pebbles: low grip, so a die always slides and tumbles on down the slope. */
+/** Wet stones and pebbles: low grip, so the current slides and tumbles a die along. */
 const CREEK_BED: ColliderOpts = { friction: 0.1, restitution: 0.24, slick: true };
-const BANK: ColliderOpts = { friction: 0.1, restitution: 0.32, slick: true };
+const BANK: ColliderOpts = { friction: 0.1, restitution: 0.3, slick: true };
 /** The basket's hay mat stops the dice softly; its wicker sides give a little. */
-const HAY: ColliderOpts = { friction: 0.2, restitution: 0.25, slick: true };
+const HAY: ColliderOpts = { friction: 0.24, restitution: 0.25, slick: true };
 const WICKER: ColliderOpts = { friction: 0.12, restitution: 0.3, slick: true };
 
-const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const rot = new THREE.Quaternion();
 
-/** Bank segments are this long along z. */
-const BANK_STEP = 0.5;
-/** Invisible bank walls reach this high above the bed (the stone banks seen are lower). */
-const BANK_HEIGHT = 3.0;
+/** Invisible bank walls reach this high above the upper bed (the stone banks seen are lower). */
+const WALL_ABOVE = 3.0;
+/** The current only takes hold of a die this close above the bed (in the water). */
+const WATER_REACH = 1.15;
+/** Half thickness of the bank walls. */
+const WALL_HALF = 0.2;
+/** Lowest bed anywhere, minus a margin: every wall reaches down to here. */
+const FLOOR_Y = L.mouthY - 1.0;
 
-/** A bank's line at `z`: the creek's centreline plus `side` × its half-width. */
-export function bankX(z: number, side: number): number {
-  return creekX(z) + side * L.creekHalfX;
+/** A vertical wall box between y0 and y1 whose inner face runs from (x0, z0) to (x1, z1), `side` the outward normal's sign. */
+function wallSeg(world: RAPIER.World, x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, outX: number, outZ: number): void {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const yaw = Math.atan2(x1 - x0, z1 - z0);
+  rot.setFromAxisAngle(Y_AXIS, yaw);
+  box(world, WALL_HALF, (y1 - y0) * 0.5, len * 0.5 + 0.05, (x0 + x1) * 0.5 + outX * WALL_HALF, (y0 + y1) * 0.5, (z0 + z1) * 0.5 + outZ * WALL_HALF, {
+    ...BANK,
+    rotation: rot,
+  });
 }
 
-/** A box `thick` deep lying along the slope's plane from `z0` to `z1`, `lift` above it. */
-function slopeSlab(world: RAPIER.World, z0: number, z1: number, halfX: number, thick: number, lift: number, opts: ColliderOpts): void {
-  const y0 = slopeY(z0);
-  const y1 = slopeY(z1);
-  const halfLen = Math.hypot(z1 - z0, y1 - y0) * 0.5;
-  const c = Math.cos(GARDEN_SLOPE_RAD);
-  const s = Math.sin(GARDEN_SLOPE_RAD);
-  const off = lift - thick * 0.5;
-  rot.setFromAxisAngle(X_AXIS, GARDEN_SLOPE_RAD);
-  box(world, halfX, thick * 0.5, halfLen, 0, (y0 + y1) * 0.5 + off * c, (z0 + z1) * 0.5 + off * s, { ...opts, rotation: rot });
+/** An axis-aligned solid block (x0..x1, y0..y1, z0..z1). */
+function block(world: RAPIER.World, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, opts: ColliderOpts = BANK): void {
+  box(world, (x1 - x0) * 0.5, (y1 - y0) * 0.5, (z1 - z0) * 0.5, (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5, opts);
+}
+
+/** Highest bed of terrace `k` over the course. */
+function bedTop(k: number): number {
+  return Math.max(bedY(k, -COURSE_HALF_X), bedY(k, COURSE_HALF_X));
 }
 
 function buildGardenColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
-  // The slope, one plane from behind the creek's head to the ledge at its mouth (no seams)
-  slopeSlab(world, L.zTop - 0.6, L.zMouth, L.lawnHalfX, 0.8, 0, CREEK_BED);
-  // An invisible lid over the creek, parallel to the slope: no die is thrown out over the banks
-  slopeSlab(world, L.zTop + 0.2, L.zMouth, L.lawnHalfX, 0.6, BANK_HEIGHT + 0.8, { friction: 0.1, restitution: 0.2, slick: true });
+  const halfW = L.streamW * 0.5;
+  const farX = COURSE_HALF_X + 1.5;
+  for (let k = 0; k < TERRACES; k++) {
+    // The terrace's bed: one tilted plane from the waterfall above it to the one below it
+    const z0 = k === 0 ? rowZ(0) - halfW - 1.0 : lipZ(k - 1);
+    const z1 = k === TERRACES - 1 ? LEDGE_FRONT_Z : lipZ(k);
+    const thick = 3.0;
+    tiltedSlab(world, 0, bedY(k, 0), (z0 + z1) * 0.5, -L.bedSlope * terraceDir(k), 0, farX, (z1 - z0) * 0.5, CREEK_BED, thick);
+  }
 
-  // The winding banks: short vertical walls whose inner faces follow each bank line
-  const half = 0.15;
-  for (const side of [-1, 1]) {
-    for (let z0 = L.zTop - 0.2; z0 < L.zMouth - 0.01; z0 += BANK_STEP) {
-      const z1 = Math.min(L.zMouth, z0 + BANK_STEP);
-      const x0 = bankX(z0, side);
-      const x1 = bankX(z1, side);
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      const yaw = Math.atan2(x1 - x0, z1 - z0);
-      rot.setFromAxisAngle(Y_AXIS, yaw);
-      // Push the wall outwards so its inner face lies on the bank line
-      const nx = Math.cos(yaw) * side * half;
-      const nz = -Math.sin(yaw) * side * half;
-      const midY = (slopeY(z0) + slopeY(z1)) * 0.5;
-      box(world, half, BANK_HEIGHT * 0.5 + 0.3, len * 0.5 + 0.04, (x0 + x1) * 0.5 + nx, midY + BANK_HEIGHT * 0.5 - 0.3, (z0 + z1) * 0.5 + nz, { ...BANK, rotation: rot });
+  // Behind the spring: the hilltop's bank, and the spring's end wall
+  const top0 = bedTop(0) + WALL_ABOVE;
+  block(world, -farX, farX, FLOOR_Y, top0, rowZ(0) - halfW - 1.2, rowZ(0) - halfW);
+  block(world, -farX, L.headEndX, FLOOR_Y, top0, rowZ(0) - halfW - 0.1, rowZ(0) + halfW + 0.1);
+
+  for (let k = 0; k < TERRACES - 1; k++) {
+    const dir = terraceDir(k);
+    const cx = bendCX(k);
+    const cz = lipZ(k);
+    const top = bedTop(k) + WALL_ABOVE;
+    // The strip of garden between terrace k's stream and the next one's, ending in a rounded nose
+    const sx0 = dir > 0 ? -farX : cx;
+    const sx1 = dir > 0 ? cx : farX;
+    block(world, sx0, sx1, FLOOR_Y, top, cz - NOSE_R, cz + NOSE_R);
+    world.createCollider(
+      RAPIER.ColliderDesc.cylinder((top - FLOOR_Y) * 0.5, NOSE_R)
+        .setTranslation(cx, (top + FLOOR_Y) * 0.5, cz)
+        .setFriction(BANK.friction!)
+        .setRestitution(BANK.restitution!)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+    );
+    // The bend's outer bank: a half circle round the nose
+    const segs = 14;
+    for (let s = 0; s < segs; s++) {
+      const a0 = -Math.PI / 2 + (Math.PI * s) / segs;
+      const a1 = -Math.PI / 2 + (Math.PI * (s + 1)) / segs;
+      const am = (a0 + a1) * 0.5;
+      const x0 = cx + dir * Math.cos(a0) * BEND_OUTER_R;
+      const x1 = cx + dir * Math.cos(a1) * BEND_OUTER_R;
+      const z0 = cz + Math.sin(a0) * BEND_OUTER_R;
+      const z1 = cz + Math.sin(a1) * BEND_OUTER_R;
+      wallSeg(world, x0, z0, x1, z1, FLOOR_Y, top, dir * Math.cos(am), Math.sin(am));
     }
-  }
-  // The creek's head: a stone back wall
-  box(world, L.creekHalfX + 0.6, 2.0, 0.2, creekX(L.zTop), L.topY + 1.4, L.zTop - 0.25, BANK);
-  // Mossy stones in the bed
-  for (const s of CREEK_STONES) {
-    ball(world, s.r, creekX(s.z) + s.dx, slopeY(s.z) + s.rise - s.r, s.z, { friction: 0.1, restitution: 0.3, slick: true });
+    // Fill behind the outer bank out to the lawn's edge, so nothing can get round it
+    const ox0 = dir > 0 ? cx + BEND_OUTER_R + 2 * WALL_HALF : -farX - 1;
+    const ox1 = dir > 0 ? farX + 1 : cx - BEND_OUTER_R - 2 * WALL_HALF;
+    block(world, ox0, ox1, FLOOR_Y, top, cz - BEND_OUTER_R, cz + BEND_OUTER_R);
   }
 
-  // The harvest basket on the ground below the ledge: the ledge's stone wall is its back
-  box(world, L.basketHalfX + 1, 0.5, BASKET_HALF_Z + 1, 0, -0.5, BASKET_CZ + 0.5, HAY);
+  // The last terrace: the ledge in front of it, open along the weir, and the weir's end wall
+  const k4 = TERRACES - 1;
+  const top4 = bedTop(k4) + WALL_ABOVE;
+  block(world, -farX, WEIR_X0, -0.5, top4, LAST_BANK_Z, LEDGE_FRONT_Z);
+  block(world, WEIR_X1, farX, -0.5, top4, rowZ(k4) - halfW, LEDGE_FRONT_Z);
+
+  // The harvest basket on the ground below the ledge: the ledge's face is its back
+  box(world, L.basketHalfX + 1, 0.5, BASKET_HALF_Z + 1, 0, -0.5, BASKET_CZ, HAY);
   const wallH = 3.0;
-  box(world, L.basketHalfX + 0.4, L.mouthY * 0.5, 0.2, 0, L.mouthY * 0.5, L.zMouth - 0.2, WICKER);
   for (const side of [-1, 1]) {
-    box(world, 0.2, wallH, BASKET_HALF_Z + 0.4, side * (L.basketHalfX + 0.2), wallH - 0.3, BASKET_CZ, WICKER);
-    // Behind the banks' ends, never poking into the creek where the banks curve in
-    const inner = L.creekHalfX + 0.45;
-    const backHalf = (L.basketHalfX + 0.4 - inner) * 0.5;
-    box(world, backHalf, wallH, 0.2, side * (inner + backHalf), wallH, L.zMouth - 0.2, WICKER);
+    box(world, 0.2, wallH, BASKET_HALF_Z + 0.6, side * (L.basketHalfX + 0.2), wallH - 0.3, BASKET_CZ, WICKER);
   }
   box(world, L.basketHalfX + 0.4, wallH, 0.2, 0, wallH - 0.3, L.basketFrontZ + 0.2, WICKER);
-  box(world, L.basketHalfX + 0.4, 0.3, BASKET_HALF_Z + 0.4, 0, 5.2, BASKET_CZ, { friction: 0.2, restitution: 0.2 });
+  box(world, L.basketHalfX + 0.4, 0.3, BASKET_HALF_Z + 0.4, 0, 5.4, BASKET_CZ, { friction: 0.2, restitution: 0.2 });
 
   buildLockedObstacleColliders(world, obstacles);
 }
 
 /**
- * Every die is dropped into the creek's head (it hops there from the seed tray, or tumbles out of
- * the watering can's spout), with a crypto-jittered start, a nudge downhill, the standard random
- * spin and a short stagger, so the dice follow each other down the creek.
+ * Every die is dropped into the spring at the stream's head (it hops there from the seed tray, or
+ * tumbles out of the watering can's spout), with a crypto-jittered start, a nudge downstream, the
+ * standard random spin and a short stagger, so the dice follow each other down the stream.
  */
 function gardenEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _n: number, attempt: number): EntryKinematics {
   const lane = (indexInBatch % GARDEN_LANES) - (GARDEN_LANES - 1) * 0.5;
   const pos = new THREE.Vector3(
-    creekX(L.zTop + 0.9) + lane * GARDEN_LANE_STEP + drawCryptoRange(-0.25, 0.25),
-    L.topY + drawCryptoRange(1.0, 1.6),
-    L.zTop + drawCryptoRange(0.8, 1.3)
+    L.headX + lane * GARDEN_LANE_STEP + drawCryptoRange(-0.2, 0.2),
+    HEAD_Y + drawCryptoRange(1.0, 1.6),
+    rowZ(0) + drawCryptoRange(-0.45, 0.45)
   );
-  const linVel = new THREE.Vector3(drawCryptoRange(-0.5, 0.5), drawCryptoRange(-1.2, 0.4), drawCryptoRange(2.0, 3.4) + attempt * 0.1);
+  const linVel = new THREE.Vector3(drawCryptoRange(2.0, 3.4) + attempt * 0.1, drawCryptoRange(-1.2, 0.4), drawCryptoRange(-0.5, 0.5));
   if (spec.preferredVelocity) {
     // A pour from the can carries its swing a little
-    linVel.x += THREE.MathUtils.clamp(spec.preferredVelocity.x * 0.08, -0.6, 0.6);
-    linVel.z += THREE.MathUtils.clamp(spec.preferredVelocity.z * 0.08, -0.4, 1.2);
+    linVel.x += THREE.MathUtils.clamp(spec.preferredVelocity.x * 0.08, -0.4, 1.2);
+    linVel.z += THREE.MathUtils.clamp(spec.preferredVelocity.z * 0.08, -0.6, 0.6);
   }
   return { pos, linVel, angVel: randomEntrySpin(spec), entryDelaySec: GARDEN_HOP_SEC + indexInBatch * GARDEN_STAGGER_SEC };
 }
 
+const flow = { dx: 0, dz: 0, k: 0, speed: 1, grip: 1 };
+
 export const GARDEN_PHYSICS: StagePhysics = {
   gravityY: -25.0,
-  maxSimSteps: 1800, // 15 s: 30 dice go in over 3 s, run down the creek (~3 s) and settle in the basket
+  maxSimSteps: 1560, // 13 s: 30 dice go in over 1.7 s, ride the stream down five terraces (~4 s) and settle
   buildColliders: buildGardenColliders,
   entryKinematics: gardenEntryKinematics,
 
   clampStartPosition(pos) {
-    pos.y = Math.max(pos.y, L.topY + 0.8);
+    pos.y = Math.max(pos.y, HEAD_Y + 0.8);
+  },
+
+  /** The stream's current: it draws a die in the water towards the water's own speed and direction. */
+  accelerationAt(pos, vel, _t, out) {
+    if (!flowAt(pos.x, pos.z, flow)) return false;
+    if (pos.y > bedY(flow.k, pos.x) + WATER_REACH) return false;
+    const v = L.currentSpeed * flow.speed;
+    const g = L.currentGrip * flow.grip;
+    out.set(g * (flow.dx * v - vel.x), 0, g * (flow.dz * v - vel.z));
+    return true;
   },
 
   classifySurface(x, y, z): CollisionImpactEvent['surface'] {
-    if (z < L.zMouth) return y > slopeY(z) + 0.6 ? 'stone' : 'soft';
+    const k = terraceAt(z);
+    if (k >= 0) return y > bedY(k, x) + 0.7 ? 'stone' : 'soft';
     if (!isInsideBasket(x, z, 0.7)) return 'soft';
     return y < 0.78 ? 'soft' : 'die';
   },
