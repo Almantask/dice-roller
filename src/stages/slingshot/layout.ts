@@ -2,54 +2,88 @@ import * as THREE from 'three';
 import type { LaunchShot } from '../stageTypes';
 
 /**
- * Geometry of Laidynė, the oak slingshot: a Y-shaped fork stands at the near end (+z) of a sandy
- * walled field with a hanging linen backstop at its far end (-z). The leather pouch holds the dice
- * between the fork's two rubber bands. Private to the slingshot stage.
+ * Geometry of Laidynė, the oak slingshot: a Y-shaped fork on a swivel stands in the middle of a
+ * round sandy yard ringed by linen curtains. The leather pouch holds the dice between the fork's two
+ * rubber bands; it can be pulled out in any direction, the fork swings round to face away from it,
+ * and the dice fly the opposite way. Private to the slingshot stage.
  */
 export const SLING_LAYOUT = {
-  forkZ: 6.0,
+  /** The fork's swivel stands at the yard's centre (x = z = 0). */
   forkJointY: 1.7,
   forkTipY: 4.1,
   /** The fork is wider than the pouch, so the pouch can be seen hanging between its tips. */
   forkHalfX: 2.6,
 
-  /** The pouch's floor centre at rest, hanging just behind the fork. */
+  /** The pouch's floor centre at rest, hanging just behind the fork (aim 0: behind is +z). */
   pouchRestX: 0,
   pouchRestY: 3.3,
-  pouchRestZ: 6.9,
-  /** Furthest the pouch can be pulled back (world units towards the thrower): the rubber bands stretch a long way. */
+  pouchRestZ: 0.9,
+  /** Furthest the pouch can be pulled back (world units away from the fork): the rubber bands stretch a long way. */
   maxPull: 16,
-  /** How far past the fork line the pouch whips forward when it lets go. */
+  /** How far past its rest point the pouch whips forward when it lets go. */
   overshoot: 0.5,
-  /** Aim limit either side of straight down the field. */
-  maxAimRad: THREE.MathUtils.degToRad(12),
 
-  // The sandy field (floor y = 0)
-  fieldHalfX: 8.0,
-  fieldZBack: -24.0,
-  fieldZFront: 3.8,
-  fenceH: 0.9,
-  backstopH: 6.0,
+  // The round sandy yard (floor y = 0), ringed by curtains: the pouch drawn fully stays inside it
+  yardRadius: 19.5,
+  curtainH: 3.0,
+  /**
+   * The sand banks gently up towards the curtains: a hard shot runs up it and back, so a full pouch
+   * spreads out instead of piling against the linen. Gentle enough that a die can rest on it flat.
+   */
+  bankWidth: 4.5,
+  bankH: 0.62,
+  /** The swivel's stone footing and the oak stem: dice that drop short land round them. */
+  stoneRadius: 1.15,
+  stoneH: 0.75,
+  stemRadius: 0.42,
 } as const;
 
 const L = SLING_LAYOUT;
 
 export const POUCH_REST = new THREE.Vector3(L.pouchRestX, L.pouchRestY, L.pouchRestZ);
-export const FIELD_CENTER_Z = (L.fieldZBack + L.fieldZFront) * 0.5;
-export const FIELD_HALF_Z = (L.fieldZFront - L.fieldZBack) * 0.5;
 /** Pull (world units on the drag plane) that draws the sling fully: a little more than the pouch moves, so it follows the finger. */
 export const FULL_DRAW_DRAG = L.maxPull * 1.25;
 
-/** How fast a shot of `power` leaves the pouch (before the crypto jitter), and how steeply. */
+/**
+ * How fast a shot of `power` leaves the pouch (before the crypto jitter), and how steeply: a short
+ * draw lobs the dice a few paces, a full draw sends them skimming flat across the whole yard into
+ * the curtain on the far side.
+ */
 export function launchSpeed(power: number): number {
-  return THREE.MathUtils.lerp(8.5, 21.5, THREE.MathUtils.clamp(power, 0, 1));
+  return THREE.MathUtils.lerp(5, 18.5, THREE.MathUtils.clamp(power, 0, 1));
 }
 export function launchElevation(power: number): number {
-  return THREE.MathUtils.lerp(0.5, 0.32, THREE.MathUtils.clamp(power, 0, 1));
+  return THREE.MathUtils.lerp(0.5, 0.22, THREE.MathUtils.clamp(power, 0, 1));
 }
 
-export function isInsideField(x: number, z: number, margin = 0): boolean {
-  return Math.abs(x) <= L.fieldHalfX - margin && z >= L.fieldZBack + margin && z <= L.fieldZFront - margin;
+/** Radius where the sand starts to bank up towards the curtains. */
+export const BANK_START = L.yardRadius - L.bankWidth;
+
+/** Height of the sand `r` from the yard's centre (flat, then banking up to the curtains). */
+export function sandHeightAt(r: number): number {
+  return Math.max(0, r - BANK_START) * (L.bankH / L.bankWidth);
+}
+
+/** Whether (x, z) is on the yard's sand (shrunk by `margin` from the curtains) and off the swivel's stone footing. */
+export function isOnSand(x: number, z: number, margin = 0): boolean {
+  const r = Math.hypot(x, z);
+  return r <= L.yardRadius - margin && r >= L.stoneRadius;
+}
+
+/**
+ * Aim and power of a drag on the pouch from `start` to `current` (on the drag plane): the pouch
+ * follows the finger, the fork turns to face away from it, and the further it is from the fork the
+ * harder the shot. Near the fork the pull is slack and the aim leans towards straight ahead.
+ */
+export function aimAndPowerFromDrag(start: THREE.Vector3, current: THREE.Vector3): { aim: number; power: number } {
+  const x = L.pouchRestX + current.x - start.x;
+  const z = L.pouchRestZ + current.z - start.z;
+  const dist = Math.hypot(x, z);
+  const restDist = Math.hypot(L.pouchRestX, L.pouchRestZ);
+  return {
+    aim: Math.atan2(x, z),
+    power: THREE.MathUtils.clamp((dist - restDist) / FULL_DRAW_DRAG, 0, 1),
+  };
 }
 
 /** Slot `i` of `n` dice heaped in the pouch (relative to the world at rest; zero allocation). */
@@ -134,20 +168,20 @@ export function pullAt(tSec: number, shot: LaunchShot): number {
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 /**
- * The pouch's pose (relative to rest) pulled back by `pull` and aimed by `aimRad`. Drawn back, it
- * sags a little under the dice, never more than a unit, so even a full draw stays well clear of the
- * ground; whipped forward past the fork it keeps its height.
+ * The pouch's pose pulled back by `pull` and aimed by `aimRad`: its rest point swung round the fork's
+ * swivel by the aim, then drawn straight out from the fork. Drawn back, it sags a little under the
+ * dice, never more than a unit, so even a full draw stays well clear of the ground; whipped forward
+ * past its rest point it keeps its height.
  */
 export function pouchPoseInto(pull: number, aimRad: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
-  outPos.set(
-    L.pouchRestX + Math.sin(aimRad) * pull,
-    L.pouchRestY - (1 - Math.exp(-Math.max(0, pull) / 3)),
-    L.pouchRestZ + Math.cos(aimRad) * pull
-  );
+  const out = L.pouchRestZ + pull;
+  const s = Math.sin(aimRad);
+  const c = Math.cos(aimRad);
+  outPos.set(L.pouchRestX * c + s * out, L.pouchRestY - (1 - Math.exp(-Math.max(0, pull) / 3)), -L.pouchRestX * s + c * out);
   outQuat.setFromAxisAngle(Y_AXIS, aimRad);
 }
 
-/** Unit direction a shot aimed by `aimRad` flies in (horizontal; +aim is to the left). */
+/** Unit direction a shot aimed by `aimRad` flies in (horizontal; +aim is to the left, ±π straight back). */
 export function shotDirInto(aimRad: number, out: THREE.Vector3): THREE.Vector3 {
   return out.set(-Math.sin(aimRad), 0, -Math.cos(aimRad));
 }

@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import type { RollingStage, StageLauncher, StagingArea } from '../stageTypes';
 import {
-  FIELD_CENTER_Z,
-  FIELD_HALF_Z,
-  FULL_DRAW_DRAG,
   POUCH_REST,
   SLING_LAYOUT as L,
+  aimAndPowerFromDrag,
   pouchPoseInto,
   pouchSlotInto,
   pullAt,
@@ -31,16 +29,9 @@ const SLING_LAUNCHER: StageLauncher = {
   minPower: 0.12,
   grabCenter: GRAB_CENTER,
   grabRadius: 2.1,
-  // Pull the pouch back towards yourself; pulling it to one side aims the other way
-  powerFromDrag(start, current) {
-    const back = Math.max(0, current.z - start.z);
-    const sideways = Math.abs(current.x - start.x) * 0.5;
-    return THREE.MathUtils.clamp(Math.hypot(back, sideways) / FULL_DRAW_DRAG, 0, 1);
-  },
-  aimFromDrag(start, current) {
-    const back = Math.max(0.6, current.z - start.z);
-    return THREE.MathUtils.clamp(Math.atan2(current.x - start.x, back), -L.maxAimRad, L.maxAimRad);
-  },
+  // Pull the pouch out any way round the fork: the fork swings to face away and the dice fly the other way
+  powerFromDrag: (start, current) => aimAndPowerFromDrag(start, current).power,
+  aimFromDrag: (start, current) => aimAndPowerFromDrag(start, current).aim,
   drawTicks: 8,
   thumpOffsetSec: 0,
   thumpSurface: 'leather',
@@ -65,26 +56,30 @@ const POUCH_STAGING: StagingArea = {
   },
 };
 
-/** An oak slingshot: pull the leather pouch of dice back, aim a little, let go, and the dice skim down a sandy field. */
+/** An oak slingshot on a swivel: pull the pouch of dice out any way, let go, and they skim across a round sandy yard. */
 export const SLINGSHOT_STAGE: RollingStage = {
   id: 'slingshot',
   name: 'Slingshot',
   balticName: 'Laidynė',
-  description: 'Pull back the leather pouch of an oak slingshot, aim a little and let go: the dice whip down a sandy field into a linen backstop.',
+  description: 'Pull the leather pouch of an oak slingshot out any way you like and let go: the fork swings round and the dice whip across a round sandy yard into its linen curtains.',
   iconSvg:
     '<path d="M12 21v-8" /><path d="M12 13L7 5M12 13l5-8" /><path d="M7 5l5 9 5-9" /><circle cx="12" cy="15.5" r="1.6" />',
 
   physics: SLING_PHYSICS,
   staging: POUCH_STAGING,
 
-  restRegion: { centerX: 0, centerZ: FIELD_CENTER_Z, halfWidth: L.fieldHalfX, halfDepth: FIELD_HALF_Z, floorY: 0 },
+  restRegion: { centerX: 0, centerZ: 0, halfWidth: L.yardRadius, halfDepth: L.yardRadius, floorY: 0 },
 
   input: {
     isPourTarget: () => false,
     isOverStaging: (p) => Math.hypot(p.x - POUCH_REST.x, p.z - POUCH_REST.z) < 2.0,
     clampGrabPosition(p) {
-      p.x = THREE.MathUtils.clamp(p.x, -L.fieldHalfX + 0.8, L.fieldHalfX - 0.8);
-      p.z = THREE.MathUtils.clamp(p.z, L.fieldZBack + 0.8, POUCH_REST.z);
+      const r = Math.hypot(p.x, p.z);
+      const maxR = L.yardRadius - 1.2;
+      if (r > maxR) {
+        p.x *= maxR / r;
+        p.z *= maxR / r;
+      }
     },
     grabHeight: 1.8,
   },
