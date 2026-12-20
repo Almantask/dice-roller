@@ -1,0 +1,32 @@
+import { it } from 'vitest';
+import { writeFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { simulateFairRollBatch } from '../../src/physics/fairPhysicsEngine';
+import { initRapier } from '../../src/physics/rapierWorld';
+import { getStage, STAGES } from '../../src/stages/registry';
+
+const KINDS = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20'] as const;
+const stage = STAGES.find((s) => s.id === (process.env.STAGE_ID ?? 'kraken')) ?? getStage(null);
+const lines: string[] = [];
+it('trial', async () => {
+  await initRapier();
+  for (const [n, rounds] of [[30, 8], [10, 4], [1, 4]] as const) {
+    let retried = 0;
+    const att: number[] = [];
+    const dur: string[] = [];
+    for (let round = 0; round < rounds; round++) {
+      const specs = Array.from({ length: n }, (_, i) => ({
+        id: `t-${i}`,
+        kind: KINDS[i % 6]!,
+        startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+        startVisualQuat: new THREE.Quaternion(),
+      }));
+      const b = simulateFairRollBatch(specs, [], stage.physics);
+      att.push(b.attempts);
+      dur.push(b.durationSec.toFixed(1));
+      if (b.attempts > 1) retried++;
+    }
+    lines.push(`${stage.id} n=${n}: retried ${retried}/${rounds} attempts=[${att.join(',')}] dur=[${dur.join(',')}]`);
+  }
+  writeFileSync(`tests/tmp/trial-${stage.id}.log`, lines.join('\n'));
+}, 900_000);
