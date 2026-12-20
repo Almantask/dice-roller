@@ -11,6 +11,7 @@ import { KRAKEN_STAGE } from './kraken';
 import { GRAVITY_SLINGSHOT_STAGE } from './gravitySlingshot';
 import { UNLIT_ROOM_STAGE } from './unlitRoom';
 import { CHAIN_REACTION_STAGE } from './chainReaction';
+import { CANNON_STAGE } from './cannon';
 import type { RollingStage } from './stageTypes';
 
 /** Every rolling stage (also used to name stages in old roll history records). */
@@ -28,6 +29,7 @@ export const STAGES: readonly RollingStage[] = [
   GRAVITY_SLINGSHOT_STAGE,
   UNLIT_ROOM_STAGE,
   CHAIN_REACTION_STAGE,
+  CANNON_STAGE,
 ];
 
 /** The phone app offers every stage but the rolling bowl. */
@@ -43,6 +45,7 @@ const NATIVE_STAGES: readonly RollingStage[] = [
   GRAVITY_SLINGSHOT_STAGE,
   UNLIT_ROOM_STAGE,
   CHAIN_REACTION_STAGE,
+  CANNON_STAGE,
 ];
 
 /** True inside the Capacitor Android/iOS shell (not in a browser). */

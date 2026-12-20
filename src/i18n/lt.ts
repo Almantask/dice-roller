@@ -65,6 +65,9 @@ export const LT: Messages = {
   'pinball.bannerTouch': 'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte',
   'pinball.bannerMouse':
     'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
+  'cannon.bannerTouch': 'Patranka — palieskite patranką, patraukite ją atgal, kad pakeltumėte vamzdį, į šoną – nusitaikyti, ir paleiskite, kad uždegtumėte dagtį',
+  'cannon.bannerMouse':
+    'Patranka — nutempkite patranką atgal, kad pakeltumėte vamzdį, į šoną – nusitaikyti, ir paleiskite, kad uždegtumėte dagtį · Tarpas iššauna vidutiniu šūviu',
 
   'history.title': 'METIMŲ METRAŠTIS',
   'common.close': 'Uždaryti',
@@ -229,4 +232,6 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
     'Įmeskite kauliukus pro tamsaus kambario stogą, kuriame klaidžioja trauka: jie krenta ant dešinės sienos, pakyla iki lubų ir nukrenta ant galinės sienos pro lėtai besisukančias lentas, kol apačia vėl tampa apačia ir jie nurimsta ant grindų.',
   'chain-reaction':
     'Paleiskite mechanizmą: žalvarinis rutulys nurieda bėgeliu, palenkia sūpuokles, nuverčia domino eilę ir užkabina svirtį, kuri atveria piltuvo dugną, o bėganti juosta nuneša kauliukus į vėduoklės pavidalo latakus ir ant gelumbės.',
+  cannon:
+    'Užtaisykite kauliukus į geležinės bombardos žiotis, patraukite ją atgal, kad pakeltumėte ir stipriau užtaisytumėte, pasukite nusitaikyti ir paleiskite: dagtis sušnypščia, patranka trenkia, o kauliukai lanku nuskrieja į aptvertą kiemą.',
 };

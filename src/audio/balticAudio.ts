@@ -125,6 +125,10 @@ export class BalticAudioEngine {
 
   public playImpact(event: CollisionImpactEvent, skin: DiceMaterialSkin): void {
     if (this.muted || !this.ctx || !this.noiseBuffer || this.ctx.state !== 'running') return;
+    if (event.surface === 'cannon') {
+      this.playCannonBoom(event.x);
+      return;
+    }
 
     if (isPinballElementSurface(event.surface)) {
       this.playPinballElement(event, event.surface);
@@ -302,5 +306,86 @@ export class BalticAudioEngine {
       longest = Math.max(longest, tone.decay);
     }
     setTimeout(() => panner.disconnect(), (longest + 0.1) * 1000);
+  }
+
+  /** Long, decaying noise for the bombard's blast (made once, on the first shot). */
+  private boomNoiseBuffer: AudioBuffer | null = null;
+
+  /**
+   * The bombard fires: a deep thump that drops in pitch, a low rumbling roar of filtered noise and
+   * a short crack on top, rolling away over about a second and a half.
+   */
+  private playCannonBoom(x: number): void {
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+    if (!this.boomNoiseBuffer) {
+      const length = Math.floor(ctx.sampleRate * 1.8);
+      const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let brown = 0;
+      for (let i = 0; i < length; i++) {
+        // Brownish noise: a rumble rather than a hiss
+        brown = (brown + (Math.random() * 2 - 1) * 0.12) * 0.985;
+        data[i] = brown * 3.2;
+      }
+      this.boomNoiseBuffer = buf;
+    }
+
+    const out = ctx.createGain();
+    out.gain.value = 0.9;
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-0.6, Math.min(0.6, x / 30));
+    out.connect(panner);
+    panner.connect(ctx.destination);
+
+    // 1. The thump: a sine dropping from 120 Hz to 32 Hz
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(120, now);
+    thump.frequency.exponentialRampToValueAtTime(32, now + 0.5);
+    const thumpGain = ctx.createGain();
+    thumpGain.gain.setValueAtTime(0.0001, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.85, now + 0.012);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.9);
+    thump.connect(thumpGain);
+    thumpGain.connect(out);
+    thump.start(now);
+    thump.stop(now + 0.95);
+
+    // 2. The roar: low-passed rumble whose filter closes as it rolls away
+    const roar = ctx.createBufferSource();
+    roar.buffer = this.boomNoiseBuffer;
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.setValueAtTime(1400, now);
+    lowpass.frequency.exponentialRampToValueAtTime(160, now + 1.4);
+    lowpass.Q.value = 0.7;
+    const roarGain = ctx.createGain();
+    roarGain.gain.setValueAtTime(0.0001, now);
+    roarGain.gain.exponentialRampToValueAtTime(0.7, now + 0.02);
+    roarGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.7);
+    roar.connect(lowpass);
+    lowpass.connect(roarGain);
+    roarGain.connect(out);
+    roar.start(now);
+    roar.stop(now + 1.75);
+
+    // 3. The crack: a burst of bright noise at the very start
+    const crack = ctx.createBufferSource();
+    crack.buffer = this.noiseBuffer;
+    const highpass = ctx.createBiquadFilter();
+    highpass.type = 'highpass';
+    highpass.frequency.value = 900;
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(0.45, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
+    crack.connect(highpass);
+    highpass.connect(crackGain);
+    crackGain.connect(out);
+    crack.start(now);
+
+    roar.onended = () => {
+      panner.disconnect();
+    };
   }
 }

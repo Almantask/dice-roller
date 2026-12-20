@@ -57,6 +57,8 @@ export const EN = {
   'slingshot.bannerMouse': 'Slingshot — Pull the leather pouch back, drag sideways to aim, and let go · Space fires a medium shot',
   'pinball.bannerTouch': 'Pinball — Pull the brass plunger back to choose your strength and let go to launch',
   'pinball.bannerMouse': 'Pinball — Pull the brass plunger back to set your strength and let go to launch · Space fires a medium shot',
+  'cannon.bannerTouch': 'Cannon — Touch the bombard, drag it back to raise it, sideways to aim, and let go to light the fuse',
+  'cannon.bannerMouse': 'Cannon — Grab the bombard, drag it back to raise it, sideways to aim, and let go to light the fuse · Space fires a medium shot',
 
   'history.title': 'METIMŲ METRAŠTIS · Roll History',
   'common.close': 'Close',
