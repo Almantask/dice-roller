@@ -1,88 +1,204 @@
 import * as THREE from 'three';
 
 /**
- * Geometry of Daržų Takelis, the harvest garden path: a grassy slope running down towards the
- * camera (+z), with a creek winding down it between stone banks into a wicker harvest basket at
- * its foot. The creek bed is the slope itself (one smooth plane, so a die never catches on a seam);
- * only the banks wind. Dice wait in a seed tray on the hilltop. Private to the stage.
+ * Geometry of Daržų Takelis, the harvest garden path: a terraced garden hillside running down
+ * towards the camera (+z). A stream winds back and forth across the whole hillside, one terrace
+ * per run: it rises in a spring on the hilltop, runs right along the first terrace, swings round a
+ * bend and drops over a little waterfall onto the next terrace down, runs back left, and so on down
+ * five terraces, until it pours over the stone ledge at the hill's foot into a wicker harvest basket.
+ *
+ * Each terrace's stream bed is one gently tilted plane (no seams for a die to catch on), and a
+ * downstream current carries the dice along it. Private to the stage.
  */
 export const GARDEN_LAYOUT = {
-  /**
-   * The slope: from the creek's head (zTop, topY) down to its mouth (zMouth, mouthY), where it
-   * pours over a stone ledge into the basket standing on the ground (y = 0) in front.
-   */
-  zTop: -14.5,
-  topY: 8.1,
-  zMouth: 3.0,
-  mouthY: 1.8,
+  /** Stream width, and the width of the strip of garden between two terraces' streams. */
+  streamW: 2.7,
+  stripW: 1.3,
+  /** Centre line of the first (top) terrace's stream; each terrace below is `stripW + streamW` nearer. */
+  row1Z: -14.35,
+  /** The stream runs straight between bends centred at x = ±bendX. */
+  bendX: 3.1,
+  /** Each terrace's bed falls this much along it, in the direction the water flows. */
+  bedSlope: 0.03,
+  /** Height of the waterfall in each bend, from one terrace's bed down to the next. */
+  fallH: 1.3,
+  /** Bed height of the last terrace where it pours over the ledge into the basket (floor y = 0). */
+  mouthY: 1.75,
+  /** The stone banks stand this high above the bed; the terrace lawns are at that height. */
+  bankH: 0.5,
+  /** Thickness of the stone ledge between the last terrace and the basket. */
+  ledgeT: 0.4,
+  /** The spring: the stream's head end wall, and where the dice are dropped in. */
+  headEndX: -3.4,
+  headX: -1.2,
+
   lawnHalfX: 7.0,
 
-  /** The creek winds side to side, never more than about 35° off straight downhill. */
-  creekAmp: 1.3,
-  creekHalfX: 2.0,
-
-  // The wicker harvest basket (floor y = 0)
+  // The wicker harvest basket (floor y = 0); its back is the ledge's front face
   basketHalfX: 6.0,
   basketFrontZ: 10.4,
   basketWallH: 0.95,
 
-  // Seed tray on the hilltop behind the creek's head
-  trayZ: -17.4,
+  // Seed tray on the hilltop behind the spring
+  trayX: -1.2,
+  trayZ: -17.45,
   trayCols: 6,
   trayRows: 5,
   trayStep: 0.95,
-  trayTopY: 8.9,
 
-  /** The wooden footbridge across the creek. */
-  bridgeZ: -5.0,
+  /** Speed (units/s) the current carries a die at, and how quickly it takes a die along. */
+  currentSpeed: 19,
+  currentGrip: 4.5,
 } as const;
 
 const L = GARDEN_LAYOUT;
-const SLOPE = (L.topY - L.mouthY) / (L.zMouth - L.zTop);
-const CREEK_K = (3 * Math.PI) / (L.zMouth - L.zTop);
+export const TERRACES = 5;
+const ROW_STEP = L.streamW + L.stripW;
+const HALF_W = L.streamW * 0.5;
+/** Radius of a strip's rounded end (the inside of a bend) and of a bend's outer bank. */
+export const NOSE_R = L.stripW * 0.5;
+export const BEND_OUTER_R = NOSE_R + L.streamW;
+/** Furthest the stream reaches to either side. */
+export const COURSE_HALF_X = L.bendX + BEND_OUTER_R;
 
-export const GARDEN_SLOPE_RAD = Math.atan(SLOPE);
-export const BASKET_CZ = (L.zMouth + L.basketFrontZ) * 0.5;
-export const BASKET_HALF_Z = (L.basketFrontZ - L.zMouth) * 0.5;
-
-/** Height of the slope's plane at `z` (it runs on past the creek's head and mouth). */
-export function slopeY(z: number): number {
-  return L.mouthY + (L.zMouth - z) * SLOPE;
+/** Which way terrace `k` (0 = top) flows along x: +1 to the right, -1 to the left. */
+export function terraceDir(k: number): number {
+  return k % 2 === 0 ? 1 : -1;
 }
 
-/** Height of the grassy slope (and the creek bed) at `z`; flat on the hilltop, the ground in front. */
-export function lawnY(z: number): number {
-  if (z <= L.zTop) return L.topY;
-  if (z >= L.zMouth) return 0;
-  return slopeY(z);
+/** Centre line z of terrace `k`'s stream. */
+export function rowZ(k: number): number {
+  return L.row1Z + k * ROW_STEP;
 }
 
-/** The creek's centreline at `z`: zero at its head and at its mouth. */
-export function creekX(z: number): number {
-  return L.creekAmp * Math.sin(CREEK_K * (z - L.zMouth));
+/** The waterfall line of the bend below terrace `k` (k = 0..3): the middle of the strip in front of it. */
+export function lipZ(k: number): number {
+  return rowZ(k) + HALF_W + NOSE_R;
 }
+
+/** Centre x of the bend that ends terrace `k` (k = 0..3). */
+export function bendCX(k: number): number {
+  return terraceDir(k) * L.bendX;
+}
+
+/** The last terrace's front bank line. */
+export const LAST_BANK_Z = rowZ(TERRACES - 1) + HALF_W;
+/** The ledge's front face: the basket's back. */
+export const LEDGE_FRONT_Z = LAST_BANK_Z + L.ledgeT;
+/**
+ * The last terrace pours over a broad weir in the ledge, from WEIR_X0 to its end wall at WEIR_X1,
+ * so the dice spill into the basket along its width rather than all in one place.
+ */
+export const WEIR_X0 = -3.0;
+export const WEIR_X1 = 3.0;
+/** The current slows on the last terrace, so the dice spill gently. */
+const WEIR_SPEED = 0.45;
+/** ...and takes a firmer hold, so the dice leave it without much sideways speed. */
+const WEIR_GRIP = 1.8;
+
+/** Bed height of terrace `k` at its centre (x = 0). */
+const BED_C: number[] = (() => {
+  const c = new Array<number>(TERRACES);
+  c[TERRACES - 1] = L.mouthY;
+  for (let k = TERRACES - 2; k >= 0; k--) c[k] = c[k + 1]! + L.fallH + 2 * L.bedSlope * L.bendX;
+  return c;
+})();
+
+/** Bed height of terrace `k` at `x`: it falls gently the way its water flows. */
+export function bedY(k: number, x: number): number {
+  return BED_C[k]! - L.bedSlope * terraceDir(k) * x;
+}
+
+/** Height of terrace `k`'s lawn (the top of its stream's banks) at `x`. */
+export function rimY(k: number, x: number): number {
+  return bedY(k, x) + L.bankH;
+}
+
+/** The spring's bed height, where the dice drop in. */
+export const HEAD_Y = bedY(0, L.headX);
+
+/** Terrace whose bed is under (x, z), or -1 past the ledge. Bed k reaches from lip k-1 to lip k. */
+export function terraceAt(z: number): number {
+  if (z >= LEDGE_FRONT_Z) return -1;
+  for (let k = 0; k < TERRACES - 1; k++) if (z < lipZ(k)) return k;
+  return TERRACES - 1;
+}
+
+export const BASKET_BACK_Z = LEDGE_FRONT_Z;
+export const BASKET_CZ = (BASKET_BACK_Z + L.basketFrontZ) * 0.5;
+export const BASKET_HALF_Z = (L.basketFrontZ - BASKET_BACK_Z) * 0.5;
 
 export function isInsideBasket(x: number, z: number, margin = 0): boolean {
-  return Math.abs(x) <= L.basketHalfX - margin && z >= L.zMouth + margin && z <= L.basketFrontZ - margin;
+  return Math.abs(x) <= L.basketHalfX - margin && z >= BASKET_BACK_Z + margin && z <= L.basketFrontZ - margin;
+}
+
+/** Straight run of terrace `k`: x from `x0` to `x1` (x0 < x1). */
+export function straightRun(k: number): { x0: number; x1: number } {
+  if (k === 0) return { x0: L.headEndX, x1: L.bendX };
+  if (k === TERRACES - 1) return { x0: -L.bendX, x1: WEIR_X1 };
+  return { x0: -L.bendX, x1: L.bendX };
+}
+
+/**
+ * The current at (x, z): the direction (unit, horizontal) the water flows, and the terrace whose
+ * bed is below. Straight runs flow along x; bends swing round their centre; along the last terrace the
+ * water turns over the weir towards the basket. `speed` and `grip` scale the current's speed and hold. Returns false outside the stream (over the basket, or off the course).
+ */
+export function flowAt(x: number, z: number, out: { dx: number; dz: number; k: number; speed: number; grip: number }): boolean {
+  const k = terraceAt(z);
+  if (k < 0) return false;
+  // In a bend: beyond its strip's rounded end, between lip k-1 (above it) and the next row
+  for (let b = 0; b < TERRACES - 1; b++) {
+    const cx = bendCX(b);
+    const cz = lipZ(b);
+    const dir = terraceDir(b);
+    if ((x - cx) * dir < 0) continue;
+    const rx = x - cx;
+    const rz = z - cz;
+    if (Math.abs(rz) > BEND_OUTER_R + 0.6) continue;
+    const r = Math.hypot(rx, rz);
+    if (r < 1e-3) return false;
+    // Right bends (dir +1) turn +x → +z → -x; left bends mirror that
+    out.dx = (-rz / r) * dir;
+    out.dz = (rx / r) * dir;
+    out.k = z < cz ? b : b + 1;
+    out.speed = 1;
+    out.grip = 1;
+    return true;
+  }
+  out.k = k;
+  out.speed = 1;
+  out.grip = 1;
+  if (k === TERRACES - 1) {
+    // The weir: along it the water fans out over the lip, swinging back left towards its end, so
+    // the dice spill over all of it and spread across the basket
+    out.speed = WEIR_SPEED;
+    const u = THREE.MathUtils.clamp((x - WEIR_X0) / 5.5, 0, 1);
+    out.grip = WEIR_GRIP;
+    out.dx = THREE.MathUtils.lerp(0.5, -1.4, u);
+    out.dz = THREE.MathUtils.lerp(0.22, 0.9, u);
+    return true;
+  }
+  out.dx = terraceDir(k);
+  out.dz = 0;
+  return true;
 }
 
 export const GARDEN_CAPACITY = L.trayCols * L.trayRows;
+export const TRAY_TOP_Y = rimY(0, L.trayX) + 0.6;
 
-/** Slot `i` in the seed tray: front row (nearest the creek) first. */
+/** Slot `i` in the seed tray: front row (nearest the spring) first. */
 export function traySlotInto(i: number, _n: number, out: THREE.Vector3): THREE.Vector3 {
   const col = i % L.trayCols;
   const row = Math.floor(i / L.trayCols) % L.trayRows;
-  return out.set((col - (L.trayCols - 1) * 0.5) * L.trayStep, L.trayTopY + 0.42, L.trayZ + (1 - row) * L.trayStep);
+  return out.set(L.trayX + (col - (L.trayCols - 1) * 0.5) * L.trayStep, TRAY_TOP_Y + 0.42, L.trayZ + (1 - row) * L.trayStep);
 }
 
-/** The creek's head, where every die is dropped in. */
-export const CREEK_HEAD = new THREE.Vector3(0, L.topY, L.zTop + 0.9);
+/** The spring at the stream's head, where every die is dropped in. */
+export const CREEK_HEAD = new THREE.Vector3(L.headX, HEAD_Y, rowZ(0));
 
 export const GARDEN_HOP_SEC = 0.4;
-export const GARDEN_STAGGER_SEC = 0.1;
-/** The dice drop into the spring in three lanes, in turn, so no two land on top of each other. */
+export const GARDEN_STAGGER_SEC = 0.035;
+/** The dice drop into the spring in three lanes along the stream, in turn. */
 export const GARDEN_LANES = 3;
-export const GARDEN_LANE_STEP = 1.2;
-
-/** Mossy stones in the creek bed: low and round, the dice bump over them. */
-export const CREEK_STONES: { z: number; dx: number; r: number; rise: number }[] = [];
+export const GARDEN_LANE_STEP = 1.25;
