@@ -59,19 +59,32 @@ function mapTexture(): THREE.CanvasTexture {
     figure([[0, 0], [1, 0.2], [2, 0.1], [3, 0.4], [3.3, 1.3], [4.4, 1.5], [4.6, 0.6], [3, 0.4]], w * 0.52, h * 0.1, 34);
     figure([[0, 0], [0.8, 0.9], [1.9, 1.1], [2.6, 2.2]], w * 0.08, h * 0.42, 36);
     figure([[0, 0], [0.6, -1], [1.4, -0.4], [2.2, -1.3], [2.9, -0.5]], w * 0.6, h * 0.72, 34);
-    // Orbit rings round each sky body, dashed gold
-    ctx.setLineDash([8, 7]);
+    // Each sky body's pull: a faint gold disc out to its reach, ringed where it catches the dice,
+    // and the dashed band its orbits run in (brighter for a stronger body)
     for (const b of SKY_BODIES) {
       const [cx, cy] = toPx(b.x, b.z);
-      for (const [k, extra] of [0.8, 1.9, 3.1].entries()) {
-        ctx.strokeStyle = `rgba(222, 178, 90, ${0.55 - k * 0.14})`;
-        ctx.lineWidth = 2 - k * 0.4;
+      const glow = ctx.createRadialGradient(cx, cy, b.r * PX, cx, cy, b.reach * PX);
+      glow.addColorStop(0, `rgba(222, 178, 90, ${0.1 + 0.12 * b.strength})`);
+      glow.addColorStop(1, 'rgba(222, 178, 90, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, b.reach * PX, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(232, 190, 104, ${0.3 + 0.35 * b.strength})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, b.reach * PX, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([8, 7]);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = `rgba(222, 178, 90, ${0.25 + 0.3 * b.strength})`;
+      for (const rr of [b.orbitMin, b.orbitMax]) {
         ctx.beginPath();
-        ctx.arc(cx, cy, (b.r + extra) * PX, 0, Math.PI * 2);
+        ctx.arc(cx, cy, rr * PX, 0, Math.PI * 2);
         ctx.stroke();
       }
+      ctx.setLineDash([]);
     }
-    ctx.setLineDash([]);
     // The launch lane from the sled: a fan of fine gold lines
     const [sx, sy] = toPx(0, L.sledRestZ - 2.4);
     ctx.strokeStyle = 'rgba(222, 178, 90, 0.28)';
@@ -92,12 +105,10 @@ function mapTexture(): THREE.CanvasTexture {
   });
 }
 
-/** The landing pad: plum velvet with a gold Saulutė (sun sign), and the dark glide strip at its front. */
+/** The landing pad: plum velvet with a gold Saulutė (sun sign) in the middle. */
 function padTexture(): THREE.CanvasTexture {
   const w = Math.round(L.halfX * 2 * PX);
   const h = Math.round(PAD_HALF_Z * 2 * PX);
-  // Canvas y grows towards +z: its bottom rows are the pad's front (the glide strip)
-  const glideTop = h - (L.padFrontZ - L.glideEndZ) * PX;
   return canvasTexture(w, h, (ctx, rnd) => {
     ctx.fillStyle = '#3b1532';
     ctx.fillRect(0, 0, w, h);
@@ -105,23 +116,10 @@ function padTexture(): THREE.CanvasTexture {
       ctx.fillStyle = rnd() < 0.5 ? 'rgba(255, 200, 230, 0.05)' : 'rgba(0, 0, 0, 0.12)';
       ctx.fillRect(rnd() * w, rnd() * h, 2, 2);
     }
-    // The glide strip: dark lacquer with fine brass inlay lines running down the pad
-    ctx.fillStyle = '#121a30';
-    ctx.fillRect(0, glideTop, w, h - glideTop);
-    ctx.strokeStyle = 'rgba(214, 170, 82, 0.35)';
-    ctx.lineWidth = 1.2;
-    for (let x = PX * 0.5; x < w; x += PX) {
-      ctx.beginPath();
-      ctx.moveTo(x, glideTop);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#c9a052';
-    ctx.fillRect(0, glideTop - 3, w, 6);
     // Saulutė in the middle of the velvet
     const cx = w / 2;
-    const cy = glideTop / 2;
-    const r = Math.min(glideTop * 0.32, 70);
+    const cy = h / 2;
+    const r = Math.min(h * 0.16, 70);
     ctx.strokeStyle = '#d9ad57';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -146,7 +144,7 @@ function padTexture(): THREE.CanvasTexture {
     ctx.fill();
     ctx.strokeStyle = 'rgba(217, 173, 87, 0.7)';
     ctx.lineWidth = 3;
-    ctx.strokeRect(10, 10, w - 20, glideTop - 16);
+    ctx.strokeRect(10, 10, w - 20, h - 20);
   });
 }
 
@@ -170,7 +168,7 @@ const BODY_LOOKS: Record<(typeof SKY_BODIES)[number]['id'], { color: string; emi
 
 /**
  * Builds Žvaigždžių Svaidyklė: the oak star table with its lacquered star map, the three sky
- * bodies glowing over their orbit rings, the rock belt, the ramp down to the velvet landing pad, and
+ * bodies glowing over the rings of their pull, the rock belt, the drop onto the velvet landing pad, and
  * the brass sled on its spring.
  */
 export function starVisuals(initialTheme: ThemeMode = 'dark', initialMode: GraphicsMode = 'visuals'): StageVisuals {
@@ -192,7 +190,7 @@ export function starVisuals(initialTheme: ThemeMode = 'dark', initialMode: Graph
   const arena = new THREE.Group();
   const rnd = seeded(31);
 
-  // The table: an oak body under everything, the map raised on it, the ramp down to the pad
+  // The table: an oak body under everything, the map raised on it, the pad sunk below its far edge
   const tableZ0 = L.padBackZ - 0.9;
   const tableZ1 = L.mapBackZ + 0.6;
   const tableW = L.halfX * 2 + 1.0;
@@ -200,10 +198,7 @@ export function starVisuals(initialTheme: ThemeMode = 'dark', initialMode: Graph
   addMesh(arena, new THREE.BoxGeometry(L.halfX * 2, L.mapY, MAP_HALF_Z * 2), lacquerMat, 0, L.mapY / 2, MAP_CZ);
   const map = addMesh(arena, new THREE.PlaneGeometry(L.halfX * 2, MAP_HALF_Z * 2), mapMat, 0, L.mapY + 0.003, MAP_CZ, { cast: false });
   map.rotation.x = -Math.PI / 2;
-  const rampRun = L.ledgeZ - L.padFrontZ;
-  const ramp = addMesh(arena, new THREE.PlaneGeometry(L.halfX * 2, Math.hypot(rampRun, L.mapY)), lacquerMat, 0, L.mapY / 2 + 0.008, (L.ledgeZ + L.padFrontZ) / 2, { cast: false });
-  ramp.rotation.x = -Math.PI / 2 + Math.atan2(L.mapY, rampRun);
-  // A brass edge where the map tips over onto the ramp
+  // A brass edge where the map drops off onto the pad
   addMesh(arena, new THREE.CylinderGeometry(0.045, 0.045, L.halfX * 2, 8), brassMat, 0, L.mapY - 0.03, L.ledgeZ, { rot: new THREE.Euler(0, 0, Math.PI / 2), cast: false });
   const pad = addMesh(arena, new THREE.PlaneGeometry(L.halfX * 2, PAD_HALF_Z * 2), padMat, 0, 0.003, PAD_CZ, { cast: false });
   pad.rotation.x = -Math.PI / 2;
