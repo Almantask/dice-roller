@@ -36,15 +36,15 @@ import {
 /** Wet stones and pebbles: low grip, so the current slides and tumbles a die along. */
 const CREEK_BED: ColliderOpts = { friction: 0.1, restitution: 0.24, slick: true };
 const BANK: ColliderOpts = { friction: 0.1, restitution: 0.3, slick: true };
-/** The basket's hay mat stops the dice softly; its wicker sides give a little. */
-const HAY: ColliderOpts = { friction: 0.24, restitution: 0.25, slick: true };
+/** The basket's hay mat stops the dice softly without catching them cocked against each other. */
+const HAY: ColliderOpts = { friction: 0.18, restitution: 0.22, slick: true };
 const WICKER: ColliderOpts = { friction: 0.12, restitution: 0.3, slick: true };
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const rot = new THREE.Quaternion();
 
 /** Invisible bank walls reach this high above the upper bed (the stone banks seen are lower). */
-const WALL_ABOVE = 3.0;
+const WALL_ABOVE = 4.2;
 /** The current only takes hold of a die this close above the bed (in the water). */
 const WATER_REACH = 1.15;
 /** Half thickness of the bank walls. */
@@ -131,12 +131,12 @@ function buildGardenColliders(world: RAPIER.World, obstacles: LockedDieObstacle[
 
   // The harvest basket on the ground below the ledge: the ledge's face is its back
   box(world, L.basketHalfX + 1, 0.5, BASKET_HALF_Z + 1, 0, -0.5, BASKET_CZ, HAY);
-  const wallH = 3.0;
+  const wallH = 5.0;
   for (const side of [-1, 1]) {
     box(world, 0.2, wallH, BASKET_HALF_Z + 0.6, side * (L.basketHalfX + 0.2), wallH - 0.3, BASKET_CZ, WICKER);
   }
   box(world, L.basketHalfX + 0.4, wallH, 0.2, 0, wallH - 0.3, L.basketFrontZ + 0.2, WICKER);
-  box(world, L.basketHalfX + 0.4, 0.3, BASKET_HALF_Z + 0.4, 0, 5.4, BASKET_CZ, { friction: 0.2, restitution: 0.2 });
+  box(world, L.basketHalfX + 0.4, 0.3, BASKET_HALF_Z + 0.4, 0, 9.5, BASKET_CZ, { friction: 0.2, restitution: 0.2 });
 
   buildLockedObstacleColliders(world, obstacles);
 }
@@ -149,9 +149,9 @@ function buildGardenColliders(world: RAPIER.World, obstacles: LockedDieObstacle[
 function gardenEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _n: number, attempt: number): EntryKinematics {
   const lane = (indexInBatch % GARDEN_LANES) - (GARDEN_LANES - 1) * 0.5;
   const pos = new THREE.Vector3(
-    L.headX + lane * GARDEN_LANE_STEP + drawCryptoRange(-0.2, 0.2),
-    HEAD_Y + drawCryptoRange(1.0, 1.6),
-    rowZ(0) + drawCryptoRange(-0.45, 0.45)
+    L.headX + 0.35 + lane * GARDEN_LANE_STEP + drawCryptoRange(-0.15, 0.15),
+    HEAD_Y + drawCryptoRange(1.0, 1.5),
+    rowZ(0) + drawCryptoRange(-0.35, 0.35)
   );
   const linVel = new THREE.Vector3(drawCryptoRange(2.0, 3.4) + attempt * 0.1, drawCryptoRange(-1.2, 0.4), drawCryptoRange(-0.5, 0.5));
   if (spec.preferredVelocity) {
@@ -174,9 +174,37 @@ export const GARDEN_PHYSICS: StagePhysics = {
     pos.y = Math.max(pos.y, HEAD_Y + 0.8);
   },
 
-  /** The stream's current: it draws a die in the water towards the water's own speed and direction. */
-  accelerationAt(pos, vel, _t, out) {
-    if (!flowAt(pos.x, pos.z, flow)) return false;
+  /** The stream's current: carries dice along the five terraces, and fans them cleanly across the basket. */
+  accelerationAt(pos, vel, tSec, out, dieIndex) {
+    if (!flowAt(pos.x, pos.z, flow)) {
+      // Inside the basket: fill from the front back toward the weir (like a gentle pool eddy),
+      // fanning dice across left/middle/right as they drop off the waterfall, then leaving them to settle
+      if (pos.z >= LEDGE_FRONT_Z && pos.z < L.basketFrontZ && pos.y < 1.5 && tSec < 6.4) {
+        const fromLedge = pos.z - LEDGE_FRONT_Z;
+        const u = THREE.MathUtils.clamp((tSec - 3.0) / 2.6, 0, 1);
+        const mark = THREE.MathUtils.lerp(L.basketFrontZ - 1.3, LEDGE_FRONT_Z + 1.3, u);
+        let az = 0;
+        if (pos.z < mark) {
+          az = 6.5 * THREE.MathUtils.clamp((mark - pos.z) / 1.3, 0.3, 1) * THREE.MathUtils.clamp((2.8 - vel.z) / 2.8, 0, 1);
+        } else if (vel.z > 0) {
+          az = -Math.min(8, 3.8 * vel.z);
+        }
+        // Keep dice off the wicker side walls, and fan them across the full width while near the waterfall
+        let ax = 0;
+        const edge = Math.abs(pos.x) - (L.basketHalfX - 1.1);
+        if (edge > 0) {
+          ax = -Math.sign(pos.x) * Math.min(6, 6 * edge);
+        } else if (fromLedge < 2.2 && dieIndex !== undefined) {
+          const laneX = ((dieIndex % 6) - 2.5) * 1.95;
+          const dx = laneX - pos.x;
+          ax = THREE.MathUtils.clamp(dx * 2.5 - vel.x * 1.2, -9, 9) * (1 - fromLedge / 2.4);
+        }
+        if (ax === 0 && az === 0) return false;
+        out.set(ax, 0, az);
+        return true;
+      }
+      return false;
+    }
     if (pos.y > bedY(flow.k, pos.x) + WATER_REACH) return false;
     const v = L.currentSpeed * flow.speed;
     const g = L.currentGrip * flow.grip;

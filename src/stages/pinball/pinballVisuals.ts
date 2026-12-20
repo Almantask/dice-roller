@@ -17,7 +17,9 @@ import {
   TRAY_CENTER_Z,
   TRAY_HALF_D,
   boardToWorldInto,
+  worldToBoardSH,
 } from './layout';
+import { HIT_SHELL, type PinballElementKind, elementContactAt } from './elements';
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -335,6 +337,59 @@ export function createPinballVisuals(
   let playfieldTex: THREE.CanvasTexture | null = null;
   const detailShadowCasters: THREE.Mesh[] = [];
   const accentLights: THREE.PointLight[] = [];
+
+  /** Per-element flash targets driven by recorded impact events during roll playback. */
+  interface FlashTarget {
+    mat: THREE.MeshStandardMaterial;
+    style: 'amber' | 'brass';
+    baseIntensity: number;
+    boost: number;
+    flashColor: THREE.Color;
+    popMesh?: THREE.Mesh;
+    baseScale?: THREE.Vector3;
+  }
+  const flashTargetsByKey = new Map<string, FlashTarget>();
+  const allFlashTargets: FlashTarget[] = [];
+  const registerFlash = (
+    kind: PinballElementKind,
+    x: number,
+    s: number,
+    style: 'amber' | 'brass',
+    popMesh?: THREE.Mesh
+  ): THREE.MeshStandardMaterial => {
+    const contact = elementContactAt(x, s, 2.0, kind);
+    const key = contact ? `${kind}:${contact.part.index}` : `${kind}:${allFlashTargets.length}`;
+    const existing = flashTargetsByKey.get(key);
+    if (existing) return existing.mat;
+    const mat =
+      style === 'amber'
+        ? amberCapMat.clone()
+        : new THREE.MeshStandardMaterial({
+            roughness: 0.26,
+            metalness: 0.9,
+            emissive: new THREE.Color('#ffaa28'),
+            emissiveIntensity: 0,
+          });
+    const target: FlashTarget = {
+      mat,
+      style,
+      baseIntensity: style === 'amber' ? 0.7 : 0,
+      boost: kind === 'bumper' ? 3.8 : kind === 'target' ? 4.0 : kind === 'kicker' ? 2.8 : 2.6,
+      flashColor: new THREE.Color(kind === 'kicker' ? '#ffbe44' : '#ffe27a'),
+      popMesh,
+      baseScale: popMesh ? popMesh.scale.clone() : undefined,
+    };
+    flashTargetsByKey.set(key, target);
+    allFlashTargets.push(target);
+    return mat;
+  };
+  interface ScheduledFlash {
+    time: number;
+    target: FlashTarget;
+    strength: number;
+  }
+  let scheduledFlashes: ScheduledFlash[] = [];
+  const FLASH_DUR_SEC = 0.24;
 
   const arenaGroup = new THREE.Group();
   const add = <T extends THREE.Mesh>(
@@ -658,9 +713,10 @@ export function createPinballVisuals(
     trim.scale.set(r, r, 1);
     add(arenaGroup, trim, { detail: true });
 
-    // Glowing translucent-look amber dome cap
+    // Glowing translucent-look amber dome cap (per-bumper material so hits flash this bumper alone)
     const cap = placeOnBoard(arenaGroup, new THREE.Mesh(bumperCapGeom, amberCapMat), b.x, b.s, 0.92 * hScale);
     cap.scale.set(r, 0.52 * r, r);
+    cap.material = registerFlash('bumper', b.x + 0.01, b.s, 'amber', cap);
 
     // Raised 6-sided brass cap emblem
     const star = placeOnBoard(
@@ -698,7 +754,8 @@ export function createPinballVisuals(
   for (const p of L.pins) {
     placeOnBoard(arenaGroup, new THREE.Mesh(pinCollarGeom, ironMat), p.x, p.s, 0.09, 0, { detail: true });
     placeOnBoard(arenaGroup, new THREE.Mesh(pinPostGeom, brassMat), p.x, p.s, 0.56);
-    placeOnBoard(arenaGroup, new THREE.Mesh(pinCapGeom, amberCapMat), p.x, p.s, 1.08, 0, { detail: true });
+    const pinCapMat = registerFlash('post', p.x + 0.01, p.s, 'amber');
+    placeOnBoard(arenaGroup, new THREE.Mesh(pinCapGeom, pinCapMat), p.x, p.s, 1.08, 0, { detail: true });
   }
 
   // ---- 6. Upper Rollover Lane Dividers, Wall Deflector Wedges & Central Diamond Splitter (no flippers!) ----
@@ -732,7 +789,8 @@ export function createPinballVisuals(
       cabinetMat
     );
     // Glowing amber finial stud on each protruding wedge apex
-    placeOnBoard(arenaGroup, new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), amberCapMat), topFace.x2, topFace.s2, 1.14, 0, {
+    const apexMat = registerFlash('post', topFace.x2 + 0.01, topFace.s2, 'amber');
+    placeOnBoard(arenaGroup, new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), apexMat), topFace.x2, topFace.s2, 1.14, 0, {
       detail: true,
     });
   }
@@ -746,7 +804,8 @@ export function createPinballVisuals(
     const yaw = Math.atan2(ds, dx);
     const rh = r.kind === 'rollover' ? 0.94 : 1.02;
 
-    // Carved oak rail + gleaming brass bounce strip & top trim
+    // Carved oak rail + gleaming brass bounce strip & top trim (wedges flash when hit as kickers)
+    const stripMat = r.kind === 'wedge' ? registerFlash('kicker', mx + 0.01, ms, 'brass') : brassMat;
     placeOnBoard(
       arenaGroup,
       new THREE.Mesh(new THREE.BoxGeometry(len, rh, r.halfT * 2), cabinetMat),
@@ -757,7 +816,7 @@ export function createPinballVisuals(
     );
     placeOnBoard(
       arenaGroup,
-      new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.14, r.halfT * 2 + 0.08), brassMat),
+      new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.14, r.halfT * 2 + 0.08), stripMat),
       mx,
       ms,
       rh * 0.54,
@@ -766,13 +825,14 @@ export function createPinballVisuals(
     );
     placeOnBoard(
       arenaGroup,
-      new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.1, r.halfT * 2 + 0.04), brassMat),
+      new THREE.Mesh(new THREE.BoxGeometry(len + 0.04, 0.1, r.halfT * 2 + 0.04), stripMat),
       mx,
       ms,
       rh + 0.05,
       yaw,
       { detail: true }
     );
+    const rolloverCapMat = r.kind === 'rollover' ? registerFlash('post', mx + 0.01, ms, 'amber') : null;
     for (const [px, ps] of [
       [r.x1, r.s1],
       [r.x2, r.s2],
@@ -788,8 +848,8 @@ export function createPinballVisuals(
         ps,
         (rh + 0.1) * 0.5
       );
-      if (r.kind === 'rollover') {
-        placeOnBoard(arenaGroup, new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), amberCapMat), px, ps, rh + 0.16, 0, {
+      if (r.kind === 'rollover' && rolloverCapMat) {
+        placeOnBoard(arenaGroup, new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), rolloverCapMat), px, ps, rh + 0.16, 0, {
           detail: true,
         });
       }
@@ -853,6 +913,7 @@ export function createPinballVisuals(
       dh + 0.03
     );
     jewel.scale.set(1, 0.6, 1.35);
+    jewel.material = registerFlash('target', d.x + d.halfW + 0.01, d.s, 'amber', jewel);
   }
 
   // ---- 7. Slick Drain Apron Ramp & Flat Elk-Leather Landing Tray (y = 0) ----
@@ -1085,6 +1146,15 @@ export function createPinballVisuals(
     trayMat.normalMap = visuals ? matTex.normalMap : null;
     amberCapMat.color.set(p.amberCap);
     amberCapMat.emissive.set(p.amberEmissive);
+    for (const ft of allFlashTargets) {
+      if (ft.style === 'amber') {
+        ft.mat.color.set(p.amberCap);
+        ft.mat.emissive.set(p.amberEmissive);
+      } else {
+        ft.mat.color.set(p.brass);
+        ft.mat.emissive.set('#ffaa28');
+      }
+    }
 
     playfieldTex?.dispose();
     playfieldTex = createPlayfieldTexture(currentTheme, currentMode);
@@ -1096,9 +1166,55 @@ export function createPinballVisuals(
   };
   applyLook();
 
+  const baseAmberEmissive = new THREE.Color();
+  const baseBrassEmissive = new THREE.Color('#ffaa28');
+  const poseFlashes = (tSec: number): void => {
+    const p = pal();
+    baseAmberEmissive.set(p.amberEmissive);
+    for (const ft of allFlashTargets) {
+      ft.mat.emissiveIntensity = ft.baseIntensity;
+      ft.mat.emissive.copy(ft.style === 'amber' ? baseAmberEmissive : baseBrassEmissive);
+      if (ft.popMesh && ft.baseScale) ft.popMesh.scale.copy(ft.baseScale);
+    }
+    if (tSec <= 0 || scheduledFlashes.length === 0) return;
+    for (const hit of scheduledFlashes) {
+      const age = tSec - hit.time;
+      if (age < 0) break;
+      if (age > FLASH_DUR_SEC) continue;
+      const f = (1 - age / FLASH_DUR_SEC) ** 2 * hit.strength;
+      const ft = hit.target;
+      const intensity = ft.baseIntensity + ft.boost * f;
+      if (intensity > ft.mat.emissiveIntensity) {
+        ft.mat.emissiveIntensity = intensity;
+        ft.mat.emissive.lerpColors(ft.style === 'amber' ? baseAmberEmissive : baseBrassEmissive, ft.flashColor, Math.min(1, f));
+        if (ft.popMesh && ft.baseScale) {
+          const bump = 1 + 0.1 * f;
+          ft.popMesh.scale.set(ft.baseScale.x * bump, ft.baseScale.y * bump, ft.baseScale.z * bump);
+        }
+      }
+    }
+  };
+
   return {
     arenaGroup,
     staging: { group: plungerGroup, restPos: plungerRestPos },
+    onRollStart(_tracks, _rig, impacts) {
+      scheduledFlashes = [];
+      if (!impacts) return;
+      for (const imp of impacts) {
+        if (imp.surface !== 'bumper' && imp.surface !== 'kicker' && imp.surface !== 'target' && imp.surface !== 'post') continue;
+        const { s } = worldToBoardSH(imp.y, imp.z);
+        const contact = elementContactAt(imp.x, s, HIT_SHELL + 0.65, imp.surface);
+        if (!contact) continue;
+        const target = flashTargetsByKey.get(`${imp.surface}:${contact.part.index}`);
+        if (!target) continue;
+        const strength = THREE.MathUtils.clamp(0.6 + imp.intensity * 0.65, 0.6, 1.25);
+        scheduledFlashes.push({ time: imp.time, target, strength });
+      }
+    },
+    poseKinematics(tSec) {
+      poseFlashes(tSec);
+    },
     setTheme(theme) {
       if (currentTheme === theme) return;
       currentTheme = theme;

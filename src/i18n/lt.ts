@@ -59,9 +59,9 @@ export const LT: Messages = {
   'starmap.bannerTouch': 'Žvaigždžių Svaidyklė — patraukite žalvarines rogutes atgal, patraukite į šoną nusitaikyti ir paleiskite',
   'starmap.bannerMouse':
     'Žvaigždžių Svaidyklė — patraukite žalvarines rogutes atgal, patraukite į šoną nusitaikyti ir paleiskite · Tarpas iššauna vidutiniu šūviu',
-  'slingshot.bannerTouch': 'Laidynė — patraukite odinį krepšelį atgal, patraukite į šoną nusitaikyti ir paleiskite',
+  'slingshot.bannerTouch': 'Laidynė — patraukite odinį krepšelį į bet kurią pusę ir paleiskite, kad iššautumėte',
   'slingshot.bannerMouse':
-    'Laidynė — patraukite odinį krepšelį atgal, patraukite į šoną nusitaikyti ir paleiskite · Tarpas iššauna vidutiniu šūviu',
+    'Laidynė — patraukite odinį krepšelį į bet kurią pusę ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
   'pinball.bannerTouch': 'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte',
   'pinball.bannerMouse':
     'Pinbolas — patraukite žalvarinį stūmoklį atgal pasirinkta jėga ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
@@ -221,13 +221,13 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
   'cupped-hands':
     'Pakratykite kauliukus sudėtose saujose ir mostelėkite pirmyn – jie išbyrės ilgu lininiu audeklu dengtu stalu.',
   'slingshot':
-    'Patraukite ąžuolinės laidynės odinį krepšelį atgal, šiek tiek nusitaikykite ir paleiskite – kauliukai nušvilps smėlėtu lauku į lininę užuolaidą.',
+    'Patraukite ant sukiojamo stovo stovinčios ąžuolinės laidynės odinį krepšelį į bet kurią pusę ir paleiskite – šakė atsisuks ir kauliukai nušvilps apvaliu smėlėtu kiemu į linines užuolaidas.',
   'garden-path':
-    'Kauliukai nukrenta į šaltinį ant daržo kalnelio ir rieda vingiuotu upeliu pro moliūgus, kopūstus ir po lieptu į pintą derliaus krepšį.',
+    'Kauliukai nukrenta į šaltinį ant terasinio daržo kalnelio ir rieda per penkias terasas vingiuojančiu upeliu, krisdami per kriokliukus pro moliūgus, kopūstus ir po lieptu į pintą derliaus krepšį.',
   'kraken':
     'Kauliukai užkraunami ant laivo, kurį blaško audros bangos: jie nuslysta nuo laivagalio į sūkurį, kuris juos apsuka ir išspjauna ant kapitono jūrlapio.',
   'gravity-slingshot':
-    'Patraukite žalvarines rogutes ant astronomo žvaigždžių stalo ir paleiskite: kauliukai čiuožia žvaigždėlapiu, Saulės, Mėnulio ir Aušrinės traukos lenkiami, pro akmenų juostą ir nusileidžia aikštelėje.',
+    'Patraukite žalvarines rogutes ant astronomo žvaigždžių stalo ir paleiskite: kauliukai čiuožia žvaigždėlapiu, apskrieja Saulę, Mėnulį ar Aušrinę jų traukos pagauti ir nusileidžia aksominėje aikštelėje.',
   'unlit-room':
     'Įmeskite kauliukus pro tamsaus kambario stogą, kuriame klaidžioja trauka: jie krenta ant dešinės sienos, pakyla iki lubų ir nukrenta ant galinės sienos pro lėtai besisukančias lentas, kol apačia vėl tampa apačia ir jie nurimsta ant grindų.',
   'chain-reaction':

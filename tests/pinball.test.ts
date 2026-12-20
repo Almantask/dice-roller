@@ -11,10 +11,12 @@ import {
   PINBALL_LAYOUT as L,
   PLUNGER_KNOB_REST_POS,
   PLUNGER_REST_POS,
+  boardToWorldInto,
   launchSpeed,
   plungerPullAt,
   worldToBoardSH,
 } from '../src/stages/pinball/layout';
+import { elementSurfaceAt } from '../src/stages/pinball/pinballPhysics';
 import type { LaunchShot } from '../src/stages/stageTypes';
 import type { PhysicalDieKind } from '../src/types';
 
@@ -186,4 +188,52 @@ describe('Pinball', () => {
       },
     ]);
   });
+
+  it('kicks a die touching a pop bumper outward faster than it arrived, and fades out late in a roll', () => {
+    const accel = stage.physics.accelerationAt!;
+    const b = L.bumpers[0]!;
+    // A die arriving slowly towards the right side of bumper 0
+    const pos = boardToWorldInto(b.x + b.radius + 0.45, b.s, 0.5, new THREE.Vector3());
+    const arrivingVel = new THREE.Vector3(-3, 0, 0);
+    const out = new THREE.Vector3();
+    expect(accel(pos, arrivingVel, 1.5, out)).toBe(true);
+    // Outward kick along +x is strong enough to reverse and accelerate the die past its arrival speed
+    const postVx = arrivingVel.x + out.x / 120;
+    expect(postVx).toBeGreaterThan(10);
+    expect(Math.abs(postVx)).toBeGreaterThan(Math.abs(arrivingVel.x));
+    // Once kicks have faded out late in a roll, the bumper no longer kicks
+    expect(accel(pos, arrivingVel, 15, out)).toBe(false);
+  });
+
+  it('classifies and preserves hits by element type (bumper, kicker, target, post)', () => {
+    const b = L.bumpers[0]!;
+    const bp = boardToWorldInto(b.x + b.radius + 0.4, b.s, 0.5, new THREE.Vector3());
+    expect(elementSurfaceAt(bp.x, bp.y, bp.z)).toBe('bumper');
+
+    const wedge = L.rails.find((r) => r.kind === 'wedge')!;
+    const kp = boardToWorldInto((wedge.x1 + wedge.x2) * 0.5 + 0.35, (wedge.s1 + wedge.s2) * 0.5, 0.5, new THREE.Vector3());
+    expect(elementSurfaceAt(kp.x, kp.y, kp.z)).toBe('kicker');
+
+    const d = L.diamonds[0]!;
+    const tp = boardToWorldInto(d.x + d.halfW + 0.3, d.s, 0.5, new THREE.Vector3());
+    expect(elementSurfaceAt(tp.x, tp.y, tp.z)).toBe('target');
+
+    const pin = L.pins[0]!;
+    const pp = boardToWorldInto(pin.x + pin.radius + 0.35, pin.s, 0.5, new THREE.Vector3());
+    expect(elementSurfaceAt(pp.x, pp.y, pp.z)).toBe('post');
+
+    for (const surface of ['bumper', 'kicker', 'target', 'post'] as const) {
+      expect(stage.physics.isPriorityImpact!(surface)).toBe(true);
+    }
+    expect(stage.physics.isPriorityImpact!('wood')).toBe(false);
+
+    // A multiball roll records multiple distinct active element surface types
+    const batch = expectAllSettled(shotSpecs(12, { power: 0.75, windUpSec: 0 }));
+    const hitKinds = new Set(
+      batch.impacts
+        .map((imp) => imp.surface)
+        .filter((s) => s === 'bumper' || s === 'kicker' || s === 'target' || s === 'post')
+    );
+    expect(hitKinds.size).toBeGreaterThanOrEqual(2);
+  }, 60_000);
 });

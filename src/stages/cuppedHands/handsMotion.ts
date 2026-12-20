@@ -14,8 +14,8 @@ export const FINGER_STAGGER_SEC = 0.022;
 export const JOINT_STAGGER_SEC = 0.032;
 export const OPEN_SEC = 0.17;
 /** The hands hold open until here, then relax back to rest by `RELAX_END_SEC`. */
-export const RELAX_START_SEC = 0.6;
-export const RELAX_END_SEC = 1.2;
+export const RELAX_START_SEC = 0.52;
+export const RELAX_END_SEC = 1.05;
 
 const easeOut = (x: number) => {
   const c = THREE.MathUtils.clamp(x, 0, 1);

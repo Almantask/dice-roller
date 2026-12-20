@@ -29,9 +29,9 @@ export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.48 };
 /** Slick waxed oak playfield & shooter lane: dice glide freely up the lane and never stall coming down. */
 const DECK_FRICTION = 0.03;
 const DECK_RESTITUTION = 0.3;
-/** Smooth-planed landing tray: dice spread out cleanly across the tray instead of piling up at the ramp foot. */
-const TRAY_FRICTION = 0.28;
-const TRAY_RESTITUTION = 0.28;
+/** Smooth-planed landing tray: slick enough that dice never catch cocked against a neighbour. */
+const TRAY_FRICTION = 0.18;
+const TRAY_RESTITUTION = 0.24;
 /** Slick tray walls: a die that comes to rest leaning on one slides down flat instead of staying cocked. */
 const TRAY_WALL_FRICTION = 0.04;
 /** Arch wall: ultra-slick and low-bounce so ascending dice hug and glide smoothly around the semicircle. */
@@ -571,7 +571,7 @@ const AUTO_PLUNGER_TRIGGER_VS = 6;
 const AUTO_PLUNGER_SPEED = launchSpeed(DEFAULT_SHOT.power) * 0.92;
 
 /** Horizontal drag (1/s) on dice rolling in the landing tray, below this height. */
-const TRAY_DRAG = Number(process.env.TRAY_DRAG ?? 1.6);
+const TRAY_DRAG = 1.15;
 const TRAY_DRAG_TOP_Y = 1.6;
 
 const SIN = L.sinSlope;
@@ -589,8 +589,20 @@ function pinballKickAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out
   const s = dy * SIN - dz * COS;
   const h = dy * COS + dz * SIN;
   if (pos.z > L.trayZBack - 0.2 && pos.y < TRAY_DRAG_TOP_Y) {
-    // The leather-lined landing tray soaks up a draining die's run so it does not pile up on the front wall
-    out.set(-vel.x * TRAY_DRAG, 0, -vel.z * TRAY_DRAG);
+    // The leather-lined landing tray soaks up a draining die's run; gentle wall clearance keeps
+    // dice from leaning cocked on the rails, and a slight pull off the ramp foot gives late dice room
+    let ax = -vel.x * TRAY_DRAG;
+    let az = -vel.z * TRAY_DRAG;
+    const speed = Math.hypot(vel.x, vel.z);
+    if (speed > 0.35) {
+      const leftGap = pos.x - L.leftWallX;
+      const rightGap = L.playfieldRightX - pos.x;
+      const frontGap = L.trayZFront - pos.z;
+      if (leftGap < 0.9) ax += 4.5 * (1 - leftGap / 0.9);
+      else if (rightGap < 0.9) ax -= 4.5 * (1 - rightGap / 0.9);
+      if (frontGap < 0.9) az -= 4.5 * (1 - frontGap / 0.9);
+    }
+    out.set(ax, 0, az);
     return true;
   }
   if (pos.x > L.laneLeftX - 0.05) {

@@ -52,14 +52,16 @@ export interface SkyBody {
   orbitMax: number;
   /** 0..1: scales the loops a body swings a die round (1 to 4, more for a closer, slower approach). */
   strength: number;
+  /** Orbit spin direction (+1 CCW, -1 CW seen from above), so dice round the same body never collide head-on. */
+  spin: 1 | -1;
   /** Where on the pad (x) the dice it lets go head for, clear of the other bodies. */
   exitX: number;
 }
 
 export const SKY_BODIES: readonly SkyBody[] = [
-  { id: 'saule', x: -3.0, z: -3.9, r: 1.1, gm: 2100, reach: 2.9, orbitMin: 2.15, orbitMax: 2.55, strength: 1.0, exitX: -4.2 },
-  { id: 'menulis', x: 3.2, z: -3.3, r: 0.8, gm: 1450, reach: 2.4, orbitMin: 1.75, orbitMax: 2.1, strength: 0.75, exitX: 4.2 },
-  { id: 'ausrine', x: 0.3, z: -8.2, r: 0.55, gm: 950, reach: 2.0, orbitMin: 1.45, orbitMax: 1.75, strength: 0.55, exitX: 0.3 },
+  { id: 'saule', x: -3.0, z: -3.9, r: 1.1, gm: 2100, reach: 2.9, orbitMin: 2.05, orbitMax: 2.45, strength: 1.0, spin: 1, exitX: -4.8 },
+  { id: 'menulis', x: 3.2, z: -3.3, r: 0.8, gm: 1450, reach: 2.4, orbitMin: 1.65, orbitMax: 2.0, strength: 0.75, spin: -1, exitX: 4.8 },
+  { id: 'ausrine', x: 0.3, z: -8.2, r: 0.55, gm: 950, reach: 2.0, orbitMin: 1.4, orbitMax: 1.7, strength: 0.55, spin: 1, exitX: 0.0 },
 ];
 
 /** Most and fewest full loops a sky body swings a die round. */

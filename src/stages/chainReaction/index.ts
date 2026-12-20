@@ -48,7 +48,7 @@ export const CHAIN_REACTION_STAGE: RollingStage = {
   },
 
   camera: {
-    angled: { pos: { x: -0.8, y: 21, z: 36 }, lookAt: { x: -0.8, y: 5.6, z: -1.2 }, pullback: { x: 0.2, y: 1.6, z: 2.2 } },
+    angled: { pos: { x: -0.8, y: 21, z: 36 }, lookAt: { x: -0.8, y: 5.6, z: -1.2 }, pullback: { x: -1.0, y: 2.2, z: 4.5 } },
     overhead: { pos: { x: FELT_CX, y: 20, z: 9 }, lookAt: { x: FELT_CX, y: 0, z: 0 }, pullback: { x: 0, y: 1.5, z: 0 } },
     closeup: { offset: { x: 0.2, y: 8.0, z: 6.4 }, lookAtY: 0.3, defaultFocus: { x: FELT_CX, z: 0 } },
     follow: { weight: 0.2 },

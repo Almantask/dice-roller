@@ -27,8 +27,8 @@ export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.32, aimRad: 
 
 /** Lacquered star map: slick, so the dice skim far and the sky bodies have time to bend them. */
 const MAP: ColliderOpts = { friction: 0.08, restitution: 0.3, slick: true };
-/** The landing pad's velvet: grips, so the dice stop on it. */
-const PAD: ColliderOpts = { friction: 0.24, restitution: 0.26 };
+/** The landing pad's velvet: grips gently without catching a die cocked against a neighbour. */
+const PAD: ColliderOpts = { friction: 0.16, restitution: 0.24, slick: true };
 const RAIL: ColliderOpts = { friction: 0.15, restitution: 0.4, slick: true };
 /** The pad's padded far wall soaks up a hard landing. */
 const CUSHION: ColliderOpts = { friction: 0.8, restitution: 0.06 };
@@ -59,30 +59,30 @@ function buildStarColliders(world: RAPIER.World, obstacles: LockedDieObstacle[])
 // ---- The sky bodies' gravity: catch, swing round 1 to 4 times, sling on ----
 
 /** No body catches a die after this (seconds into the roll), so a late one isn't still looping at the end. */
-export const CATCH_UNTIL_SEC = 2.0;
+export const CATCH_UNTIL_SEC = 1.75;
 /**
  * From this time a held die is let go the next time it faces its exit, whatever loops it has left;
  * so is one held longer than its loops should take (in a crowded orbit, knocked about by others).
  */
-export const HOLD_UNTIL_SEC = 2.9;
+export const HOLD_UNTIL_SEC = 2.65;
 const HOLD_SLACK = 1.3;
 const HOLD_DOWN = 30;
 const AIR_DOWN = 20;
 /** Radial spring and damping holding a die on its orbit, and how fast its speed is brought to the orbit's. */
 const ORBIT_SPRING = 160;
-const ORBIT_DAMP = 22;
-const ORBIT_SPIN_UP = 9;
+const ORBIT_DAMP = 24;
+const ORBIT_SPIN_UP = 14;
 /** A die is let go once its velocity is within this angle of the line to its exit on the pad. */
-const EXIT_ALIGN_COS = Math.cos(0.13);
+const EXIT_ALIGN_COS = Math.cos(0.32);
 /**
  * A die slung off a body climbs out of its well and runs down the slingshot's line to its exit on
  * the pad: its velocity is drawn (at this rate per second) to the cruise speed along that line, so
  * a die knocked off it by another still finds its way down. Dice no body caught do the same once
  * the bodies have stopped catching.
  */
-const LINE_RATE = 4;
-const LINE_MAX_ACCEL = 45;
-const CRUISE_SPEED = 11;
+const LINE_RATE = 6.5;
+const LINE_MAX_ACCEL = 65;
+const CRUISE_SPEED = 14.5;
 /** The pad's velvet brakes a sliding die (per second of its speed), so the dice stop spread out on it. */
 const PAD_BRAKE = 2.6;
 /**
@@ -152,9 +152,10 @@ function catchDie(rec: OrbitRecord, k: number, pos: THREE.Vector3, vel: THREE.Ve
   const rx = pos.x - b.x;
   const rz = pos.z - b.z;
   const speed = Math.hypot(vel.x, vel.z);
-  // Which way it swings round follows the side it passes on (the sign of r × v about +y, seen from above)
+  // Each body swings all its caught dice the same way round (its own spin), so dice on the same
+  // orbit flow together instead of colliding head-on
   const turn = rz * vel.x - rx * vel.z;
-  const dir = turn >= 0 ? 1 : -1;
+  const dir = b.spin;
   const missDist = speed > 0.5 ? Math.abs(turn) / speed : Math.hypot(rx, rz);
   const u = THREE.MathUtils.clamp(missDist / b.reach, 0, 1);
   rec.body = k;
@@ -193,21 +194,25 @@ function holdDie(rec: OrbitRecord, pos: THREE.Vector3, vel: THREE.Vector3, tSec:
   const vr = vel.x * ux + vel.z * uz;
   const vt = vel.x * tx + vel.z * tz;
 
-  const loopsDone = rec.swept >= Math.PI * 2 * rec.loops - Math.PI;
+  const loopsDone = rec.swept >= Math.PI * 2 * rec.loops - 0.55;
   const loopSec = (Math.PI * 2 * rec.radius) / rec.speed;
   const overdue = tSec - rec.caughtAtSec > rec.loops * loopSec * HOLD_SLACK + 0.25;
   if (loopsDone || overdue || tSec >= HOLD_UNTIL_SEC) {
     const [hx, hz] = exitHeading(b);
     const speed = Math.hypot(vel.x, vel.z);
     const aligned = speed > 1 && (vel.x * hx + vel.z * hz) / speed >= EXIT_ALIGN_COS;
-    if (aligned || tSec >= HOLD_UNTIL_SEC + 0.4) {
+    // Wait for alignment whenever possible; only force-release past the deadline if heading down-map
+    // or at the absolute cutoff so a die never flings backwards up the table
+    const headingDown = vel.z < -2;
+    if (aligned || (tSec >= HOLD_UNTIL_SEC + 0.3 && headingDown) || tSec >= HOLD_UNTIL_SEC + 0.65) {
       rec.released = true;
       rec.releasedAtSec = tSec;
       return false;
     }
   }
-  const ar = -(vt * vt) / r - ORBIT_SPRING * (r - rec.radius) - ORBIT_DAMP * vr;
-  const at = ORBIT_SPIN_UP * (rec.speed - vt);
+  const vtClamped = THREE.MathUtils.clamp(vt, 0, rec.speed * 1.25);
+  const ar = THREE.MathUtils.clamp(-(vtClamped * vtClamped) / Math.max(r, 0.8) - ORBIT_SPRING * (r - rec.radius) - ORBIT_DAMP * vr, -550, 220);
+  const at = THREE.MathUtils.clamp(ORBIT_SPIN_UP * (rec.speed - vt), -260, 260);
   out.x = ar * ux + at * tx;
   out.z = ar * uz + at * tz;
   // A held die is held down to the map too, so a knock doesn't lift it off its orbit
@@ -233,10 +238,16 @@ function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number
     // Past the drop's foot the velvet brakes; slow dice at its foot are eased away from the drop's
     // face first, so none rests leaning on it and the later dice have room to land
     const fromLedge = L.ledgeZ - pos.z;
-    const brake = PAD_BRAKE * THREE.MathUtils.smoothstep(fromLedge, 2.0, 3.5);
+    // Gentle braking near the ledge so early dice reach the far half of the pad, firmer deeper in
+    const brake = 1.2 + PAD_BRAKE * THREE.MathUtils.smoothstep(fromLedge, 2.6, 5.6);
     out.x = -brake * vel.x;
     out.z = -brake * vel.z;
-    if (fromLedge < 3.5 && vel.z > -4) out.z -= 12 * (1 - fromLedge / 3.5);
+    if (fromLedge < 2.0 && vel.z > -4.5 && tSec < 3.8) out.z -= 11 * (1 - fromLedge / 2.0);
+    // Keep dice slightly off the pad's side and back walls while still moving so none leans on a rail
+    const wallGap = L.halfX - Math.abs(pos.x);
+    if (wallGap < 1.0 && tSec < 3.5) out.x -= Math.sign(pos.x) * 4 * (1 - wallGap / 1.0);
+    const backGap = pos.z - L.padBackZ;
+    if (backGap < 1.0 && tSec < 3.5) out.z += 4 * (1 - backGap / 1.0);
     return true;
   }
   // Over the map a die knocked into the air is drawn back down to it, so none sails off its line
@@ -275,8 +286,9 @@ function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number
     if (rec.released) {
       [hx, hz] = exitHeading(SKY_BODIES[rec.body]!);
     } else {
-      hx = -pos.x * 0.4;
-      hz = PAD_CZ - pos.z;
+      // Uncaught dice keep their own lane down to the pad instead of crowding the centre
+      hx = Math.abs(pos.x) > L.halfX - 2.0 ? -Math.sign(pos.x) * 0.25 : 0;
+      hz = -1;
       const d = Math.hypot(hx, hz);
       hx /= d;
       hz /= d;

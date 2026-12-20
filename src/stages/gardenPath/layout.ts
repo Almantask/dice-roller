@@ -36,7 +36,7 @@ export const GARDEN_LAYOUT = {
 
   // The wicker harvest basket (floor y = 0); its back is the ledge's front face
   basketHalfX: 6.0,
-  basketFrontZ: 10.4,
+  basketFrontZ: 11.4,
   basketWallH: 0.95,
 
   // Seed tray on the hilltop behind the spring
@@ -47,8 +47,8 @@ export const GARDEN_LAYOUT = {
   trayStep: 0.95,
 
   /** Speed (units/s) the current carries a die at, and how quickly it takes a die along. */
-  currentSpeed: 19,
-  currentGrip: 4.5,
+  currentSpeed: 22.5,
+  currentGrip: 5.2,
 } as const;
 
 const L = GARDEN_LAYOUT;
@@ -89,12 +89,12 @@ export const LEDGE_FRONT_Z = LAST_BANK_Z + L.ledgeT;
  * The last terrace pours over a broad weir in the ledge, from WEIR_X0 to its end wall at WEIR_X1,
  * so the dice spill into the basket along its width rather than all in one place.
  */
-export const WEIR_X0 = -3.0;
-export const WEIR_X1 = 3.0;
-/** The current slows on the last terrace, so the dice spill gently. */
-const WEIR_SPEED = 0.45;
-/** ...and takes a firmer hold, so the dice leave it without much sideways speed. */
-const WEIR_GRIP = 1.8;
+export const WEIR_X0 = -3.1;
+export const WEIR_X1 = 3.6;
+/** The current slows on the last terrace, so the dice spill cleanly into the basket. */
+const WEIR_SPEED = 0.48;
+/** ...and takes a firm hold so the dice leave without skidding into the far side wall. */
+const WEIR_GRIP = 1.7;
 
 /** Bed height of terrace `k` at its centre (x = 0). */
 const BED_C: number[] = (() => {
@@ -170,13 +170,16 @@ export function flowAt(x: number, z: number, out: { dx: number; dz: number; k: n
   out.speed = 1;
   out.grip = 1;
   if (k === TERRACES - 1) {
-    // The weir: along it the water fans out over the lip, swinging back left towards its end, so
-    // the dice spill over all of it and spread across the basket
+    // Smooth flow across the weir: gently +x out of bend 3 (never trapping dice at the bend exit),
+    // curving into +z and slightly back left near the weir's right end
     out.speed = WEIR_SPEED;
-    const u = THREE.MathUtils.clamp((x - WEIR_X0) / 5.5, 0, 1);
     out.grip = WEIR_GRIP;
-    out.dx = THREE.MathUtils.lerp(0.5, -1.4, u);
-    out.dz = THREE.MathUtils.lerp(0.22, 0.9, u);
+    const u = THREE.MathUtils.clamp((x - WEIR_X0) / (WEIR_X1 - WEIR_X0), 0, 1);
+    const fx = THREE.MathUtils.lerp(0.22, -0.45, u);
+    const fz = THREE.MathUtils.lerp(0.95, 0.9, u);
+    const len = Math.hypot(fx, fz);
+    out.dx = fx / len;
+    out.dz = fz / len;
     return true;
   }
   out.dx = terraceDir(k);
@@ -197,8 +200,8 @@ export function traySlotInto(i: number, _n: number, out: THREE.Vector3): THREE.V
 /** The spring at the stream's head, where every die is dropped in. */
 export const CREEK_HEAD = new THREE.Vector3(L.headX, HEAD_Y, rowZ(0));
 
-export const GARDEN_HOP_SEC = 0.4;
-export const GARDEN_STAGGER_SEC = 0.035;
-/** The dice drop into the spring in three lanes along the stream, in turn. */
-export const GARDEN_LANES = 3;
-export const GARDEN_LANE_STEP = 1.25;
+export const GARDEN_HOP_SEC = 0.3;
+export const GARDEN_STAGGER_SEC = 0.045;
+/** The dice drop into the spring in four lanes along the stream, in turn (well clear of start overlap). */
+export const GARDEN_LANES = 4;
+export const GARDEN_LANE_STEP = 1.35;

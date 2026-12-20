@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { StagingArea, StagingShaker } from '../stageTypes';
 import { HANDS_LAYOUT as L, PALM_COLS, PALM_ROWS, PALM_SLOTS, RELEASE_MAX_Z, cupRiseAt } from './layout';
 
-const RELEASE_DURATION_SEC = 0.5;
+const RELEASE_DURATION_SEC = 0.72;
 const tempEuler = new THREE.Euler();
 const PALM_STEP_X = 0.86;
 const PALM_STEP_Z = 0.8;
@@ -100,13 +100,17 @@ export const HANDS_STAGING: StagingArea = {
   releaseAnimation: {
     durationSec: RELEASE_DURATION_SEC,
     playOnCast: true,
-    // Swung up and forward, fingertips dipping as the fingers fling open (handsMotion times them
-    // on the same clock), then lowered back down. High enough that the opened fingers clear the table.
+    // Snappy forward throw peaking around t = 0.2 s (aligned with the dice leaving over 0..0.2 s
+    // and the fingers flinging open in handsMotion), then a smooth follow-through back to rest.
     poseInto(remainingSec, restPos, outPos, outQuat) {
-      const u = 1 - remainingSec / RELEASE_DURATION_SEC;
-      const p = Math.sin(u * Math.PI);
-      outPos.set(restPos.x, restPos.y + p * 1.6, restPos.z - p * 1.2);
-      tempEuler.set(-p * 0.5, 0, 0);
+      const u = THREE.MathUtils.clamp(1 - remainingSec / RELEASE_DURATION_SEC, 0, 1);
+      const peak = 0.28;
+      const p =
+        u < peak
+          ? 1 - (1 - u / peak) ** 2
+          : 0.5 * (1 + Math.cos((Math.PI * (u - peak)) / (1 - peak)));
+      outPos.set(restPos.x, restPos.y + p * 1.7, restPos.z - p * 1.45);
+      tempEuler.set(-p * 0.55, 0, 0);
       outQuat.setFromEuler(tempEuler);
     },
   },

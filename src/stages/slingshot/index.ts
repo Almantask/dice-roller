@@ -85,9 +85,9 @@ export const SLINGSHOT_STAGE: RollingStage = {
   },
 
   camera: {
-    // Far enough back to see the whole field and the pouch at full draw, well behind the fork
-    angled: { pos: { x: 4, y: 16.4, z: 40.9 }, lookAt: { x: 0, y: 0, z: 10 }, pullback: { x: 0, y: 1.4, z: 1.0 } },
-    overhead: { pos: { x: 0, y: 56, z: 6 }, lookAt: { x: 0, y: 0, z: 1 }, pullback: { x: 0, y: 2, z: 0 } },
+    // Far enough back and high to see the whole round yard and pull the pouch in any direction
+    angled: { pos: { x: 0, y: 24, z: 43 }, lookAt: { x: 0, y: 0, z: 2 }, pullback: { x: 0, y: 2.2, z: 2.6 } },
+    overhead: { pos: { x: 0, y: 56, z: 6 }, lookAt: { x: 0, y: 0, z: 1 }, pullback: { x: 0, y: 2.4, z: 0 } },
     closeup: { offset: { x: 0.2, y: 9.6, z: 7.4 }, lookAtY: 0.3, defaultFocus: { x: 0, z: -8 } },
     frameAll: {
       angledDir: { x: 0, y: 0.55, z: 0.83 },
