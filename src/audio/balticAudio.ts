@@ -11,6 +11,66 @@ const DIE_PITCH_SCALE: Record<PhysicalDieKind, number> = {
   d20: 0.84,
 };
 
+/** A pinball playfield part a die can strike (its impact surface). */
+export type PinballElementSurface = 'bumper' | 'kicker' | 'target' | 'post';
+
+export function isPinballElementSurface(surface: CollisionImpactEvent['surface']): surface is PinballElementSurface {
+  return surface === 'bumper' || surface === 'kicker' || surface === 'target' || surface === 'post';
+}
+
+/** One tone of a pinball part's hit: frequency (Hz) gliding to `endHz`, peak gain and decay (s). */
+interface ElementTone {
+  type: OscillatorType;
+  hz: number;
+  endHz: number;
+  gain: number;
+  decay: number;
+}
+
+/** A pinball part's hit: a filtered noise click plus a few tones. Gains are scaled by impact intensity. */
+export interface PinballElementVoice {
+  click: { type: BiquadFilterType; hz: number; q: number; gain: number; decay: number };
+  tones: ElementTone[];
+}
+
+/**
+ * Each part of the pinball sounds its own way:
+ * - pop bumper: a bright "dong" (an inharmonic bell) over the solenoid's low thunk
+ * - slingshot kicker: a snappy, dry "clack"
+ * - diamond target: a hollow wooden knock (a wood block)
+ * - post: a short, high tick
+ */
+export const PINBALL_ELEMENT_VOICES: Record<PinballElementSurface, PinballElementVoice> = {
+  bumper: {
+    click: { type: 'bandpass', hz: 2600, q: 3, gain: 0.5, decay: 0.03 },
+    tones: [
+      { type: 'sine', hz: 150, endHz: 62, gain: 0.85, decay: 0.12 }, // thunk
+      { type: 'sine', hz: 660, endHz: 652, gain: 0.55, decay: 0.42 }, // dong
+      { type: 'sine', hz: 660 * 2.76, endHz: 660 * 2.74, gain: 0.22, decay: 0.2 },
+      { type: 'triangle', hz: 660 * 5.4, endHz: 660 * 5.38, gain: 0.08, decay: 0.08 },
+    ],
+  },
+  kicker: {
+    click: { type: 'highpass', hz: 2400, q: 0.9, gain: 0.75, decay: 0.022 },
+    tones: [
+      { type: 'square', hz: 460, endHz: 210, gain: 0.22, decay: 0.035 }, // snap
+      { type: 'sine', hz: 120, endHz: 70, gain: 0.5, decay: 0.05 },
+    ],
+  },
+  target: {
+    click: { type: 'bandpass', hz: 1100, q: 4, gain: 0.45, decay: 0.03 },
+    tones: [
+      { type: 'sine', hz: 540, endHz: 500, gain: 0.6, decay: 0.09 }, // wood block body
+      { type: 'sine', hz: 1290, endHz: 1250, gain: 0.25, decay: 0.045 },
+      { type: 'sine', hz: 190, endHz: 150, gain: 0.3, decay: 0.06 },
+    ],
+  },
+  post: {
+    click: { type: 'bandpass', hz: 4600, q: 6, gain: 0.5, decay: 0.014 },
+    tones: [{ type: 'sine', hz: 2100, endHz: 1900, gain: 0.22, decay: 0.022 }],
+  },
+};
+
 /**
  * Procedural Web Audio API foley & XIVth-century Baltic acoustic synthesizer:
  * - Bone / Amber / Bog-Iron / Oak collision clatter modulated by Rapier impulse intensity
@@ -22,6 +82,8 @@ export class BalticAudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
   private lastVoiceTimes: number[] = [];
+  /** Pinball part hits have their own polyphony budget, so a die clatter never drowns them. */
+  private lastElementVoiceTimes: number[] = [];
 
   public unlock(): void {
     if (this.muted) return;
@@ -64,6 +126,11 @@ export class BalticAudioEngine {
   public playImpact(event: CollisionImpactEvent, skin: DiceMaterialSkin): void {
     if (this.muted || !this.ctx || !this.noiseBuffer || this.ctx.state !== 'running') return;
 
+    if (isPinballElementSurface(event.surface)) {
+      this.playPinballElement(event, event.surface);
+      return;
+    }
+
     const now = this.ctx.currentTime;
     // Cap polyphony to 28 impacts per 120ms window using in-place compaction (zero array alloc)
     let writeIdx = 0;
@@ -101,8 +168,6 @@ export class BalticAudioEngine {
           ? 610 // Hollow "tok-tok" inside the wooden shaft
           : event.surface === 'bowl'
             ? 760 // Ringing turned maple
-            : event.surface === 'bumper'
-              ? 2200 // Shimmering hammered-brass pinball bumper
               : event.surface === 'iron'
                 ? 1850
                 : event.surface === 'stone'
@@ -134,8 +199,6 @@ export class BalticAudioEngine {
           ? 7.5
           : event.surface === 'bowl'
             ? 9.5
-            : event.surface === 'bumper'
-              ? 12.0
               : event.surface === 'stone'
                 ? 2.2
                 : isResonant
@@ -151,36 +214,7 @@ export class BalticAudioEngine {
     noiseGain.connect(panner);
     noiseSrc.start(now);
 
-    // 2. Woody / bone / metallic body knock partial (or ringing brass bell for pinball bumpers)
-    if (event.surface === 'bumper') {
-      const bellBase = (780 + Math.abs(event.x) * 32) * (0.95 + Math.random() * 0.1);
-      const partials = [
-        { ratio: 1.0, gain: gainVal * 0.52, dur: 0.14 },
-        { ratio: 1.52, gain: gainVal * 0.28, dur: 0.095 },
-      ];
-      partials.forEach((p, idx) => {
-        const bellOsc = this.ctx!.createOscillator();
-        bellOsc.type = idx === 0 ? 'sine' : 'triangle';
-        bellOsc.frequency.setValueAtTime(bellBase * p.ratio, now);
-        bellOsc.frequency.exponentialRampToValueAtTime(bellBase * p.ratio * 0.985, now + p.dur);
-
-        const bellGain = this.ctx!.createGain();
-        bellGain.gain.setValueAtTime(p.gain, now);
-        bellGain.gain.exponentialRampToValueAtTime(0.0008, now + p.dur);
-
-        bellOsc.connect(bellGain);
-        bellGain.connect(panner);
-        if (idx === 0) {
-          bellOsc.onended = () => {
-            panner.disconnect();
-          };
-        }
-        bellOsc.start(now);
-        bellOsc.stop(now + p.dur + 0.005);
-      });
-      return;
-    }
-
+    // 2. Woody / bone / metallic body knock partial
     const osc = this.ctx.createOscillator();
     osc.type = skin === 'iron' || skin === 'silver' ? 'triangle' : 'sine';
     const knockFreq =
@@ -213,5 +247,60 @@ export class BalticAudioEngine {
     };
     osc.start(now);
     osc.stop(now + 0.06);
+  }
+
+  /** A die strikes a pinball part: that part's own sound, panned to where it is. */
+  private playPinballElement(event: CollisionImpactEvent, surface: PinballElementSurface): void {
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+    let writeIdx = 0;
+    for (let i = 0; i < this.lastElementVoiceTimes.length; i++) {
+      const t = this.lastElementVoiceTimes[i]!;
+      if (now - t < 0.12) this.lastElementVoiceTimes[writeIdx++] = t;
+    }
+    this.lastElementVoiceTimes.length = writeIdx;
+    if (writeIdx >= 10) return;
+    this.lastElementVoiceTimes.push(now);
+
+    const voice = PINBALL_ELEMENT_VOICES[surface];
+    const level = 0.08 + Math.min(1, event.intensity) * 0.22;
+    // Each bumper rings at its own pitch across the playfield; other parts vary a little
+    const pitch = (surface === 'bumper' ? 1 + event.x * 0.035 : 1) * (0.97 + Math.random() * 0.06);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-0.85, Math.min(0.85, event.x / 6.5));
+    panner.connect(ctx.destination);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = voice.click.type;
+    filter.frequency.value = voice.click.hz * pitch;
+    filter.Q.value = voice.click.q;
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(level * voice.click.gain, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0008, now + voice.click.decay);
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(panner);
+    noise.start(now);
+    noise.stop(now + voice.click.decay + 0.01);
+
+    let longest = voice.click.decay;
+    for (const tone of voice.tones) {
+      const osc = ctx.createOscillator();
+      osc.type = tone.type;
+      osc.frequency.setValueAtTime(tone.hz * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(tone.endHz * pitch, now + tone.decay);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(level * tone.gain, now);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + tone.decay);
+      osc.connect(gain);
+      gain.connect(panner);
+      osc.start(now);
+      osc.stop(now + tone.decay + 0.005);
+      longest = Math.max(longest, tone.decay);
+    }
+    setTimeout(() => panner.disconnect(), (longest + 0.1) * 1000);
   }
 }

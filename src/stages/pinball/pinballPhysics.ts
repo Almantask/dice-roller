@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { drawCryptoRange } from '../../crypto/csprng';
-import type { DieThrowSpec } from '../../physics/fairPhysicsEngine';
+import { type DieThrowSpec, PHYSICS_DT } from '../../physics/fairPhysicsEngine';
 import { type LockedDieObstacle, buildLockedObstacleColliders } from '../../physics/rapierWorld';
 import type { CollisionImpactEvent } from '../../types';
 import type { EntryKinematics, LaunchShot, StagePhysics } from '../stageTypes';
@@ -20,8 +20,8 @@ import {
   isInsideTray,
   launchSpeed,
   shotReleaseSec,
-  worldToBoardSH,
 } from './layout';
+import { HIT_SHELL, KICK_SHELL, type PinballElementKind, elementContactAt, kickFade, UPHILL_KICK_LOSS, UPHILL_SIDEWAYS } from './elements';
 
 /** Shot fired by Cast / Space: a lively medium-strong shot that sweeps across the top arch into the bumpers. */
 export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.48 };
@@ -32,6 +32,8 @@ const DECK_RESTITUTION = 0.3;
 /** Smooth-planed landing tray: dice spread out cleanly across the tray instead of piling up at the ramp foot. */
 const TRAY_FRICTION = 0.28;
 const TRAY_RESTITUTION = 0.28;
+/** Slick tray walls: a die that comes to rest leaning on one slides down flat instead of staying cocked. */
+const TRAY_WALL_FRICTION = 0.04;
 /** Arch wall: ultra-slick and low-bounce so ascending dice hug and glide smoothly around the semicircle. */
 const ARCH_FRICTION = 0.02;
 const ARCH_RESTITUTION = 0.2;
@@ -424,8 +426,10 @@ function buildPinballColliders(world: RAPIER.World, obstacles: LockedDieObstacle
     L.leftWallX - wallHalfT,
     trayWallHalfH - 0.2,
     lowerCenterZ,
-    0.3,
-    0.48
+    TRAY_WALL_FRICTION,
+    0.48,
+    undefined,
+    true
   );
   addCuboid(
     world,
@@ -435,8 +439,10 @@ function buildPinballColliders(world: RAPIER.World, obstacles: LockedDieObstacle
     L.dividerCenterX,
     trayWallHalfH - 0.2,
     lowerCenterZ,
-    0.3,
-    0.48
+    TRAY_WALL_FRICTION,
+    0.48,
+    undefined,
+    true
   );
   addCuboid(
     world,
@@ -446,8 +452,10 @@ function buildPinballColliders(world: RAPIER.World, obstacles: LockedDieObstacle
     PLAYFIELD_CENTER_X,
     trayWallHalfH - 0.2,
     L.trayZFront + wallHalfT,
-    0.3,
-    0.48
+    TRAY_WALL_FRICTION,
+    0.48,
+    undefined,
+    true
   );
   // Ceiling over the drain apron & landing tray so fast dice never bounce out
   addCuboid(
@@ -549,19 +557,87 @@ function pinballEntryKinematics(
   return { pos, linVel, angVel: randomSpin(spec), entryDelaySec };
 }
 
-/** Checks if `(x, s)` is right beside a pop bumper, brass pin, or diamond splitter (for metallic chime audio). */
-function nearMetallicObstacle(x: number, y: number, z: number): boolean {
-  const { s } = worldToBoardSH(y, z);
-  for (const b of L.bumpers) {
-    if (Math.hypot(x - b.x, s - b.s) < b.radius + 0.85) return true;
+/** Kind of active part a die centred at world `(x, y, z)` is touching, if any (its hit's surface). */
+export function elementSurfaceAt(x: number, y: number, z: number): PinballElementKind | null {
+  const s = (y - L.boardOriginY) * L.sinSlope - (z - L.boardOriginZ) * L.cosSlope;
+  if (s < -0.5 || x > L.playfieldRightX + 0.5) return null;
+  return elementContactAt(x, s, HIT_SHELL)?.part.kind ?? null;
+}
+
+/** The auto-plunger at the foot of the shooter lane relaunches dice that roll back down to it. */
+const AUTO_PLUNGER_TOP_S = L.die0RestS + 1.4;
+/** Launches (every die enters far faster than this uphill) are left alone. */
+const AUTO_PLUNGER_TRIGGER_VS = 6;
+const AUTO_PLUNGER_SPEED = launchSpeed(DEFAULT_SHOT.power) * 0.92;
+
+/** Horizontal drag (1/s) on dice rolling in the landing tray, below this height. */
+const TRAY_DRAG = Number(process.env.TRAY_DRAG ?? 1.6);
+const TRAY_DRAG_TOP_Y = 1.6;
+
+const SIN = L.sinSlope;
+const COS = L.cosSlope;
+
+/**
+ * The kick of the active parts: a die touching one (centre within `KICK_SHELL` of its surface)
+ * that is not already leaving it fast enough is fired off along the part's outward normal at
+ * `max(kickSpeed, rebound × arrival speed)`, with a small hop off the deck. A pure function of
+ * position, velocity and time (the kicks fade late in a roll), so every replay is identical.
+ */
+function pinballKickAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean {
+  const dy = pos.y - L.boardOriginY;
+  const dz = pos.z - L.boardOriginZ;
+  const s = dy * SIN - dz * COS;
+  const h = dy * COS + dz * SIN;
+  if (pos.z > L.trayZBack - 0.2 && pos.y < TRAY_DRAG_TOP_Y) {
+    // The leather-lined landing tray soaks up a draining die's run so it does not pile up on the front wall
+    out.set(-vel.x * TRAY_DRAG, 0, -vel.z * TRAY_DRAG);
+    return true;
   }
-  for (const p of L.pins) {
-    if (Math.hypot(x - p.x, s - p.s) < p.radius + 0.72) return true;
+  if (pos.x > L.laneLeftX - 0.05) {
+    // Auto-plunger: a die that rolled back down the shooter lane is fired up it again
+    if (s > AUTO_PLUNGER_TOP_S) return false;
+    const vs = vel.y * SIN - vel.z * COS;
+    if (vs >= AUTO_PLUNGER_TRIGGER_VS) return false;
+    const dvs = AUTO_PLUNGER_SPEED - vs;
+    out.set(0, dvs * SIN, -dvs * COS).multiplyScalar(1 / PHYSICS_DT);
+    return true;
   }
-  for (const d of L.diamonds) {
-    if (Math.hypot(x - d.x, s - d.s) < Math.max(d.halfW, d.halfS) + 0.75) return true;
+  if (pos.x > L.playfieldRightX + 0.3) return false;
+  if (s < -0.5 || h > L.glassClearH + 0.5) return false;
+  const fade = kickFade(tSec);
+  if (fade <= 0) return false;
+  const contact = elementContactAt(pos.x, s, KICK_SHELL);
+  if (!contact) return false;
+  const { part, nx, ns } = contact;
+
+  // Velocity in playfield coordinates: across (x), uphill (s) and off the deck (h)
+  const vs = vel.y * SIN - vel.z * COS;
+  const vh = vel.y * COS + vel.z * SIN;
+
+  // Kick direction: the outward normal, except that a die struck on a part's upper side is flung
+  // off round it to the side (the way it was already heading) rather than straight back up the
+  // slope, where it would only fall onto the same part again
+  let dx = nx;
+  let ds = ns;
+  if (ns > 0) {
+    const side = Math.abs(nx) > 0.05 ? Math.sign(nx) : vel.x !== 0 ? Math.sign(vel.x) : pos.x < PLAYFIELD_CENTER_X ? -1 : 1;
+    dx = nx + side * ns * UPHILL_SIDEWAYS;
+    ds = ns * (1 - UPHILL_KICK_LOSS);
+    const inv = 1 / Math.hypot(dx, ds);
+    dx *= inv;
+    ds *= inv;
   }
-  return false;
+  const vd = vel.x * dx + vs * ds;
+  const vn = vel.x * nx + vs * ns;
+  const target = Math.max(part.kickSpeed * fade, -vn * part.rebound);
+  if (vd >= target) return false;
+  const dvd = target - vd;
+  const dvh = Math.max(0, part.hop * fade - vh);
+
+  // Board-plane direction (x, s) and the deck normal back to world: SLOPE_UP = (0, SIN, -COS), BOARD_NORMAL = (0, COS, SIN)
+  const k = 1 / PHYSICS_DT;
+  out.set(dx * dvd * k, (ds * dvd * SIN + dvh * COS) * k, (-ds * dvd * COS + dvh * SIN) * k);
+  return true;
 }
 
 export const PINBALL_PHYSICS: StagePhysics = {
@@ -582,9 +658,18 @@ export const PINBALL_PHYSICS: StagePhysics = {
       if (nearWall) return 'wood';
       return y < 0.78 ? 'leather' : 'die';
     }
-    if (nearMetallicObstacle(x, y, z)) return 'bumper';
-    return 'wood';
+    if (x > L.laneLeftX - 0.05) {
+      // The auto-plunger's iron striker at the foot of the shooter lane
+      const s = (y - L.boardOriginY) * L.sinSlope - (z - L.boardOriginZ) * L.cosSlope;
+      return s < AUTO_PLUNGER_TOP_S + 0.3 ? 'iron' : 'wood';
+    }
+    return elementSurfaceAt(x, y, z) ?? 'wood';
   },
+
+  accelerationAt: pinballKickAt,
+
+  // Hits on the bumpers, kickers, target and posts drive their sounds and lights: never drop them
+  isPriorityImpact: (surface) => surface === 'bumper' || surface === 'kicker' || surface === 'target' || surface === 'post',
 
   isValidRest(pos, alignmentDot) {
     return alignmentDot >= 0.97 && pos.y >= 0.08 && pos.y <= 1.35 && isInsideTray(pos.x, pos.z);

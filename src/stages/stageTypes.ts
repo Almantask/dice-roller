@@ -179,6 +179,11 @@ export interface StagePhysics {
    * to `StageVisuals.onRollStart`, so playback replays exactly what was simulated. No randomness.
    */
   rig?: StageRig;
+  /**
+   * Impacts on these surfaces (hits on a stage's active parts, such as pinball bumpers, that drive
+   * its sounds and lights) are kept past the per-roll impact cap.
+   */
+  isPriorityImpact?(surface: CollisionImpactEvent['surface']): boolean;
 }
 
 export interface StageRig {
@@ -371,10 +376,10 @@ export interface StageVisuals {
   /**
    * Called with every die's pre-simulated path as a roll starts to play, before the first
    * `poseKinematics` of it, so the stage can plan effects along the paths (a splash where a die hits
-   * water). Purely visual: it never changes the roll. `rig` is the stage rig's recorded poses
-   * (`StagePhysics.rig`), when it has one.
+   * water). `rig` is the stage rig's recorded poses (`StagePhysics.rig`), when it has one, and
+   * `impacts` the roll's recorded impacts, sorted by time. Purely visual: it never changes the roll.
    */
-  onRollStart?(tracks: readonly SimulatedDieTrack[], rig?: RecordedRigTrack): void;
+  onRollStart?(tracks: readonly SimulatedDieTrack[], rig?: RecordedRigTrack, impacts?: readonly CollisionImpactEvent[]): void;
   /**
    * Frees the stage's geometries and materials. The procedural textures are cached per module
    * (shared by every build) and are not disposed here.
