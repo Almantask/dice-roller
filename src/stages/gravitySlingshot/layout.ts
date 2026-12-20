@@ -3,9 +3,10 @@ import type { LaunchShot } from '../stageTypes';
 
 /**
  * Geometry of Žvaigždžių Svaidyklė, the gravity slingshot: an astronomer's star table. A sprung
- * brass sled at the near end (+z) flings the dice across a lacquered star map past three sky
- * bodies — Saulė, Mėnulis and Aušrinė — whose pull bends the dice's paths, through a belt of rocks
- * and off the map's edge into a sunken landing pad at the far end (-z). Private to the stage.
+ * brass sled at the near end (+z) flings the dice across a lacquered star map, through a belt of
+ * rocks, past three sky bodies — Saulė, Mėnulis and Aušrinė — each with its own gravity: a die that
+ * comes within a body's reach is caught, swung round it one to four times and slung on, off the
+ * map's far edge and down onto a sunken landing pad (-z). Private to the stage.
  */
 export const STAR_LAYOUT = {
   /** The star map's surface; the landing pad below its far edge is at y = 0. */
@@ -13,13 +14,9 @@ export const STAR_LAYOUT = {
   halfX: 7.0,
   /** Behind the sled, where the map ends in an invisible wall. */
   mapBackZ: 10.5,
-  /** The map's far edge, where a short ramp runs down onto the pad. */
-  ledgeZ: -13.6,
-  /** The ramp's foot: the landing pad starts here. */
-  padFrontZ: -16.0,
-  /** A slick glide strip from the ramp's foot to here, so the dice spread instead of heaping. */
-  glideEndZ: -18.5,
-  padBackZ: -22.5,
+  /** The map's far edge: the dice drop off it straight onto the pad, which starts below it. */
+  ledgeZ: -12.0,
+  padBackZ: -21.0,
   lidY: 6.5,
 
   // The sled: a tray of dice that slides back along two rails and snaps forward
@@ -34,20 +31,40 @@ export const STAR_LAYOUT = {
 
 const L = STAR_LAYOUT;
 
-/** A sky body on the map: a sphere sunk into it, whose pull (`g`) bends the paths of fast dice. */
+/**
+ * A sky body on the map: a sphere sunk into it, with its own gravity. A die whose centre comes
+ * within `reach` of the body's centre is caught (if no other body holds it and none has held it
+ * before), swung round it on a circular orbit, and let go after its loops, heading for `exitX` on
+ * the pad. A bigger body is a stronger one: a wider reach, a faster orbit and more loops.
+ */
 export interface SkyBody {
   id: 'saule' | 'menulis' | 'ausrine';
   x: number;
   z: number;
+  /** Radius of the sphere. */
   r: number;
-  g: number;
+  /** Gravity (GM): a die on an orbit of radius R round it travels at sqrt(gm / R). */
+  gm: number;
+  /** Distance from the centre within which the body catches a die. */
+  reach: number;
+  /** Orbit radii, for the closest approach and for one at the edge of the reach. */
+  orbitMin: number;
+  orbitMax: number;
+  /** 0..1: scales the loops a body swings a die round (1 to 4, more for a closer, slower approach). */
+  strength: number;
+  /** Where on the pad (x) the dice it lets go head for, clear of the other bodies. */
+  exitX: number;
 }
 
 export const SKY_BODIES: readonly SkyBody[] = [
-  { id: 'saule', x: -2.5, z: -3.0, r: 1.2, g: 70 },
-  { id: 'menulis', x: 3.0, z: -6.6, r: 0.8, g: 46 },
-  { id: 'ausrine', x: 1.3, z: -10.2, r: 0.6, g: 34 },
+  { id: 'saule', x: -3.0, z: -3.9, r: 1.1, gm: 2100, reach: 2.9, orbitMin: 2.15, orbitMax: 2.55, strength: 1.0, exitX: -4.2 },
+  { id: 'menulis', x: 3.2, z: -3.3, r: 0.8, gm: 1450, reach: 2.4, orbitMin: 1.75, orbitMax: 2.1, strength: 0.75, exitX: 4.2 },
+  { id: 'ausrine', x: 0.3, z: -8.2, r: 0.55, gm: 950, reach: 2.0, orbitMin: 1.45, orbitMax: 1.75, strength: 0.55, exitX: 0.3 },
 ];
+
+/** Most and fewest full loops a sky body swings a die round. */
+export const MIN_LOOPS = 1;
+export const MAX_LOOPS = 4;
 
 /** Centre height of a sky body's sphere: sunk so a third of it is below the map. */
 export function bodyCenterY(r: number): number {
@@ -56,18 +73,18 @@ export function bodyCenterY(r: number): number {
 
 /**
  * The rock belt just past the sled, where every die is still flying fast: the shot scatters off
- * it. (Further down the map, where the dice slow, they queue up behind rocks.)
+ * it before it reaches the sky bodies.
  */
 export const ROCKS: readonly { x: number; z: number; r: number }[] = Array.from({ length: 4 }, (_, k) => ({
   // Gaps wide enough for two dice abreast, and kept in from the walls, so no die wedges in one
   x: -4.5 + k * 3.0,
-  z: 0.6 - (k % 2) * 0.7,
+  z: 0.9 - (k % 2) * 0.7,
   r: 0.34,
 }));
 
 export const SLED_REST = new THREE.Vector3(0, L.mapY, L.sledRestZ);
-export const PAD_CZ = (L.padFrontZ + L.padBackZ) * 0.5;
-export const PAD_HALF_Z = (L.padFrontZ - L.padBackZ) * 0.5;
+export const PAD_CZ = (L.ledgeZ + L.padBackZ) * 0.5;
+export const PAD_HALF_Z = (L.ledgeZ - L.padBackZ) * 0.5;
 export const MAP_CZ = (L.ledgeZ + L.mapBackZ) * 0.5;
 export const MAP_HALF_Z = (L.mapBackZ - L.ledgeZ) * 0.5;
 /** Pull (world units on the drag plane) that draws the sled fully. */
@@ -75,7 +92,7 @@ export const FULL_DRAW_DRAG = 3.4;
 export const STAR_CAPACITY = L.trayCols * L.trayRows;
 
 export function isOnPad(x: number, z: number, margin = 0): boolean {
-  return Math.abs(x) <= L.halfX - margin && z >= L.padBackZ + margin && z <= L.padFrontZ - margin;
+  return Math.abs(x) <= L.halfX - margin && z >= L.padBackZ + margin && z <= L.ledgeZ - margin;
 }
 
 /** Slot `i` in the sled's tray at rest: one layer, front row first, filled from the middle out. */
@@ -134,7 +151,3 @@ export function sledPoseInto(pull: number, aimRad: number, outPos: THREE.Vector3
 export function shotDirInto(aimRad: number, out: THREE.Vector3): THREE.Vector3 {
   return out.set(-Math.sin(aimRad), 0, -Math.cos(aimRad));
 }
-
-/** The sky bodies' pull fades out over these seconds of the roll, so nothing can orbit for ever. */
-export const PULL_FADE_START = 5.0;
-export const PULL_FADE_END = 6.5;

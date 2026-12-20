@@ -231,6 +231,8 @@ export function simulateFairRollBatch(
     // Scripted kinematic apparatus (no current stage uses one): posed from the same clock as playback
     const script = physics.kinematicScript;
     const accelerationAt = physics.accelerationAt?.bind(physics);
+    // A field that keeps per-die state (a planet holding a die in orbit) starts every attempt afresh
+    physics.resetFieldState?.(dieCount);
     const kinematicBodies: RAPIER.RigidBody[] = [];
     const scriptEndSec = script ? script.durationSec(dieCount) : 0;
     if (script) {
@@ -317,7 +319,7 @@ export function simulateFairRollBatch(
         if (accelerationAt) {
           TEMP_POS_B.set(p.x, p.y, p.z);
           TEMP_VEL.set(lv.x, lv.y, lv.z);
-          if (accelerationAt(TEMP_POS_B, TEMP_VEL, simTime, TEMP_ACC)) {
+          if (accelerationAt(TEMP_POS_B, TEMP_VEL, simTime, TEMP_ACC, i)) {
             const k = b.mass() * PHYSICS_DT;
             b.applyImpulse({ x: TEMP_ACC.x * k, y: TEMP_ACC.y * k, z: TEMP_ACC.z * k }, true);
           }

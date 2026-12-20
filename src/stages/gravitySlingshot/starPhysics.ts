@@ -4,16 +4,18 @@ import { drawCryptoRange } from '../../crypto/csprng';
 import type { DieThrowSpec } from '../../physics/fairPhysicsEngine';
 import { type LockedDieObstacle, buildLockedObstacleColliders } from '../../physics/rapierWorld';
 import type { CollisionImpactEvent } from '../../types';
-import { type ColliderOpts, ball, box, isFlatRest, ramp, randomEntrySpin } from '../shared/physicsKit';
+import { type ColliderOpts, ball, box, isFlatRest, randomEntrySpin } from '../shared/physicsKit';
 import type { EntryKinematics, LaunchShot, StagePhysics } from '../stageTypes';
 import {
   MAP_CZ,
   MAP_HALF_Z,
-  PULL_FADE_END,
-  PULL_FADE_START,
+  MAX_LOOPS,
+  MIN_LOOPS,
+  PAD_CZ,
   ROCKS,
   SKY_BODIES,
   SLED_REST,
+  type SkyBody,
   STAR_LAYOUT as L,
   bodyCenterY,
   isOnPad,
@@ -21,7 +23,7 @@ import {
   shotReleaseSec,
 } from './layout';
 
-export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.45, aimRad: 0 };
+export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.32, aimRad: 0 };
 
 /** Lacquered star map: slick, so the dice skim far and the sky bodies have time to bend them. */
 const MAP: ColliderOpts = { friction: 0.08, restitution: 0.3, slick: true };
@@ -35,14 +37,11 @@ const BRASS: ColliderOpts = { friction: 0.15, restitution: 0.5, slick: true };
 function buildStarColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
   const hx = L.halfX;
   const t = 0.25;
-  // The map, the ramp off its far edge, and the pad (reaching back under the ramp)
+  // The map, ending in a plain drop at its far edge, and the pad below it (reaching back under it)
   box(world, hx + 0.5, 0.5, MAP_HALF_Z, 0, L.mapY - 0.5, MAP_CZ, MAP);
-  // Its top tucked just under the map's edge and its foot just above the pad: the dice only ever
-  // step down at the seams (a lip even a hair high at either one stops a sliding die dead)
-  ramp(world, { x: 0, y: 0.02, z: L.padFrontZ }, { x: 0, y: L.mapY - 0.03, z: L.ledgeZ }, hx + 0.5, MAP, 0.6);
   const padBack = L.padBackZ - 0.5;
-  box(world, hx + 0.5, 0.5, (L.ledgeZ - L.glideEndZ) * 0.5, 0, -0.5, (L.ledgeZ + L.glideEndZ) * 0.5, MAP);
-  box(world, hx + 0.5, 0.5, (L.glideEndZ - padBack) * 0.5, 0, -0.5, (L.glideEndZ + padBack) * 0.5, PAD);
+  const padFront = L.ledgeZ + 1;
+  box(world, hx + 0.5, 0.5, (padFront - padBack) * 0.5, 0, -0.5, (padFront + padBack) * 0.5, PAD);
   // Tall invisible walls all round (the visible brass rails are low), cushioned at the pad's far end
   const wallHalfH = L.lidY * 0.5;
   const allCz = (L.padBackZ + L.mapBackZ) * 0.5;
@@ -57,59 +56,250 @@ function buildStarColliders(world: RAPIER.World, obstacles: LockedDieObstacle[])
   buildLockedObstacleColliders(world, obstacles);
 }
 
-/** Dice faster than this feel the sky bodies' pull; slower ones are drawn towards the pad instead. */
-const FAST = 3.5;
-/** The pad's drift: pulls slow dice off the map (and away from the drop's foot) towards the pad. */
-const DRIFT_ACCEL = 6;
-const DRIFT_MAX_SPEED = 4.5;
-const MAX_PULL = 16;
+// ---- The sky bodies' gravity: catch, swing round 1 to 4 times, sling on ----
+
+/** No body catches a die after this (seconds into the roll), so a late one isn't still looping at the end. */
+export const CATCH_UNTIL_SEC = 2.0;
+/**
+ * From this time a held die is let go the next time it faces its exit, whatever loops it has left;
+ * so is one held longer than its loops should take (in a crowded orbit, knocked about by others).
+ */
+export const HOLD_UNTIL_SEC = 2.9;
+const HOLD_SLACK = 1.3;
+const HOLD_DOWN = 30;
+const AIR_DOWN = 20;
+/** Radial spring and damping holding a die on its orbit, and how fast its speed is brought to the orbit's. */
+const ORBIT_SPRING = 160;
+const ORBIT_DAMP = 22;
+const ORBIT_SPIN_UP = 9;
+/** A die is let go once its velocity is within this angle of the line to its exit on the pad. */
+const EXIT_ALIGN_COS = Math.cos(0.13);
+/**
+ * A die slung off a body climbs out of its well and runs down the slingshot's line to its exit on
+ * the pad: its velocity is drawn (at this rate per second) to the cruise speed along that line, so
+ * a die knocked off it by another still finds its way down. Dice no body caught do the same once
+ * the bodies have stopped catching.
+ */
+const LINE_RATE = 4;
+const LINE_MAX_ACCEL = 45;
+const CRUISE_SPEED = 11;
+/** The pad's velvet brakes a sliding die (per second of its speed), so the dice stop spread out on it. */
+const PAD_BRAKE = 2.6;
 /**
  * Slow dice upstream of a sky body or rock are nudged sideways round it (never back up the map,
  * which would hold them against the drift), so none rests leaning on one.
  */
 const NUDGE_ACCEL = 5;
+const SLOW = 3.5;
+
+/** What a sky body did with one die in the current attempt (state of the field, and a record of it). */
+export interface OrbitRecord {
+  /** Index into SKY_BODIES of the body holding (or that held) the die; -1 if none has caught it. */
+  body: number;
+  /** Whether its body has let it go (then no body catches it again). */
+  released: boolean;
+  /** Loops its body will swing it round (fixed when caught). */
+  loops: number;
+  /** Radius and speed of its orbit, and which way round it goes (+1 counter-clockwise seen from above). */
+  radius: number;
+  speed: number;
+  dir: number;
+  /** Angle swept round its body since it was caught (radians, in its own direction). */
+  swept: number;
+  lastAngle: number;
+  caughtAtSec: number;
+  releasedAtSec: number;
+}
+
+function freshRecord(): OrbitRecord {
+  return { body: -1, released: false, loops: 0, radius: 0, speed: 0, dir: 1, swept: 0, lastAngle: 0, caughtAtSec: -1, releasedAtSec: -1 };
+}
+
+let records: OrbitRecord[] = [];
+/** A throwaway record for calls without a die index (no state carries over between such calls). */
+const scratch = freshRecord();
+
+/** The orbit records of the last simulation attempt, one per die (the accepted one after a batch). */
+export function orbitRecords(): readonly OrbitRecord[] {
+  return records;
+}
 
 /**
- * The star table's fields, all horizontal and deterministic in position, velocity and time:
- * - sky bodies pull fast dice towards them (softened inverse square, capped), fading out by
- *   `PULL_FADE_END`, so a die can swing round one but never orbit for ever;
- * - slow dice on the map drift towards the pad, and are nudged off any body they lean on;
- * - over the pad (past the first stretch below the drop) nothing acts: dice settle on true gravity.
+ * Loops a body swings a die round, from how it came in: a closer pass (small `missDist`, the
+ * distance by which its straight path would miss the body's centre), a slower die and a stronger
+ * body all give more. Deterministic in the approach: no randomness.
  */
-function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean {
-  const onMap = pos.z > L.ledgeZ && pos.y < L.mapY + 2.4;
-  // The ramp and just past its foot, so no slow die stops on the ramp (any further, and the drift
-  // heaps the dice into a pile instead of letting them spread)
-  const belowDrop = pos.z <= L.ledgeZ && pos.z > L.padFrontZ - 0.8 && pos.y < 1.8;
-  if (!onMap && !belowDrop) return false;
+export function loopsFor(b: SkyBody, missDist: number, speed: number): number {
+  const closeness = THREE.MathUtils.clamp(1 - missDist / b.reach, 0, 1);
+  const slowness = THREE.MathUtils.clamp(Math.sqrt(13 / Math.max(speed, 1)), 0.75, 1.3);
+  return THREE.MathUtils.clamp(1 + Math.floor(b.strength * closeness * slowness * MAX_LOOPS), MIN_LOOPS, MAX_LOOPS);
+}
+
+/**
+ * The heading a body slings its dice off on: from its centre towards its exit on the pad. Each die
+ * leaves along it from wherever on its orbit it faces that way, so a body's dice run down parallel
+ * lanes and spread over the pad instead of all making for one spot.
+ */
+export function exitHeading(b: SkyBody): [number, number] {
+  const dx = b.exitX - b.x;
+  const dz = PAD_CZ - b.z;
+  const d = Math.hypot(dx, dz);
+  return [dx / d, dz / d];
+}
+
+function catchDie(rec: OrbitRecord, k: number, pos: THREE.Vector3, vel: THREE.Vector3, tSec: number): void {
+  const b = SKY_BODIES[k]!;
+  const rx = pos.x - b.x;
+  const rz = pos.z - b.z;
   const speed = Math.hypot(vel.x, vel.z);
-  out.set(0, 0, 0);
+  // Which way it swings round follows the side it passes on (the sign of r × v about +y, seen from above)
+  const turn = rz * vel.x - rx * vel.z;
+  const dir = turn >= 0 ? 1 : -1;
+  const missDist = speed > 0.5 ? Math.abs(turn) / speed : Math.hypot(rx, rz);
+  const u = THREE.MathUtils.clamp(missDist / b.reach, 0, 1);
+  rec.body = k;
+  rec.loops = loopsFor(b, missDist, speed);
+  rec.radius = THREE.MathUtils.lerp(b.orbitMin, b.orbitMax, u);
+  rec.speed = Math.sqrt(b.gm / rec.radius);
+  rec.dir = dir;
+  rec.swept = 0;
+  rec.lastAngle = Math.atan2(-rz, rx);
+  rec.caughtAtSec = tSec;
+}
 
-  // Drift towards the pad when slow
-  const drift = THREE.MathUtils.clamp((DRIFT_MAX_SPEED + vel.z) / DRIFT_MAX_SPEED, 0, 1); // vel.z < 0 is towards the pad
-  out.z -= DRIFT_ACCEL * drift;
-  if (!onMap) return drift > 0;
+/**
+ * Holds a caught die on its orbit: the centripetal pull for its speed round the body, a spring to
+ * the orbit's radius, and a push up to the orbit's speed. Counts the angle swept, and lets the die
+ * go once it has made its loops and faces its exit. Returns false once it has been let go.
+ */
+function holdDie(rec: OrbitRecord, pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean {
+  const b = SKY_BODIES[rec.body]!;
+  const rx = pos.x - b.x;
+  const rz = pos.z - b.z;
+  const r = Math.max(1e-4, Math.hypot(rx, rz));
+  // Angles counter-clockwise seen from above (+y): x right, -z up the screen
+  const ang = Math.atan2(-rz, rx);
+  let d = ang - rec.lastAngle;
+  if (d > Math.PI) d -= Math.PI * 2;
+  else if (d < -Math.PI) d += Math.PI * 2;
+  rec.lastAngle = ang;
+  rec.swept += d * rec.dir;
 
-  const fast = THREE.MathUtils.clamp((speed - FAST) / 2.5, 0, 1);
-  const fade = 1 - THREE.MathUtils.smoothstep(tSec, PULL_FADE_START, PULL_FADE_END);
-  for (const b of SKY_BODIES) {
-    const dx = b.x - pos.x;
-    const dz = b.z - pos.z;
-    const r2 = dx * dx + dz * dz;
-    const r = Math.sqrt(r2);
-    if (r < 1e-4) continue;
-    if (fast > 0 && fade > 0) {
-      const a = Math.min(MAX_PULL, b.g / (r2 + 1.0)) * fast * fade;
-      out.x += (dx / r) * a;
-      out.z += (dz / r) * a;
+  const ux = rx / r;
+  const uz = rz / r;
+  // Direction of travel round the body: the outward direction turned a quarter in its own direction
+  const tx = uz * rec.dir;
+  const tz = -ux * rec.dir;
+  const vr = vel.x * ux + vel.z * uz;
+  const vt = vel.x * tx + vel.z * tz;
+
+  const loopsDone = rec.swept >= Math.PI * 2 * rec.loops - Math.PI;
+  const loopSec = (Math.PI * 2 * rec.radius) / rec.speed;
+  const overdue = tSec - rec.caughtAtSec > rec.loops * loopSec * HOLD_SLACK + 0.25;
+  if (loopsDone || overdue || tSec >= HOLD_UNTIL_SEC) {
+    const [hx, hz] = exitHeading(b);
+    const speed = Math.hypot(vel.x, vel.z);
+    const aligned = speed > 1 && (vel.x * hx + vel.z * hz) / speed >= EXIT_ALIGN_COS;
+    if (aligned || tSec >= HOLD_UNTIL_SEC + 0.4) {
+      rec.released = true;
+      rec.releasedAtSec = tSec;
+      return false;
     }
-    if (fast < 1) nudgeRound(pos, b.x, b.z, b.r + 1.1, 1 - fast, out);
   }
-  if (fast < 1) for (const k of ROCKS) nudgeRound(pos, k.x, k.z, k.r + 0.55, 1 - fast, out);
-  // Slow dice along a side wall are eased towards the middle, so they don't come down the ramp
-  // into the pad's front corners and heap there
-  const wallGap = L.halfX - Math.abs(pos.x);
-  if (fast < 1 && wallGap < 1.6) out.x -= Math.sign(pos.x) * 3 * (1 - fast) * (1 - wallGap / 1.6);
+  const ar = -(vt * vt) / r - ORBIT_SPRING * (r - rec.radius) - ORBIT_DAMP * vr;
+  const at = ORBIT_SPIN_UP * (rec.speed - vt);
+  out.x = ar * ux + at * tx;
+  out.z = ar * uz + at * tz;
+  // A held die is held down to the map too, so a knock doesn't lift it off its orbit
+  if (pos.y > L.mapY + 0.75) out.y = -HOLD_DOWN;
+  return true;
+}
+
+/**
+ * The star table's fields, all horizontal and deterministic in position, velocity, time and the
+ * die's own orbit record (reset at the start of every attempt):
+ * - a die that comes within a sky body's reach is caught by it, held on a fast orbit round it for
+ *   its loops, then let go towards the pad; while a body holds a die the others have no effect on
+ *   it, and once let go no body catches it again;
+ * - a slung die slows to a cruise as it climbs out of the well and runs down the line to its exit
+ *   on the pad (as does, late on, any die no body caught); slow dice are nudged off any body or
+ *   rock they lean on;
+ * - over the pad the velvet brakes the dice, so they stop spread out over it.
+ */
+function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3, dieIndex?: number): boolean {
+  out.set(0, 0, 0);
+  if (pos.z <= L.ledgeZ) {
+    if (pos.y > 1.8) return false;
+    // Past the drop's foot the velvet brakes; slow dice at its foot are eased away from the drop's
+    // face first, so none rests leaning on it and the later dice have room to land
+    const fromLedge = L.ledgeZ - pos.z;
+    const brake = PAD_BRAKE * THREE.MathUtils.smoothstep(fromLedge, 2.0, 3.5);
+    out.x = -brake * vel.x;
+    out.z = -brake * vel.z;
+    if (fromLedge < 3.5 && vel.z > -4) out.z -= 12 * (1 - fromLedge / 3.5);
+    return true;
+  }
+  // Over the map a die knocked into the air is drawn back down to it, so none sails off its line
+  if (pos.y > L.mapY + 1.1) out.y = -AIR_DOWN;
+
+  let rec = scratch;
+  if (dieIndex !== undefined) {
+    rec = records[dieIndex] ??= freshRecord();
+  } else {
+    Object.assign(scratch, freshRecord());
+  }
+
+  if (rec.body < 0 && !rec.released && tSec < CATCH_UNTIL_SEC) {
+    // Caught by the body whose reach it is deepest inside
+    let best = -1;
+    let bestDepth = 1;
+    for (let k = 0; k < SKY_BODIES.length; k++) {
+      const b = SKY_BODIES[k]!;
+      const depth = Math.hypot(pos.x - b.x, pos.z - b.z) / b.reach;
+      if (depth < bestDepth) {
+        bestDepth = depth;
+        best = k;
+      }
+    }
+    if (best >= 0) catchDie(rec, best, pos, vel, tSec);
+  }
+  if (rec.body >= 0 && !rec.released && holdDie(rec, pos, vel, tSec, out)) return true;
+
+  const speed = Math.hypot(vel.x, vel.z);
+  // Down the line to the pad: fully once slung off a body or once the bodies stop catching; before
+  // that, a free die only once it is slow or heading the wrong way (knocked off a rock or a wall)
+  const lineWeight = rec.released || tSec >= CATCH_UNTIL_SEC ? 1 : THREE.MathUtils.clamp((vel.z + 7) / 5, 0, 1);
+  if (lineWeight > 0) {
+    let hx: number;
+    let hz: number;
+    if (rec.released) {
+      [hx, hz] = exitHeading(SKY_BODIES[rec.body]!);
+    } else {
+      hx = -pos.x * 0.4;
+      hz = PAD_CZ - pos.z;
+      const d = Math.hypot(hx, hz);
+      hx /= d;
+      hz /= d;
+    }
+    let ax = LINE_RATE * (hx * CRUISE_SPEED - vel.x);
+    let az = LINE_RATE * (hz * CRUISE_SPEED - vel.z);
+    const a = Math.hypot(ax, az);
+    const cap = LINE_MAX_ACCEL * lineWeight;
+    if (a > cap) {
+      ax *= cap / a;
+      az *= cap / a;
+    }
+    out.x += ax;
+    out.z += az;
+  }
+  const slow = 1 - THREE.MathUtils.clamp((speed - SLOW) / 2.5, 0, 1);
+  if (slow > 0) {
+    for (const b of SKY_BODIES) nudgeRound(pos, b.x, b.z, b.r + 1.1, slow, out);
+    for (const k of ROCKS) nudgeRound(pos, k.x, k.z, k.r + 0.55, slow, out);
+    // Slow dice along a side wall are eased towards the middle, so they don't heap in the pad's corners
+    const wallGap = L.halfX - Math.abs(pos.x);
+    if (wallGap < 1.6) out.x -= Math.sign(pos.x) * 3 * slow * (1 - wallGap / 1.6);
+  }
   return true;
 }
 
@@ -169,10 +359,13 @@ function starEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _n: numbe
 
 export const STAR_PHYSICS: StagePhysics = {
   gravityY: -25.0,
-  maxSimSteps: 1440, // 12 s: release (~0.6 s), a long skim past the sky bodies, the drift and settling
+  maxSimSteps: 600, // 5 s at most: release (~0.45 s), the swing round a sky body, the drop and settling
   buildColliders: buildStarColliders,
   entryKinematics: starEntryKinematics,
   accelerationAt: starAccelerationAt,
+  resetFieldState(dieCount) {
+    records = Array.from({ length: dieCount }, freshRecord);
+  },
 
   clampStartPosition(pos) {
     pos.y = Math.max(pos.y, L.mapY + 0.4);
@@ -182,8 +375,7 @@ export const STAR_PHYSICS: StagePhysics = {
     for (const b of SKY_BODIES) if (Math.hypot(x - b.x, z - b.z) < b.r + 0.7) return 'iron';
     for (const r of ROCKS) if (Math.hypot(x - r.x, z - r.z) < r.r + 0.7) return 'stone';
     if (Math.abs(x) > L.halfX - 0.8 || z > L.mapBackZ - 0.8 || z < L.padBackZ + 0.8) return 'wood';
-    if (z < L.padFrontZ) return y < 0.78 ? 'leather' : 'die';
-    if (z < L.ledgeZ) return 'wood';
+    if (z < L.ledgeZ) return y < 0.78 ? 'leather' : 'die';
     return y < L.mapY + 0.78 ? 'wood' : 'die';
   },
 

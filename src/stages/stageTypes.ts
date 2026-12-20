@@ -163,9 +163,16 @@ export interface StagePhysics {
    * An extra acceleration field (a whirlpool's swirl, a planet's pull) on top of gravity. Called
    * every step for each moving die with its position and velocity `tSec` into the batch; writes
    * the acceleration into `out` and returns true, or returns false where there is none. Pure and
-   * deterministic: the same inputs always give the same field.
+   * deterministic: the same inputs always give the same field. `dieIndex` is the die's index in
+   * the batch, for a field that keeps per-die state (reset by `resetFieldState`).
    */
-  accelerationAt?(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean;
+  accelerationAt?(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3, dieIndex?: number): boolean;
+  /**
+   * Called before the first step of every simulation attempt (retries included) with the batch
+   * size, so a field that keeps per-die state (a planet holding a die in orbit) starts afresh and
+   * each attempt stays a deterministic function of its own start kinematics.
+   */
+  resetFieldState?(dieCount: number): void;
   /**
    * Stage-owned bodies simulated with the dice (a contraption's ball, seesaw and trapdoor). Built
    * into every trial world, their poses are recorded every frame into the batch (`rig`) and handed
