@@ -100,12 +100,13 @@ export const HANDS_STAGING: StagingArea = {
   releaseAnimation: {
     durationSec: RELEASE_DURATION_SEC,
     playOnCast: true,
-    // Swung up and forward, fingertips dipping as the dice spill, then lowered back down
+    // Swung up and forward, fingertips dipping as the fingers fling open (handsMotion times them
+    // on the same clock), then lowered back down. High enough that the opened fingers clear the table.
     poseInto(remainingSec, restPos, outPos, outQuat) {
       const u = 1 - remainingSec / RELEASE_DURATION_SEC;
       const p = Math.sin(u * Math.PI);
-      outPos.set(restPos.x, restPos.y + p * 1.2, restPos.z - p * 1.1);
-      tempEuler.set(-p * 0.85, 0, 0);
+      outPos.set(restPos.x, restPos.y + p * 1.6, restPos.z - p * 1.2);
+      tempEuler.set(-p * 0.5, 0, 0);
       outQuat.setFromEuler(tempEuler);
     },
   },
