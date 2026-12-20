@@ -1,22 +1,18 @@
-import type RAPIER from '@dimforge/rapier3d-compat';
+import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { drawCryptoRange } from '../../crypto/csprng';
 import type { DieThrowSpec } from '../../physics/fairPhysicsEngine';
 import { type LockedDieObstacle, buildLockedObstacleColliders } from '../../physics/rapierWorld';
 import type { CollisionImpactEvent } from '../../types';
 import { type ColliderOpts, box, isFlatRest, ramp, randomEntrySpin } from '../shared/physicsKit';
-import type { EntryKinematics, StageKinematicScript, StagePhysics } from '../stageTypes';
+import type { EntryKinematics, StagePhysics } from '../stageTypes';
+import { CHAIN_RIG, HOPPER_WALL_GROUPS } from './chainRig';
 import {
   CHAIN_LAYOUT as L,
   FELT_CX,
   FELT_HALF_X,
-  FLAPS,
-  FLAP_LEN,
-  FLAP_THICK,
   HOPPER_CX,
-  SCRIPT_SEC,
   T,
-  flapPoseInto,
   isOnFelt,
 } from './layout';
 
@@ -30,29 +26,25 @@ const CHUTE: ColliderOpts = { friction: 0.08, restitution: 0.3, slick: true };
 const WAX: ColliderOpts = { friction: 0.15, restitution: 0.3, slick: true };
 const GUARD: ColliderOpts = { friction: 0.12, restitution: 0.4, slick: true };
 
-/** The trapdoor's two flaps: each its own kinematic body hinged at the hopper's side. */
-export const CHAIN_SCRIPT: StageKinematicScript = {
-  bodies: FLAPS.map((flap) => ({
-    buildColliders(world: RAPIER.World, body: RAPIER.RigidBody) {
-      // Its top face is level with the hinge, reaching FLAP_LEN from it (and a hair past the middle)
-      box(world, (FLAP_LEN + 0.02) * 0.5, FLAP_THICK * 0.5, L.hopperHalfZ, flap.dir * (FLAP_LEN + 0.02) * 0.5, -FLAP_THICK * 0.5, 0, OAK, body);
-    },
-    poseAt(t: number, _n: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion) {
-      flapPoseInto(flap, t, outPos, outQuat);
-    },
-  })),
-  durationSec: () => SCRIPT_SEC,
-};
-
 function buildChainColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
   const t = 0.25;
   // The hopper: glass sides and a lid (its floor is the trapdoor)
   const hHalfY = (L.hopperTopY - L.hopperFloorY) * 0.5 + 0.2;
   const hCy = (L.hopperTopY + L.hopperFloorY) * 0.5 + 0.1;
   const hHalfX = (L.hopperX1 - L.hopperX0) * 0.5;
+  // (in their own collision group: the trapdoor's flaps hinge flush inside them)
+  const glass = (hx: number, hz: number, x: number, z: number) =>
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(hx, hHalfY, hz)
+        .setTranslation(x, hCy, z)
+        .setFriction(GLASS.friction!)
+        .setRestitution(GLASS.restitution!)
+        .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
+        .setCollisionGroups(HOPPER_WALL_GROUPS)
+    );
   for (const s of [-1, 1]) {
-    box(world, t, hHalfY, L.hopperHalfZ + 2 * t, HOPPER_CX + s * (hHalfX + t), hCy, 0, GLASS);
-    box(world, hHalfX + 2 * t, hHalfY, t, HOPPER_CX, hCy, s * (L.hopperHalfZ + t), GLASS);
+    glass(t, L.hopperHalfZ + 2 * t, HOPPER_CX + s * (hHalfX + t), 0);
+    glass(hHalfX + 2 * t, t, HOPPER_CX, s * (L.hopperHalfZ + t));
   }
   box(world, hHalfX + 1, t, L.hopperHalfZ + 1, HOPPER_CX, L.hopperTopY + 0.4 + t, 0, GLASS);
 
@@ -117,10 +109,10 @@ const FILL_END = 8.6;
 
 export const CHAIN_PHYSICS: StagePhysics = {
   gravityY: -25.0,
-  maxSimSteps: 1560, // 13 s: the machine runs 2.5 s, the belt and chute take ~4 s, then settling
+  maxSimSteps: 1560, // 13 s: the machine opens the trapdoor at ~2.5 s, the belt and chute take ~4 s, then settling
   buildColliders: buildChainColliders,
   entryKinematics: chainEntryKinematics,
-  kinematicScript: CHAIN_SCRIPT,
+  rig: CHAIN_RIG,
 
   /**
    * The belt drives what rides on it towards the chute (from when the machine starts it); on the

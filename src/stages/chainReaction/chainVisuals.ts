@@ -2,33 +2,39 @@ import * as THREE from 'three';
 import type { GraphicsMode, ThemeMode } from '../../types';
 import { addMesh, canvasTexture, plankTexture, simpleStageVisuals } from '../shared/visualKit';
 import type { StageVisuals } from '../stageTypes';
+import { type RecordedRigTrack, sampleRigPoseAtTime } from '../../physics/fairPhysicsEngine';
+import { railRodEnds } from './chainRig';
 import {
   BALL_R,
+  BOLT_HALF,
   CHAIN_LAYOUT as L,
-  CUP,
   DOMINO_COUNT,
-  DOMINO_GAP,
+  DOMINO_DEPTH,
   DOMINO_H,
   DOMINO_SHELF_Y,
   DOMINO_THICK,
-  DOMINO_X0,
   FELT_CX,
   FELT_HALF_X,
   FLAPS,
   FLAP_LEN,
+  FLAP_TAB_DEPTH,
+  FLAP_TAB_LEN,
   FLAP_THICK,
   HOPPER_CX,
+  LEVER_ARM_DOWN,
   LEVER_PIVOT,
-  RAIL_BOTTOM,
+  RAIL_ROD_R,
   RAIL_TOP,
   SEESAW_HALF,
   SEESAW_PIVOT,
+  SHELF_X0,
+  SHELF_X1,
+  STRIKER_H,
+  STRIKER_LIP_H,
+  STRIKER_LIP_X,
+  STRIKER_X,
   T,
-  ballPosInto,
-  dominoAngleAt,
-  flapPoseInto,
-  leverAngleAt,
-  seesawAngleAt,
+  rigRestPoseInto,
 } from './layout';
 
 const FLOOR_Y = -1.0;
@@ -304,6 +310,8 @@ export function chainVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   const flapGroups = FLAPS.map((flap) => {
     const g = new THREE.Group();
     addMesh(g, new THREE.BoxGeometry(FLAP_LEN, FLAP_THICK, L.hopperHalfZ * 2), oakMat, (flap.dir * FLAP_LEN) / 2, -FLAP_THICK / 2, 0);
+    // The tab past the back wall that rests on the bolt
+    addMesh(g, new THREE.BoxGeometry(FLAP_TAB_LEN, FLAP_THICK, FLAP_TAB_DEPTH), brassMat, flap.dir * (FLAP_LEN - FLAP_TAB_LEN / 2), -FLAP_THICK / 2, -L.hopperHalfZ - FLAP_TAB_DEPTH / 2);
     const hinge = addMesh(g, new THREE.CylinderGeometry(0.09, 0.09, L.hopperHalfZ * 2 + 0.2, 10), brassMat, 0, -0.02, 0);
     hinge.rotation.x = Math.PI / 2;
     arena.add(g);
@@ -313,16 +321,17 @@ export function chainVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   // ---- The machine along the back ----
   const mz = L.machineZ;
   // The rail: two brass rods from the top to the seesaw
-  for (const dz of [-0.22, 0.22]) {
-    const rod = addMesh(arena, new THREE.CylinderGeometry(0.05, 0.05, 1, 8), brassMat, 0, 0, 0);
-    poseRod(rod, RAIL_TOP.clone().add(new THREE.Vector3(-0.3, -BALL_R - 0.02, dz)), RAIL_BOTTOM.clone().add(new THREE.Vector3(0.15, -BALL_R - 0.02, dz)));
+  for (const side of [-1, 1] as const) {
+    const rod = addMesh(arena, new THREE.CylinderGeometry(RAIL_ROD_R, RAIL_ROD_R, 1, 8), brassMat, 0, 0, 0);
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    railRodEnds(side, a, b);
+    poseRod(rod, a, b);
   }
   addMesh(arena, new THREE.BoxGeometry(0.3, RAIL_TOP.y - FLOOR_Y, 0.3), oakMat, RAIL_TOP.x - 0.5, (RAIL_TOP.y + FLOOR_Y) / 2, mz - 0.45);
-  // The ball and the cup it ends in
+  // The ball, with a dark band so it is seen to roll
   const ball = addMesh(arena, new THREE.SphereGeometry(BALL_R, 20, 14), brassMat, RAIL_TOP.x, RAIL_TOP.y, mz);
-  addMesh(arena, new THREE.CylinderGeometry(0.5, 0.38, 0.55, 16, 1, true), brassMat, CUP.x, CUP.y - BALL_R + 0.2, mz);
-  addMesh(arena, new THREE.CylinderGeometry(0.38, 0.38, 0.06, 16), brassMat, CUP.x, CUP.y - BALL_R - 0.05, mz);
-  addMesh(arena, new THREE.BoxGeometry(0.12, 0.12, mz - WALL_Z), ironMat, CUP.x, CUP.y - BALL_R - 0.1, (mz + WALL_Z) / 2);
+  addMesh(ball, new THREE.TorusGeometry(BALL_R * 0.99, 0.035, 6, 24), ironMat, 0, 0, 0);
   // The seesaw on its fulcrum
   const fulcrum = new THREE.Shape();
   fulcrum.moveTo(-0.35, -0.55);
@@ -337,18 +346,19 @@ export function chainVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   const seesaw = new THREE.Group();
   seesaw.position.copy(SEESAW_PIVOT);
   addMesh(seesaw, new THREE.BoxGeometry(SEESAW_HALF * 2, 0.12, 0.62), oakMat, 0, 0.02, 0);
+  addMesh(seesaw, new THREE.BoxGeometry(0.12, STRIKER_H, 0.4), brassMat, STRIKER_X, 0.08 + STRIKER_H / 2, 0);
+  addMesh(seesaw, new THREE.BoxGeometry(0.1, STRIKER_LIP_H, 0.4), oakMat, STRIKER_LIP_X, 0.08 + STRIKER_LIP_H / 2, 0);
+  addMesh(seesaw, new THREE.BoxGeometry(0.44, 0.24, 0.4), ironMat, -SEESAW_HALF + 0.3, -0.16, 0);
   arena.add(seesaw);
   // The dominoes on their shelf
-  const shelfX0 = DOMINO_X0 - 0.5;
-  const shelfX1 = LEVER_PIVOT.x + 0.4;
+  const shelfX0 = SHELF_X0;
+  const shelfX1 = SHELF_X1;
   addMesh(arena, new THREE.BoxGeometry(shelfX1 - shelfX0, 0.14, 1.0), oakMat, (shelfX0 + shelfX1) / 2, DOMINO_SHELF_Y - 0.07, mz);
-  for (const x of [shelfX0 + 0.4, shelfX1 - 0.4]) addMesh(arena, new THREE.BoxGeometry(0.12, 0.5, mz - WALL_Z), ironMat, x, DOMINO_SHELF_Y - 0.35, (mz + WALL_Z) / 2);
-  const dominoGeom = new THREE.BoxGeometry(DOMINO_THICK, DOMINO_H, 0.62);
+  for (const x of [shelfX0 + 0.3, shelfX1 - 0.3]) addMesh(arena, new THREE.BoxGeometry(0.12, 0.5, mz - WALL_Z), ironMat, x, DOMINO_SHELF_Y - 0.35, (mz + WALL_Z) / 2);
+  const dominoGeom = new THREE.BoxGeometry(DOMINO_THICK, DOMINO_H, DOMINO_DEPTH);
   dominoGeom.translate(-DOMINO_THICK / 2, DOMINO_H / 2, 0);
-  const dominoes = Array.from({ length: DOMINO_COUNT }, (_, i) =>
-    addMesh(arena, dominoGeom, ivoryMat, DOMINO_X0 + i * DOMINO_GAP + DOMINO_THICK, DOMINO_SHELF_Y, mz)
-  );
-  // The lever, and the pull rod from it down to the trapdoor's latch
+  const dominoes = Array.from({ length: DOMINO_COUNT }, () => addMesh(arena, dominoGeom, ivoryMat, 0, DOMINO_SHELF_Y, mz));
+  // The lever, and the pull rod from it down to the bolt under the trapdoor's tabs
   const lever = new THREE.Group();
   lever.position.copy(LEVER_PIVOT);
   addMesh(lever, new THREE.BoxGeometry(0.12, 1.9, 0.16), ironMat, 0, 0.25, 0);
@@ -356,8 +366,9 @@ export function chainVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   arena.add(lever);
   addMesh(arena, new THREE.CylinderGeometry(0.11, 0.11, 0.3, 10), brassMat, LEVER_PIVOT.x, LEVER_PIVOT.y, mz - 0.2).rotation.x = Math.PI / 2;
   const pullRod = addMesh(arena, new THREE.CylinderGeometry(0.04, 0.04, 1, 6), brassMat, 0, 0, 0);
-  const latch = new THREE.Vector3(L.hopperX1 + 0.15, L.hopperFloorY + 0.1, -L.hopperHalfZ - 0.2);
-  addMesh(arena, new THREE.BoxGeometry(0.3, 0.2, 0.3), brassMat, latch.x, latch.y, latch.z);
+  const bolt = addMesh(arena, new THREE.BoxGeometry(BOLT_HALF.x * 2, BOLT_HALF.y * 2, BOLT_HALF.z * 2), ironMat, 0, 0, 0);
+  // The bolt's guide, fixed behind the hopper
+  addMesh(arena, new THREE.BoxGeometry(BOLT_HALF.x * 2 + 0.2, 0.06, 0.9), brassMat, HOPPER_CX, L.hopperFloorY - FLAP_THICK - 0.15, -L.hopperHalfZ - FLAP_TAB_DEPTH - 0.25);
 
   // ---- The lamp over the landing ----
   const lampPos = new THREE.Vector3(FELT_CX - 0.5, 10.5, 0.5);
@@ -395,25 +406,25 @@ export function chainVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   const tmpPos = new THREE.Vector3();
   const tmpQuat = new THREE.Quaternion();
   const leverEnd = new THREE.Vector3();
+  const boltEnd = new THREE.Vector3();
+  /** The rig's recorded poses of the roll being played (none: everything at rest). */
+  let rig: RecordedRigTrack | undefined;
+  const rigParts: THREE.Object3D[] = [ball, seesaw, ...dominoes, lever, bolt, ...flapGroups];
   const beltDistAt = (t: number) => {
     // Runs up to speed over a third of a second, then at the belt's speed until the dice are settled
     const s = Math.max(0, t - T.beltStart);
     return L.beltSpeed * (s > 0.33 ? s - 0.165 : (s * s) / 0.66);
   };
   const poseAll = (t: number) => {
-    FLAPS.forEach((flap, i) => {
-      flapPoseInto(flap, t, tmpPos, tmpQuat);
-      flapGroups[i]!.position.copy(tmpPos);
-      flapGroups[i]!.quaternion.copy(tmpQuat);
+    rigParts.forEach((part, i) => {
+      if (rig) sampleRigPoseAtTime(rig, i, t, tmpPos, tmpQuat);
+      else rigRestPoseInto(i, tmpPos, tmpQuat);
+      part.position.copy(tmpPos);
+      part.quaternion.copy(tmpQuat);
     });
-    ballPosInto(t, ball.position);
-    seesaw.rotation.z = -seesawAngleAt(t);
-    dominoes.forEach((d, i) => {
-      d.rotation.z = dominoAngleAt(i, t);
-    });
-    lever.rotation.z = leverAngleAt(t);
-    leverEnd.set(0, -0.7, 0).applyEuler(lever.rotation).add(LEVER_PIVOT);
-    poseRod(pullRod, leverEnd, latch);
+    leverEnd.set(0, -LEVER_ARM_DOWN, 0).applyQuaternion(lever.quaternion).add(lever.position);
+    boltEnd.copy(bolt.position).setZ(bolt.position.z - BOLT_HALF.z);
+    poseRod(pullRod, leverEnd, boltEnd);
     const d = beltDistAt(t);
     leatherTex.offset.x = -((d / BELT_TILE) % 1);
     for (const r of rollers) r.rotation.y = -d / ROLLER_R;
@@ -422,7 +433,7 @@ export function chainVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
   };
   poseAll(0);
 
-  return simpleStageVisuals(arena, { group: stagingGroup, restPos: stagingRest }, {
+  const visuals = simpleStageVisuals(arena, { group: stagingGroup, restPos: stagingRest }, {
     textures: [floorTex, wallTex, oakTex, waxTex, blueprintTex, leatherTex],
     theme: initialTheme,
     mode: initialMode,
@@ -434,4 +445,11 @@ export function chainVisuals(initialTheme: ThemeMode = 'dark', initialMode: Grap
       poseAll(t);
     },
   });
+  return {
+    ...visuals,
+    // Each roll replays the machine exactly as the pre-sim ran it
+    onRollStart(_tracks, recorded) {
+      rig = recorded;
+    },
+  };
 }

@@ -64,6 +64,16 @@ export interface PreSimulatedRollBatch {
   timestamp: number;
   /** How many physics trials it took to find one where every die tumbled and settled validly. */
   attempts: number;
+  /** The stage rig's recorded poses (`StagePhysics.rig`), when the stage has one. */
+  rig?: RecordedRigTrack;
+}
+
+/** Every frame's pose of each body of a stage rig, recorded by the pre-sim at {@link PHYSICS_HZ}. */
+export interface RecordedRigTrack {
+  bodyCount: number;
+  frameCount: number;
+  positions: Float32Array; // frameCount * bodyCount * 3, frame-major
+  quaternions: Float32Array; // frameCount * bodyCount * 4
 }
 
 const TEMP_POS = new THREE.Vector3();
@@ -114,6 +124,10 @@ export function simulateFairRollBatch(
   let chosenImpacts: CollisionImpactEvent[] = [];
   let chosenSteps = 0;
   let attemptsUsed = 0;
+  // The stage rig's per-frame poses (sized on the first trial, reused by the rest)
+  let rigPos: Float32Array | null = null;
+  let rigQuat: Float32Array | null = null;
+  let rigCount = 0;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     attemptsUsed = attempt + 1;
@@ -232,6 +246,16 @@ export function simulateFairRollBatch(
       }
     }
 
+    // Stage-owned bodies (a contraption): recorded every frame so playback replays the trial exactly
+    const rig = physics.rig?.build(world, dieCount);
+    if (rig) {
+      rigCount = rig.bodies.length;
+      rigPos ??= new Float32Array((maxSimSteps + 1) * rigCount * 3);
+      rigQuat ??= new Float32Array((maxSimSteps + 1) * rigCount * 4);
+      recordRigFrame(rig.bodies, 0, rigPos, rigQuat);
+    }
+    const rigEndSec = physics.rig ? physics.rig.durationSec(dieCount) : 0;
+
     let quietFrames = 0;
     let totalSteps = maxSimSteps;
     // On the last attempt run to the end anyway: its result is shown even if it is not valid
@@ -246,7 +270,9 @@ export function simulateFairRollBatch(
           kinematicBodies[k]!.setNextKinematicRotation(TEMP_QUAT_A);
         }
       }
+      rig?.beforeStep?.(step * PHYSICS_DT);
       world.step();
+      if (rig) recordRigFrame(rig.bodies, step, rigPos!, rigQuat!);
       let allQuiet = true;
       const simTime = step * PHYSICS_DT;
       const pOff = step * 3;
@@ -355,7 +381,7 @@ export function simulateFairRollBatch(
         break;
       }
 
-      if (allQuiet && step > 35 && step * PHYSICS_DT >= scriptEndSec) {
+      if (allQuiet && step > 35 && step * PHYSICS_DT >= Math.max(scriptEndSec, rigEndSec)) {
         quietFrames += 1;
         if (quietFrames >= 14) {
           totalSteps = step;
@@ -450,6 +476,15 @@ export function simulateFairRollBatch(
 
   return {
     tracks,
+    rig:
+      rigPos && rigQuat
+        ? {
+            bodyCount: rigCount,
+            frameCount,
+            positions: rigPos.slice(0, frameCount * rigCount * 3),
+            quaternions: rigQuat.slice(0, frameCount * rigCount * 4),
+          }
+        : undefined,
     impacts: chosenImpacts,
     attempts: attemptsUsed,
     durationSec: chosenSteps * PHYSICS_DT,
@@ -457,6 +492,46 @@ export function simulateFairRollBatch(
     batchDigestHex,
     timestamp,
   };
+}
+
+function recordRigFrame(bodies: RAPIER.RigidBody[], frame: number, pos: Float32Array, quat: Float32Array): void {
+  for (let k = 0; k < bodies.length; k++) {
+    const p = bodies[k]!.translation();
+    const r = bodies[k]!.rotation();
+    const o = (frame * bodies.length + k) * 3;
+    pos[o] = p.x;
+    pos[o + 1] = p.y;
+    pos[o + 2] = p.z;
+    const q = (frame * bodies.length + k) * 4;
+    quat[q] = r.x;
+    quat[q + 1] = r.y;
+    quat[q + 2] = r.z;
+    quat[q + 3] = r.w;
+  }
+}
+
+/** Interpolated world pose of body `body` of a recorded stage rig `tSec` into playback. */
+export function sampleRigPoseAtTime(
+  rig: RecordedRigTrack,
+  body: number,
+  tSec: number,
+  outPos: THREE.Vector3,
+  outQuat: THREE.Quaternion
+): void {
+  const exactFrame = THREE.MathUtils.clamp(tSec * PHYSICS_HZ, 0, rig.frameCount - 1);
+  const f0 = Math.floor(exactFrame);
+  const f1 = Math.min(f0 + 1, rig.frameCount - 1);
+  const alpha = exactFrame - f0;
+  const P = rig.positions;
+  const p0 = (f0 * rig.bodyCount + body) * 3;
+  const p1 = (f1 * rig.bodyCount + body) * 3;
+  outPos.set(P[p0]! + (P[p1]! - P[p0]!) * alpha, P[p0 + 1]! + (P[p1 + 1]! - P[p0 + 1]!) * alpha, P[p0 + 2]! + (P[p1 + 2]! - P[p0 + 2]!) * alpha);
+  const Q = rig.quaternions;
+  const q0 = (f0 * rig.bodyCount + body) * 4;
+  const q1 = (f1 * rig.bodyCount + body) * 4;
+  outQuat.set(Q[q0]!, Q[q0 + 1]!, Q[q0 + 2]!, Q[q0 + 3]!);
+  TEMP_QUAT_B.set(Q[q1]!, Q[q1 + 1]!, Q[q1 + 2]!, Q[q1 + 3]!);
+  outQuat.slerp(TEMP_QUAT_B, alpha);
 }
 
 /**

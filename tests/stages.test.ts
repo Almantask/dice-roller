@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { evaluateTopReadingIndex } from '../src/math/polyhedra';
-import { type DieThrowSpec, simulateFairRollBatch } from '../src/physics/fairPhysicsEngine';
+import { type DieThrowSpec, type RecordedRigTrack, sampleRigPoseAtTime, simulateFairRollBatch } from '../src/physics/fairPhysicsEngine';
 import { type LockedDieObstacle, initRapier } from '../src/physics/rapierWorld';
 import { MAX_PHYSICAL_DICE } from '../src/rules/dndEvaluator';
 import { TOWER_LAYOUT } from '../src/stages/diceTower/layout';
@@ -18,7 +18,7 @@ import { GRAVITY_SLINGSHOT_STAGE } from '../src/stages/gravitySlingshot';
 import { SLED_REST as STAR_SLED_REST } from '../src/stages/gravitySlingshot/layout';
 import { UNLIT_ROOM_STAGE } from '../src/stages/unlitRoom';
 import { CHAIN_REACTION_STAGE } from '../src/stages/chainReaction';
-import { CHAIN_LAYOUT, T as CHAIN_T, ballPosInto, dominoAngleAt, flapAngleAt, leverAngleAt } from '../src/stages/chainReaction/layout';
+import { CHAIN_LAYOUT, T as CHAIN_T, DOMINO_COUNT, RIG as CHAIN_RIG_BODY, rigRestPoseInto as chainRestPoseInto, zAngleOf } from '../src/stages/chainReaction/layout';
 import type { RollingStage } from '../src/stages/stageTypes';
 import { DEFAULT_STAGE, STAGES, getStage, stagesFor } from '../src/stages/registry';
 import type { PhysicalDieKind } from '../src/types';
@@ -538,31 +538,86 @@ describe('The chain-reaction contraption (Grandininė Reakcija)', () => {
     }
   }, 60_000);
 
-  it('shuts the trapdoor again after the roll, the same every replay', () => {
-    expectScriptRestsAndReplays(stage);
+  /** A 10-die roll's recorded machine: the turn of rig body `i` and its pose, `t` into the roll. */
+  function chainRun() {
+    const n = 10;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `chain-run-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    const batch = simulateFairRollBatch(specs, [], stage.physics, 1);
+    const rig = batch.rig!;
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const angle = (i: number, t: number) => {
+      sampleRigPoseAtTime(rig, i, t, pos, quat);
+      return zAngleOf(quat);
+    };
+    /** First time (to the frame) at which `cond` holds, or Infinity. */
+    const firstTime = (cond: (t: number) => boolean) => {
+      for (let f = 0; f < rig.frameCount; f++) if (cond(f / 120)) return f / 120;
+      return Infinity;
+    };
+    return { batch, rig, angle, firstTime, pos, quat };
+  }
+
+  it('records the machine every frame and leaves it back at rest after the roll', () => {
+    const { batch, rig } = chainRun();
+    expect(rig.bodyCount).toBe(CHAIN_RIG_BODY.count);
+    expect(rig.frameCount).toBe(batch.tracks[0]!.frameCount);
+    expect(batch.durationSec).toBeGreaterThanOrEqual(CHAIN_T.resetEnd);
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const qa = new THREE.Quaternion();
+    const qb = new THREE.Quaternion();
+    // The first and last frames are the rest pose the stage is drawn in between rolls
+    for (let i = 0; i < rig.bodyCount; i++) {
+      chainRestPoseInto(i, a, qa);
+      for (const t of [0, batch.durationSec, batch.durationSec + 2]) {
+        sampleRigPoseAtTime(rig as RecordedRigTrack, i, t, b, qb);
+        expect(a.distanceTo(b)).toBeLessThan(1e-3);
+        expect(Math.abs(qa.dot(qb))).toBeGreaterThan(1 - 1e-5);
+      }
+    }
   });
 
-  it('runs the chain in order: ball, dominoes, lever, trapdoor, then the belt', () => {
-    // The ball is in its cup before the last domino has fallen, and the lever has swung before the trapdoor opens
-    const ball = new THREE.Vector3();
-    const last = 5;
-    const lastFallen = CHAIN_T.firstDomino + last * CHAIN_T.dominoStep + CHAIN_T.dominoFall;
-    expect(CHAIN_T.ballInCup).toBeLessThanOrEqual(lastFallen);
-    expect(lastFallen).toBeLessThanOrEqual(CHAIN_T.leverEnd);
-    expect(CHAIN_T.leverEnd).toBeLessThanOrEqual(CHAIN_T.flapsOpen);
-    // Each domino starts to fall only once the one before it is on its way
-    for (let i = 1; i <= last; i++) {
-      const t = CHAIN_T.firstDomino + i * CHAIN_T.dominoStep;
-      expect(dominoAngleAt(i, t)).toBeCloseTo(0, 6);
-      expect(dominoAngleAt(i - 1, t)).toBeLessThan(0);
+  it('runs the chain by physics, in order: ball, seesaw, dominoes, lever, trapdoor, then the dice drop', () => {
+    const { batch, angle, firstTime, pos, quat } = chainRun();
+    // The ball rolls down the rail and lands on the seesaw, which tips (its right end comes down)
+    const tipped = firstTime((t) => angle(CHAIN_RIG_BODY.seesaw, t) < 0);
+    expect(tipped).toBeGreaterThan(0.8);
+    sampleRigPoseAtTime(batch.rig!, CHAIN_RIG_BODY.ball, tipped, pos, quat);
+    expect(pos.x).toBeGreaterThan(-11.2);
+    // Each domino is knocked over after the one before it
+    let prev = tipped;
+    for (let k = 0; k < DOMINO_COUNT; k++) {
+      const fell = firstTime((t) => angle(CHAIN_RIG_BODY.domino0 + k, t) < -0.3);
+      expect(fell).toBeGreaterThan(prev);
+      prev = fell;
     }
-    // At rest (before and long after) everything is back where it started
-    for (const t of [0, CHAIN_T.resetEnd + 0.1, 12]) {
-      expect(flapAngleAt(t)).toBe(0);
-      expect(leverAngleAt(t)).toBeCloseTo(0, 6);
-      expect(ballPosInto(t, ball).distanceTo(ballPosInto(0, new THREE.Vector3()))).toBeCloseTo(0, 6);
+    // The last one pushes the lever over, which draws the bolt and lets the flaps fall open
+    const tripped = firstTime((t) => angle(CHAIN_RIG_BODY.lever, t) < -0.3);
+    expect(tripped).toBeGreaterThan(prev - 0.25);
+    const opened = firstTime((t) => angle(CHAIN_RIG_BODY.flap0, t) < -0.3 && angle(CHAIN_RIG_BODY.flap0 + 1, t) > 0.3);
+    expect(opened).toBeGreaterThan(tripped);
+    expect(opened).toBeLessThan(3.2);
+    // No die leaves the hopper before the trapdoor has opened, and every die has left it soon after
+    for (const track of batch.tracks) {
+      let dropped = Infinity;
+      for (let f = 0; f < track.frameCount; f++) {
+        if (track.positions[f * 3 + 1]! < CHAIN_LAYOUT.hopperFloorY - 0.6) {
+          dropped = f / 120;
+          break;
+        }
+      }
+      expect(dropped).toBeGreaterThan(opened - 0.15);
+      expect(dropped).toBeLessThan(opened + 1.5);
     }
-    expect(flapAngleAt(CHAIN_T.flapsOpened + 0.5)).toBeGreaterThan(1.4);
+    // The flaps hang open while the dice go, and are shut again before the machine is reset
+    expect(angle(CHAIN_RIG_BODY.flap0, CHAIN_T.flapsClose - 0.1)).toBeLessThan(-1.3);
+    expect(angle(CHAIN_RIG_BODY.flap0, CHAIN_T.flapsClosed)).toBeCloseTo(0, 3);
 
     // The belt does nothing until the machine starts it, then drives towards the chute
     const accel = stage.physics.accelerationAt!;

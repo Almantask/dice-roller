@@ -1437,7 +1437,7 @@ class SamogitianDiceApp {
     const batch = simulateFairRollBatch(specs, obstacles, this.stage.physics);
     batch.impacts.sort((a, b) => a.time - b.time);
     if (!launch) this.planEntryHops(batch);
-    this.sceneManager.stageVisuals.onRollStart?.(batch.tracks);
+    this.sceneManager.stageVisuals.onRollStart?.(batch.tracks, batch.rig);
 
     this.activeRoll = {
       batch,

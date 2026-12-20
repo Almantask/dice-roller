@@ -1,6 +1,6 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
-import type { DieThrowSpec, SimulatedDieTrack } from '../physics/fairPhysicsEngine';
+import type { DieThrowSpec, RecordedRigTrack, SimulatedDieTrack } from '../physics/fairPhysicsEngine';
 import type { LockedDieObstacle } from '../physics/rapierWorld';
 import type { CollisionImpactEvent, GraphicsMode, ThemeMode } from '../types';
 
@@ -166,6 +166,25 @@ export interface StagePhysics {
    * deterministic: the same inputs always give the same field.
    */
   accelerationAt?(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean;
+  /**
+   * Stage-owned bodies simulated with the dice (a contraption's ball, seesaw and trapdoor). Built
+   * into every trial world, their poses are recorded every frame into the batch (`rig`) and handed
+   * to `StageVisuals.onRollStart`, so playback replays exactly what was simulated. No randomness.
+   */
+  rig?: StageRig;
+}
+
+export interface StageRig {
+  /** Builds the rig into a fresh trial world for an `n`-die batch: its bodies (recorded in this order) and an optional per-step hook. */
+  build(world: RAPIER.World, n: number): StageRigInstance;
+  /** When the rig is back at rest for an `n`-die batch; the sim never ends before this. */
+  durationSec(n: number): number;
+}
+
+export interface StageRigInstance {
+  bodies: RAPIER.RigidBody[];
+  /** Called before each world step with the time that step ends at (latches, resets). */
+  beforeStep?(tSec: number): void;
 }
 
 export interface StageKinematicBody {
@@ -345,9 +364,10 @@ export interface StageVisuals {
   /**
    * Called with every die's pre-simulated path as a roll starts to play, before the first
    * `poseKinematics` of it, so the stage can plan effects along the paths (a splash where a die hits
-   * water). Purely visual: it never changes the roll.
+   * water). Purely visual: it never changes the roll. `rig` is the stage rig's recorded poses
+   * (`StagePhysics.rig`), when it has one.
    */
-  onRollStart?(tracks: readonly SimulatedDieTrack[]): void;
+  onRollStart?(tracks: readonly SimulatedDieTrack[], rig?: RecordedRigTrack): void;
   /**
    * Frees the stage's geometries and materials. The procedural textures are cached per module
    * (shared by every build) and are not disposed here.
