@@ -15,6 +15,9 @@ const LIN_QUIET_SQ = 0.035 * 0.035;
 const ANG_QUIET_SQ = 0.07 * 0.07;
 const IMPACT_DV_SQ = 0.65 * 0.65;
 const SHAKE_IMPACT_DV_SQ = 1.25 * 1.25;
+/** Impacts recorded per roll (sounds), plus extra room for hits on a stage's active parts. */
+const MAX_IMPACTS = 180;
+const MAX_PRIORITY_IMPACTS = 720;
 
 /**
  * Every die in an accepted trial must have rotated through at least one full turn.
@@ -217,6 +220,7 @@ export function simulateFairRollBatch(
     // Scripted kinematic apparatus (no current stage uses one): posed from the same clock as playback
     const script = physics.kinematicScript;
     const accelerationAt = physics.accelerationAt?.bind(physics);
+    const isPriorityImpact = physics.isPriorityImpact?.bind(physics);
     const kinematicBodies: RAPIER.RigidBody[] = [];
     const scriptEndSec = script ? script.durationSec(dieCount) : 0;
     if (script) {
@@ -331,10 +335,15 @@ export function simulateFairRollBatch(
             hasImpacted[i] = 1;
             firstImpactSec[i] = simTime;
           }
-          if (impacts.length < 180) {
+          const underCap = impacts.length < MAX_IMPACTS;
+          const surface =
+            underCap || (isPriorityImpact && impacts.length < MAX_IMPACTS + MAX_PRIORITY_IMPACTS)
+              ? physics.classifySurface(p.x, p.y, p.z)
+              : undefined;
+          // Past the cap only hits on the stage's active parts are kept (they drive its sounds and lights)
+          if (surface !== undefined && (underCap || isPriorityImpact!(surface))) {
             const dv = Math.sqrt(dvSq);
             const intensity = THREE.MathUtils.clamp((dv - 0.5) / 11.0, 0.06, 1.0);
-            const surface = physics.classifySurface(p.x, p.y, p.z);
 
             impacts.push({
               dieId: specs[i]!.id,

@@ -166,6 +166,11 @@ export interface StagePhysics {
    * deterministic: the same inputs always give the same field.
    */
   accelerationAt?(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean;
+  /**
+   * Impacts on these surfaces (hits on a stage's active parts, such as pinball bumpers, that drive
+   * its sounds and lights) are kept past the per-roll impact cap.
+   */
+  isPriorityImpact?(surface: CollisionImpactEvent['surface']): boolean;
 }
 
 export interface StageKinematicBody {
@@ -345,9 +350,10 @@ export interface StageVisuals {
   /**
    * Called with every die's pre-simulated path as a roll starts to play, before the first
    * `poseKinematics` of it, so the stage can plan effects along the paths (a splash where a die hits
-   * water). Purely visual: it never changes the roll.
+   * water). `impacts` are the roll's recorded impacts, sorted by time. Purely visual: it never
+   * changes the roll.
    */
-  onRollStart?(tracks: readonly SimulatedDieTrack[]): void;
+  onRollStart?(tracks: readonly SimulatedDieTrack[], impacts?: readonly CollisionImpactEvent[]): void;
   /**
    * Frees the stage's geometries and materials. The procedural textures are cached per module
    * (shared by every build) and are not disposed here.
