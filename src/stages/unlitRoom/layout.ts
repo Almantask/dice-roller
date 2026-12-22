@@ -47,7 +47,7 @@ export const ROOM_LANES = 3;
 /** Gravity points down until this, then tours the room... */
 export const DRIFT_START = 1.2;
 /** ...and is plain down again from here on: every die settles on true gravity. */
-export const DRIFT_END = 6.5;
+export const DRIFT_END = 7.0;
 /** The boards turn over this span, then stand still on edge again. */
 export const BOARDS_START = 1.2;
 export const BOARDS_END = 6.2;
@@ -58,11 +58,8 @@ const LEFT = new THREE.Vector3(-1, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const BACK = new THREE.Vector3(0, 0, -1);
 const FRONT = new THREE.Vector3(0, 0, 1);
-/**
- * Down, tilted towards the back: the dice the tour has gathered along the front slide out across
- * the floor before down is plain down again, instead of heaping there.
- */
-const SPREAD = new THREE.Vector3(0, -1, -0.3).normalize();
+/** Down, tilted a little: the way the pull comes round from the ceiling, by the back wall. */
+const SPREAD = new THREE.Vector3(0, -1, -0.15).normalize();
 
 /**
  * Keyframes of gravity's direction, held between a leg and the next: once round all four walls,
@@ -86,6 +83,16 @@ export function gravityPullAt(t: number): number {
   const rise = THREE.MathUtils.smoothstep(t, DRIFT_START, 1.6);
   const fall = THREE.MathUtils.smoothstep(t, 5.3, 5.9);
   return 1 + (TOUR_PULL - 1) * rise * (1 - fall);
+}
+
+/** From here until the drift ends each die is also drawn towards its own patch of floor. */
+export const SCATTER_START = 5.5;
+
+/** The patch of floor die `i` is drawn to: an even scatter, however many dice there are. */
+export function scatterSpotInto(i: number, out: THREE.Vector3): THREE.Vector3 {
+  const u = (0.5 + (i + 1) * 0.7548777) % 1;
+  const v = (0.5 + (i + 1) * 0.5698403) % 1;
+  return out.set((u * 2 - 1) * (L.halfX - 1.1), 0, ROOM_CZ + (v * 2 - 1) * (ROOM_HALF_Z - 1.1));
 }
 
 const qa = new THREE.Quaternion();

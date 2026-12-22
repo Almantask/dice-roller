@@ -640,7 +640,7 @@ describe('The unlit room (Tamsus Kambarys)', () => {
     const p = new THREE.Vector3(0, 3, 0);
     const v = new THREE.Vector3();
     // Before the drift and from its end on, nothing is added to plain gravity
-    for (const t of [0, 1, 1.2, 6.5, 7, 9]) expect(accel(p, v, t, out)).toBe(false);
+    for (const t of [0, 1, 1.2, 7, 7.5, 9]) expect(accel(p, v, t, out)).toBe(false);
     // Round all four walls in turn: the added field cancels down and pulls half as hard again as gravity
     const walls: [number, number, number][] = [
       [1.8, 37.5, 0],

@@ -18,10 +18,12 @@ import {
   ROOM_LANES,
   ROOM_LAYOUT as L,
   ROOM_STAGGER_SEC,
+  SCATTER_START,
   boardPoseInto,
   gravityDirInto,
   gravityPullAt,
   isOnFloor,
+  scatterSpotInto,
 } from './layout';
 
 const GRAVITY = 25.0;
@@ -74,20 +76,29 @@ function roomEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _n: numbe
 }
 
 const dir = new THREE.Vector3();
+const spot = new THREE.Vector3();
+/** Strongest pull towards a die's patch of floor: it parts the dice as they fall, so they don't land in a heap. */
+const SCATTER_MAX = 34;
 
 export const ROOM_PHYSICS: StagePhysics = {
   gravityY: -GRAVITY,
-  maxSimSteps: 1440, // 12 s: the drop (~1.3 s), the drift to 6.5 s, then settling on plain gravity
+  maxSimSteps: 1440, // 12 s: the drop (~1.3 s), the drift to 7 s, then settling on plain gravity
   buildColliders: buildRoomColliders,
   entryKinematics: roomEntryKinematics,
   kinematicScript: ROOM_SCRIPT,
 
   /** The room's gravity drifts: add whatever turns plain down into the tour's direction just now. */
-  accelerationAt(_pos, _vel, tSec, out) {
+  accelerationAt(pos, vel, tSec, out, dieIndex) {
     if (tSec <= DRIFT_START || tSec >= DRIFT_END) return false;
     gravityDirInto(tSec, dir);
     dir.multiplyScalar(GRAVITY * gravityPullAt(tSec));
     out.set(dir.x, dir.y + GRAVITY, dir.z);
+    if (dieIndex !== undefined && tSec > SCATTER_START) {
+      scatterSpotInto(dieIndex, spot);
+      const k = THREE.MathUtils.smoothstep(tSec, SCATTER_START, SCATTER_START + 0.3);
+      out.x += k * THREE.MathUtils.clamp((spot.x - pos.x) * 9 - vel.x * 4, -SCATTER_MAX, SCATTER_MAX);
+      out.z += k * THREE.MathUtils.clamp((spot.z - pos.z) * 9 - vel.z * 4, -SCATTER_MAX, SCATTER_MAX);
+    }
     return true;
   },
 
