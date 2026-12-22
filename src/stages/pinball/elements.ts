@@ -45,6 +45,10 @@ export interface PinballElementPart {
   rebound: number;
   /** Hop (u/s) off the deck so the struck die tumbles instead of sliding like a puck. */
   hop: number;
+  /** How unpredictable the part is: its kick turns up to this far (rad) off its normal direction… */
+  scatterRad: number;
+  /** …and its strength varies by up to this fraction either way. */
+  scatterPower: number;
   /** Coarse `s` band for a quick reject. */
   minS: number;
   maxS: number;
@@ -77,7 +81,7 @@ function buildParts(): PinballElementPart[] {
   const push = (
     kind: PinballElementKind,
     shape: PinballElementPart['shape'],
-    tuning: { kickSpeed: number; rebound: number; hop: number }
+    tuning: Pick<PinballElementPart, 'kickSpeed' | 'rebound' | 'hop' | 'scatterRad' | 'scatterPower'>
   ): void => {
     let minS: number;
     let maxS: number;
@@ -94,10 +98,10 @@ function buildParts(): PinballElementPart[] {
     parts.push({ kind, index: counts[kind]++, shape, ...tuning, minS: minS - HIT_SHELL, maxS: maxS + HIT_SHELL });
   };
 
-  const BUMPER = { kickSpeed: 13.5, rebound: 0.85, hop: 3.6 };
-  const KICKER = { kickSpeed: 12.0, rebound: 0.8, hop: 2.8 };
-  const TARGET = { kickSpeed: 8.5, rebound: 0.75, hop: 2.2 };
-  const POST = { kickSpeed: 6.5, rebound: 0.95, hop: 1.6 };
+  const BUMPER = { kickSpeed: 13.5, rebound: 0.85, hop: 3.6, scatterRad: 0.85, scatterPower: 0.42 };
+  const KICKER = { kickSpeed: 12.0, rebound: 0.8, hop: 2.8, scatterRad: 0.5, scatterPower: 0.35 };
+  const TARGET = { kickSpeed: 8.5, rebound: 0.75, hop: 2.2, scatterRad: 0.6, scatterPower: 0.35 };
+  const POST = { kickSpeed: 6.5, rebound: 0.95, hop: 1.6, scatterRad: 0.5, scatterPower: 0.3 };
 
   for (const b of L.bumpers) push('bumper', { type: 'circle', x: b.x, s: b.s, r: b.radius }, BUMPER);
 

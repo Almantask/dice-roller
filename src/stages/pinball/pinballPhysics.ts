@@ -536,8 +536,12 @@ function pinballEntryKinematics(
   _batchSize: number,
   attempt: number
 ): EntryKinematics {
-  if (!spec.launch && spec.preferredVelocity) return flickEntry(spec, indexInBatch);
+  if (!spec.launch && spec.preferredVelocity) {
+    launchPowers[indexInBatch] = null;
+    return flickEntry(spec, indexInBatch);
+  }
   const shot = spec.launch ?? DEFAULT_SHOT;
+  launchPowers[indexInBatch] = shot.power;
 
   const entryDelaySec = shotReleaseSec(shot) + indexInBatch * MULTIBALL_STAGGER_SEC;
 
@@ -574,6 +578,64 @@ const AUTO_PLUNGER_SPEED = launchSpeed(DEFAULT_SHOT.power) * 0.92;
 const TRAY_DRAG = 1.15;
 const TRAY_DRAG_TOP_Y = 1.6;
 
+/**
+ * Where a die leaves the top arch: each die is thrown off the rail at its own random point, so
+ * dice drop into different gates instead of all riding round to the left wall. A stronger shot
+ * carries further left. Returns the two ends (playfield x) of the stretch for a pull of `power`.
+ */
+export function archExitRange(power: number): { right: number; left: number } {
+  const p = THREE.MathUtils.clamp(power, 0, 1);
+  return { right: 3.5 - 5 * p, left: -6.3 * Math.pow(p, 0.6) };
+}
+/** Only dice up in the arch, past the shooter spout, are thrown off it. */
+const ARCH_EXIT_MIN_S = L.archStartS + 1;
+/** Speed (u/s) and angle in from the rail (rad) of a die thrown off the arch. */
+const ARCH_EXIT_SPEED = [6, 15] as const;
+const ARCH_EXIT_ANGLE = [0.35, 1.5] as const;
+
+/** Contacts further apart than this are separate hits, each with its own random kick. */
+const HIT_GAP_SEC = 0.08;
+/** Random kicks prepared per die; a die hitting more parts than this goes through them again. */
+const KICKS_PER_DIE = 24;
+/** A die's kicks are at full strength for this many hits, then weaken to `TIRED_KICK` so it drains. */
+const FRESH_HITS = 6;
+const TIRED_HITS = 12;
+const TIRED_KICK = 0.3;
+/** Extra downhill pull (u/s²) on a die that has left the arch: quick falls between the bounces. */
+const DRAIN_PULL = 7;
+/** A scattered kick always keeps at least this much of its direction away from the part. */
+const MIN_OUTWARD = 0.3;
+
+/** One die's random choices for one attempt, all drawn before its first step. */
+interface DieFate {
+  exitX: number;
+  exitSpeed: number;
+  exitAngle: number;
+  leftArch: boolean;
+  /** Per hit: direction, strength and hop, each -1..1. */
+  kicks: Float32Array;
+  hits: number;
+  lastContactSec: number;
+}
+/** Pull that launched each die of the attempt being set up, or null for a die flicked in the tray. */
+const launchPowers: (number | null)[] = [];
+let fates: DieFate[] = [];
+
+function drawFate(power: number | null): DieFate {
+  const range = archExitRange(power ?? 0);
+  const kicks = new Float32Array(power === null ? 0 : KICKS_PER_DIE * 3);
+  for (let k = 0; k < kicks.length; k++) kicks[k] = drawCryptoRange(-1, 1);
+  return {
+    exitX: drawCryptoRange(range.left, range.right),
+    exitSpeed: drawCryptoRange(...ARCH_EXIT_SPEED),
+    exitAngle: drawCryptoRange(...ARCH_EXIT_ANGLE),
+    leftArch: power === null,
+    kicks,
+    hits: 0,
+    lastContactSec: -Infinity,
+  };
+}
+
 const SIN = L.sinSlope;
 const COS = L.cosSlope;
 
@@ -581,9 +643,17 @@ const COS = L.cosSlope;
  * The kick of the active parts: a die touching one (centre within `KICK_SHELL` of its surface)
  * that is not already leaving it fast enough is fired off along the part's outward normal at
  * `max(kickSpeed, rebound × arrival speed)`, with a small hop off the deck. A pure function of
- * position, velocity and time (the kicks fade late in a roll), so every replay is identical.
+ * position, velocity, time (the kicks fade late in a roll) and the die's fate, drawn before the
+ * roll: where it leaves the arch, and how far each kick strays in direction and strength.
  */
-function pinballKickAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3): boolean {
+function pinballKickAt(
+  pos: THREE.Vector3,
+  vel: THREE.Vector3,
+  tSec: number,
+  out: THREE.Vector3,
+  dieIndex?: number
+): boolean {
+  const fate = dieIndex === undefined ? undefined : fates[dieIndex];
   const dy = pos.y - L.boardOriginY;
   const dz = pos.z - L.boardOriginZ;
   const s = dy * SIN - dz * COS;
@@ -616,10 +686,25 @@ function pinballKickAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out
   }
   if (pos.x > L.playfieldRightX + 0.3) return false;
   if (s < -0.5 || h > L.glassClearH + 0.5) return false;
+  if (fate && !fate.leftArch && s > ARCH_EXIT_MIN_S && pos.x <= fate.exitX) {
+    fate.leftArch = true;
+    // Turn from along the rail (leftward round the arch) in towards the playfield
+    const r = Math.hypot(pos.x, s - L.archStartS);
+    const inX = -pos.x / r;
+    const inS = -(s - L.archStartS) / r;
+    const c = Math.cos(fate.exitAngle);
+    const si = Math.sin(fate.exitAngle);
+    const dvx = (inS * c + inX * si) * fate.exitSpeed - vel.x;
+    const dvs = (-inX * c + inS * si) * fate.exitSpeed - (vel.y * SIN - vel.z * COS);
+    out.set(dvx, dvs * SIN, -dvs * COS).multiplyScalar(1 / PHYSICS_DT);
+    return true;
+  }
+  const draining = fate !== undefined && fate.leftArch;
+  if (draining) out.set(0, -DRAIN_PULL * SIN, DRAIN_PULL * COS);
   const fade = kickFade(tSec);
-  if (fade <= 0) return false;
+  if (fade <= 0) return draining;
   const contact = elementContactAt(pos.x, s, KICK_SHELL);
-  if (!contact) return false;
+  if (!contact) return draining;
   const { part, nx, ns } = contact;
 
   // Velocity in playfield coordinates: across (x), uphill (s) and off the deck (h)
@@ -639,16 +724,41 @@ function pinballKickAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out
     dx *= inv;
     ds *= inv;
   }
+  let power = 1;
+  let hop = part.hop;
+  if (fate && fate.kicks.length > 0) {
+    if (tSec - fate.lastContactSec > HIT_GAP_SEC) fate.hits++;
+    fate.lastContactSec = tSec;
+    const k = ((fate.hits - 1) % KICKS_PER_DIE) * 3;
+    const turn = fate.kicks[k]! * part.scatterRad;
+    const c = Math.cos(turn);
+    const si = Math.sin(turn);
+    const tx = dx * c - ds * si;
+    const ts = dx * si + ds * c;
+    // Never turned back into the part it bounced off
+    const lift = Math.max(0, MIN_OUTWARD - (tx * nx + ts * ns));
+    const inv = 1 / Math.hypot(tx + nx * lift, ts + ns * lift);
+    dx = (tx + nx * lift) * inv;
+    ds = (ts + ns * lift) * inv;
+    power += fate.kicks[k + 1]! * part.scatterPower;
+    hop *= 1 + fate.kicks[k + 2]! * 0.6;
+    const tired = THREE.MathUtils.clamp((fate.hits - FRESH_HITS) / (TIRED_HITS - FRESH_HITS), 0, 1);
+    power *= 1 - tired * (1 - TIRED_KICK);
+  }
   const vd = vel.x * dx + vs * ds;
   const vn = vel.x * nx + vs * ns;
-  const target = Math.max(part.kickSpeed * fade, -vn * part.rebound);
-  if (vd >= target) return false;
+  const target = Math.max(part.kickSpeed * fade, -vn * part.rebound) * power;
+  if (vd >= target) return draining;
   const dvd = target - vd;
-  const dvh = Math.max(0, part.hop * fade - vh);
+  // A scattered kick replaces the die's sideways drift too, so its direction is really the new one
+  const side = fate ? vel.x * -ds + vs * dx : 0;
+  const dvh = Math.max(0, hop * fade - vh);
 
   // Board-plane direction (x, s) and the deck normal back to world: SLOPE_UP = (0, SIN, -COS), BOARD_NORMAL = (0, COS, SIN)
   const k = 1 / PHYSICS_DT;
-  out.set(dx * dvd * k, (ds * dvd * SIN + dvh * COS) * k, (-ds * dvd * COS + dvh * SIN) * k);
+  const ax = dx * dvd + ds * side;
+  const as = ds * dvd - dx * side;
+  out.set(ax * k, (as * SIN + dvh * COS) * k, (-as * COS + dvh * SIN) * k);
   return true;
 }
 
@@ -679,6 +789,11 @@ export const PINBALL_PHYSICS: StagePhysics = {
   },
 
   accelerationAt: pinballKickAt,
+
+  // Every attempt's entry kinematics are set up just before this, so the pulls are known
+  resetFieldState(dieCount) {
+    fates = Array.from({ length: dieCount }, (_, i) => drawFate(launchPowers[i] ?? null));
+  },
 
   // Hits on the bumpers, kickers, target and posts drive their sounds and lights: never drop them
   isPriorityImpact: (surface) => surface === 'bumper' || surface === 'kicker' || surface === 'target' || surface === 'post',

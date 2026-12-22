@@ -205,6 +205,53 @@ describe('Pinball', () => {
     expect(accel(pos, arrivingVel, 15, out)).toBe(false);
   });
 
+  it('sends equal shots down different paths instead of all round to the left wall', () => {
+    for (const power of [0.55, 1]) {
+      const entryX: number[] = [];
+      for (let r = 0; r < 24; r++) {
+        const track = simulateFairRollBatch(shotSpecs(1, { power, windUpSec: 0 }, ['d20']), [], stage.physics).tracks[0]!;
+        let reachedArch = false;
+        for (let f = 0; f < track.frameCount; f++) {
+          const { s } = worldToBoardSH(track.positions[f * 3 + 1]!, track.positions[f * 3 + 2]!);
+          if (s > 15) reachedArch = true;
+          // Where it drops out of the arch towards the bumpers
+          if (reachedArch && s < 13) {
+            entryX.push(track.positions[f * 3]!);
+            break;
+          }
+        }
+      }
+      expect(entryX.length).toBe(24);
+      const mean = entryX.reduce((a, b) => a + b, 0) / entryX.length;
+      const sd = Math.sqrt(entryX.reduce((a, x) => a + (x - mean) ** 2, 0) / entryX.length);
+      // Every die used to come down within 0.1 of the same spot
+      expect(sd).toBeGreaterThan(1);
+    }
+  }, 60_000);
+
+  it('bounces dice off a bumper at varied angles and strengths, never back into it', () => {
+    const accel = stage.physics.accelerationAt!;
+    const b = L.bumpers[2]!;
+    const pos = boardToWorldInto(b.x + b.radius + 0.45, b.s, 0.5, new THREE.Vector3());
+    const vel = new THREE.Vector3(-3, 0, 0);
+    const out = new THREE.Vector3();
+    const dice = 60;
+    for (let i = 0; i < dice; i++) stage.physics.entryKinematics(shotSpecs(1, launcher.defaultShot)[0]!, i, dice, 0);
+    stage.physics.resetFieldState!(dice);
+    const speeds: number[] = [];
+    const angles: number[] = [];
+    for (let i = 0; i < dice; i++) {
+      expect(accel(pos, vel, 1.5, out, i)).toBe(true);
+      const vx = vel.x + out.x / 120;
+      const vs = worldToBoardSH(L.boardOriginY + out.y / 120, L.boardOriginZ + out.z / 120).s;
+      expect(vx).toBeGreaterThan(0);
+      speeds.push(Math.hypot(vx, vs));
+      angles.push(Math.atan2(vs, vx));
+    }
+    expect(Math.max(...speeds) / Math.min(...speeds)).toBeGreaterThan(1.6);
+    expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(1);
+  });
+
   it('classifies and preserves hits by element type (bumper, kicker, target, post)', () => {
     const b = L.bumpers[0]!;
     const bp = boardToWorldInto(b.x + b.radius + 0.4, b.s, 0.5, new THREE.Vector3());
