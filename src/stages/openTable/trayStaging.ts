@@ -4,7 +4,8 @@ import type { StagingArea, StagingShaker } from '../stageTypes';
 import { OPEN_TABLE_LAYOUT as L, RELEASE_MAX_Z } from './layout';
 
 const RELEASE_DURATION_SEC = 0.45;
-const SHAKER_CAVITY_H = 1.5;
+/** The invisible lid sits well above the rim, so shaken dice visibly leap and drop back in. */
+const SHAKER_CAVITY_H = 2.8;
 const tempEuler = new THREE.Euler();
 
 

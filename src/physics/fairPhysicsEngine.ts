@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { commitDieOutcome, computeBatchProofDigest, drawCryptoRange, faceIndexToValue } from '../crypto/csprng';
+import { commitDieOutcome, computeBatchProofDigest, drawCryptoFloat01, drawCryptoRange, faceIndexToValue } from '../crypto/csprng';
 import { evaluateTopReadingIndex } from '../math/polyhedra';
 import { findSymmetryRotation } from '../math/symmetryGroups';
 import type { CollisionImpactEvent, CsprngDrawProof, PhysicalDieKind } from '../types';
@@ -15,6 +15,24 @@ const LIN_QUIET_SQ = 0.035 * 0.035;
 const ANG_QUIET_SQ = 0.07 * 0.07;
 const IMPACT_DV_SQ = 0.65 * 0.65;
 const SHAKE_IMPACT_DV_SQ = 1.25 * 1.25;
+
+/** Container speed (units/s) where a shake starts to toss the dice, and where it does so fully. */
+const SHAKE_SPEED_MIN = 1.2;
+const SHAKE_SPEED_FULL = 6;
+/** How fast the shake dies down once the hand stops (1/s); bridges the turn-around of each swing. */
+const SHAKE_DECAY = 5;
+/** The container's own up-and-down rattle at full shake: frequency (Hz), height and rocking (rad). */
+const SHAKE_BOB_HZ = 4.5;
+const SHAKE_BOB_HEIGHT = 0.2;
+const SHAKE_BOB_TILT = 0.08;
+/** Tosses per second of each die lying in the container at full shake. */
+const SHAKE_TOSS_RATE = 11;
+/** Tossed dice peak about this high over the container floor, which keeps them in view. */
+const SHAKE_PEAK_HEIGHT = 2.4;
+/** On every this many rattles the whole pile is heaved up at once, so a full container loosens too. */
+const SHAKE_HEAVE_EVERY = 2;
+/** Only dice below this height over the container floor are tossed; higher ones are already in the air. */
+const SHAKE_TOSS_MAX_HEIGHT = 1.4;
 /** Impacts recorded per roll (sounds), plus extra room for hits on a stage's active parts. */
 const MAX_IMPACTS = 180;
 const MAX_PRIORITY_IMPACTS = 720;
@@ -610,6 +628,9 @@ export function sampleTrackPoseAtTime(
   outVisualQuat.multiplyQuaternions(TEMP_QUAT_A, TEMP_QUAT_OFFSET).normalize();
 }
 
+const TEMP_EULER = new THREE.Euler();
+const TOSS_SPIN = new THREE.Vector3();
+
 export interface ShakeDiePose {
   pos: THREE.Vector3;
   quat: THREE.Quaternion;
@@ -645,6 +666,10 @@ export class ShakerSimulator {
   private trayWorldPosOut = new THREE.Vector3();
   private trayWorldQuatOut = new THREE.Quaternion();
   private accumulator = 0;
+  /** How hard the container is being shaken, 0..1. */
+  private shakeIntensity = 0;
+  private bobPhase = 0;
+  private lastHeave = 0;
 
   start(
     dice: {
@@ -678,7 +703,7 @@ export class ShakerSimulator {
       const bodyDesc = RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(rest.x + local.x, rest.y + this.trayOffset.y + local.y, rest.z + local.z)
         .setRotation({ x: d.quat.x, y: d.quat.y, z: d.quat.z, w: d.quat.w })
-        .setLinvel(drawCryptoRange(-2.5, 2.5), drawCryptoRange(1.2, 3.0), drawCryptoRange(-2.5, 2.5))
+        .setLinvel(drawCryptoRange(-2.5, 2.5), drawCryptoRange(3.5, 7.0), drawCryptoRange(-2.5, 2.5))
         .setAngvel({
           x: drawCryptoRange(-12, 12),
           y: drawCryptoRange(-12, 12),
@@ -726,6 +751,37 @@ export class ShakerSimulator {
       });
     });
     return result;
+  }
+
+  /**
+   * Tosses the dice lying in the shaken container: each is flung up out of the pile at its own
+   * moment, tumbling about a random axis, so a shake shows dice leaping, spinning and falling back.
+   * Velocities are set directly, so heavy and light dice leap alike.
+   */
+  private tossDice(floorVelY: number, heave: boolean): void {
+    const k = this.shakeIntensity;
+    const chance = SHAKE_TOSS_RATE * k * PHYSICS_DT;
+    for (const entry of this.diceBodies.values()) {
+      if (!heave && drawCryptoFloat01() >= chance) continue;
+      const lv = entry.body.linvel();
+      const height = entry.body.translation().y - this.trayWorldPosOut.y;
+      if (!heave && (height > SHAKE_TOSS_MAX_HEIGHT || Math.abs(lv.y - floorVelY) > 2.5)) continue;
+      const strength = 0.5 + 0.5 * k;
+      const peakSpeed = Math.sqrt(2 * -this.shaker.gravityY * Math.max(0.4, SHAKE_PEAK_HEIGHT - height));
+      const vel = {
+        x: lv.x + drawCryptoRange(-3, 3) * strength,
+        // In a heave the upper dice leave faster, which opens the pile up for those below
+        y: Math.min(peakSpeed, (heave ? drawCryptoRange(4, 6.5) + Math.min(height, 2) * 2 : drawCryptoRange(5.5, 10)) * strength),
+        z: lv.z + drawCryptoRange(-3, 3) * strength,
+      };
+      entry.body.setLinvel(vel, true);
+      // The toss itself is not a knock: only what the die then hits is heard and felt
+      entry.prevVel.set(vel.x, vel.y, vel.z);
+      TOSS_SPIN.set(drawCryptoRange(-1, 1), drawCryptoRange(-1, 1), drawCryptoRange(-1, 1));
+      if (TOSS_SPIN.lengthSq() < 0.01) TOSS_SPIN.set(1, 0, 0);
+      TOSS_SPIN.setLength(drawCryptoRange(10, 20) * strength);
+      entry.body.setAngvel(TOSS_SPIN, true);
+    }
   }
 
   /**
@@ -782,46 +838,51 @@ export class ShakerSimulator {
       this.trayTilt.z = swayTiltZ;
       this.trayTilt.x = swayTiltX;
     }
-    this.trayWorldQuatOut.setFromEuler(this.trayTilt);
+
+    // How hard the hand shakes, from the container's speed (its own rattle below never feeds back)
+    const drive = THREE.MathUtils.smoothstep(Math.hypot(vx, vy, vz), SHAKE_SPEED_MIN, SHAKE_SPEED_FULL);
+    const decayed = this.shakeIntensity * Math.exp(-clampedDt * SHAKE_DECAY);
+    this.shakeIntensity = Math.max(decayed, Math.min(drive, this.shakeIntensity + clampedDt * 12));
+    if (this.shakeIntensity < 0.02) this.shakeIntensity = 0;
+
+    // The shaken container bounces and rocks with the dice
+    this.bobPhase += clampedDt * Math.PI * 2 * SHAKE_BOB_HZ;
+    const bobY = Math.sin(this.bobPhase) * SHAKE_BOB_HEIGHT * this.shakeIntensity;
+    const rock = SHAKE_BOB_TILT * this.shakeIntensity;
+    TEMP_EULER.set(
+      this.trayTilt.x + Math.sin(this.bobPhase * 0.71) * rock,
+      0,
+      this.trayTilt.z + Math.cos(this.bobPhase * 0.83) * rock
+    );
+    this.trayWorldQuatOut.setFromEuler(TEMP_EULER);
     this.trayWorldPosOut.set(
       rest.x + this.trayOffset.x,
-      rest.y + this.trayOffset.y,
+      rest.y + this.trayOffset.y + bobY,
       rest.z + this.trayOffset.z
     );
 
     if (this.world && this.trayBody) {
-      // Up-and-down shaking rattles too (the kinematic floor also knocks the dice physically)
-      const shakeEnergy = Math.hypot(vx, vy * 0.6, vz);
-      const shouldAgitate = shakeEnergy > 1.8;
-      const impulseScale = shouldAgitate ? Math.min(shakeEnergy * 0.014, 0.26) : 0;
-      const impulseY = shouldAgitate ? Math.min(shakeEnergy * 0.009, 0.18) : 0;
-
-      while (this.accumulator >= PHYSICS_DT) {
+      // Spread the container's move over this frame's physics steps, so it pushes the dice smoothly
+      let stepsLeft = Math.floor(this.accumulator / PHYSICS_DT);
+      while (stepsLeft > 0) {
         this.accumulator -= PHYSICS_DT;
+        const from = this.trayBody.translation();
+        const rot = this.trayBody.rotation();
+        const share = 1 / stepsLeft;
+        stepsLeft -= 1;
+        const stepY = (this.trayWorldPosOut.y - from.y) * share;
         this.trayBody.setNextKinematicTranslation({
-          x: this.trayWorldPosOut.x,
-          y: this.trayWorldPosOut.y,
-          z: this.trayWorldPosOut.z,
+          x: from.x + (this.trayWorldPosOut.x - from.x) * share,
+          y: from.y + stepY,
+          z: from.z + (this.trayWorldPosOut.z - from.z) * share,
         });
-        this.trayBody.setNextKinematicRotation({
-          x: this.trayWorldQuatOut.x,
-          y: this.trayWorldQuatOut.y,
-          z: this.trayWorldQuatOut.z,
-          w: this.trayWorldQuatOut.w,
-        });
+        TEMP_QUAT_A.set(rot.x, rot.y, rot.z, rot.w).slerp(this.trayWorldQuatOut, share);
+        this.trayBody.setNextKinematicRotation(TEMP_QUAT_A);
 
-        if (shouldAgitate) {
-          for (const entry of this.diceBodies.values()) {
-            entry.body.wakeUp();
-            entry.body.applyImpulse(
-              {
-                x: -vx * 0.008 + drawCryptoRange(-impulseScale, impulseScale),
-                y: impulseY,
-                z: -vz * 0.008 + drawCryptoRange(-impulseScale, impulseScale),
-              },
-              true
-            );
-          }
+        if (this.shakeIntensity > 0) {
+          const heaveCount = Math.floor(this.bobPhase / (Math.PI * 2 * SHAKE_HEAVE_EVERY));
+          this.tossDice(stepY / PHYSICS_DT, heaveCount !== this.lastHeave);
+          this.lastHeave = heaveCount;
         }
 
         this.world.step();
@@ -884,6 +945,9 @@ export class ShakerSimulator {
     }
     this.trayOffset.set(0, this.shaker.holdLift, 0);
     this.trayTilt.set(0, 0, 0);
+    this.shakeIntensity = 0;
+    this.bobPhase = 0;
+    this.lastHeave = 0;
   }
 }
 

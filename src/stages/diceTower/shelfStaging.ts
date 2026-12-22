@@ -23,7 +23,8 @@ export function shelfSlotPositionInto(i: number, _n: number, out: THREE.Vector3)
 
 const SCOOP_INNER_HX = L.scoopHalfW;
 const SCOOP_INNER_HZ = L.scoopHalfD;
-const SCOOP_CAVITY_H = 1.45;
+/** The invisible lid sits well above the rim, so shaken dice visibly leap and drop back in. */
+const SCOOP_CAVITY_H = 3.6;
 const SCOOP_WALL = 0.22;
 
 /**

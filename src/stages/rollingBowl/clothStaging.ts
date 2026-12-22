@@ -24,7 +24,8 @@ export function clothSlotPositionInto(i: number, n: number, out: THREE.Vector3):
   );
 }
 
-const BOX_CAVITY_H = 1.3;
+/** The invisible lid sits well above the rim, so shaken dice visibly leap and drop back in. */
+const BOX_CAVITY_H = 3.6;
 const BOX_WALL = 0.16;
 
 /**

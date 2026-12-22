@@ -1033,7 +1033,10 @@ class SamogitianDiceApp {
 
     const shaker = this.stage.staging.shaker!;
     const specs: DieThrowSpec[] = shakingDice.map((d, idx) => {
-      const { startPos, preferredVelocity } = shaker.pourThrow(idx, d, release);
+      // A die caught mid-leap is poured from just above the rim, like the rest
+      const pos = d.pos.clone();
+      pos.y = Math.min(pos.y, shaker.restPos.y + shaker.holdLift + 1.2);
+      const { startPos, preferredVelocity } = shaker.pourThrow(idx, { pos, lastShakeVel: d.lastShakeVel }, release);
       const preferredSpin = d.lastShakeSpin.clone();
       if (release) preferredSpin.add(release.spin);
       return {

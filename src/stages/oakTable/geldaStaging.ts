@@ -60,7 +60,7 @@ export const GELDA_SHAKER: StagingShaker = {
 
   buildContainerColliders(world, body) {
     const wallThick = 0.28;
-    const cavityH = 1.65;
+    const cavityH = 2.8; // Well above the rim: shaken dice visibly leap out of the trough and drop back in
     // Tray floor, ceiling lid (keeps vigorously shaken dice inside the trough!), and 4 walls
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(THW + wallThick, 0.25, THD + wallThick)

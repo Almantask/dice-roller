@@ -25,7 +25,8 @@ export const HANDS_LAYOUT = {
   /** Shake Mode cavity inside the cup (the collider box). */
   cavityHX: 1.75,
   cavityHZ: 1.25,
-  cavityH: 1.5,
+  /** The invisible lid sits well above the fingers, so shaken dice visibly leap and drop back in. */
+  cavityH: 3.2,
 
   // Folded linen cloth to the right of the hands for dice beyond what the palms hold
   clothX: 5.55,
