@@ -14,7 +14,7 @@ export const CUPPED_HANDS_STAGE: RollingStage = {
   id: 'cupped-hands',
   name: 'Cupped Hands',
   balticName: 'Iš Saujos',
-  description: 'Rattle the dice in your cupped hands and swing them forward to spill them down a long linen-covered table.',
+  description: 'Take hold of the cupped hands, rattle the dice with the mouse, a finger or by shaking your phone, and swing them forward to spill them down a long linen-covered table.',
   iconSvg:
     '<path d="M3 11c0 4.5 4 8 9 8s9-3.5 9-8" /><path d="M3 11h18" /><path d="M7 11V8.5M10 11V7.5M14 11V7.5M17 11V8.5" /><circle cx="12" cy="14.5" r="1.3" />',
 

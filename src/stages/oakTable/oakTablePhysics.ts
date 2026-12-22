@@ -148,7 +148,8 @@ function oakTableEntryKinematics(
   const u = drawCryptoRange(-1, 1);
   const theta = drawCryptoRange(0, Math.PI * 2);
   const s = Math.sqrt(Math.max(0, 1 - u * u));
-  const spinMag = drawCryptoRange(24.0, 36.5);
+  // Dice in a large pool knock the spin out of each other: they start faster, so each still tumbles properly
+  const spinMag = batchSize > 8 ? drawCryptoRange(34.0, 48.0) : drawCryptoRange(24.0, 36.5);
   const angVel = new THREE.Vector3(s * Math.cos(theta) * spinMag, u * spinMag, s * Math.sin(theta) * spinMag);
   if (spec.preferredSpin) {
     angVel.addScaledVector(spec.preferredSpin, 0.25);

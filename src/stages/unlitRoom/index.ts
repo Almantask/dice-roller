@@ -28,7 +28,7 @@ export const UNLIT_ROOM_STAGE: RollingStage = {
   name: 'The Unlit Room',
   balticName: 'Tamsus Kambarys',
   description:
-    'Drop the dice through the roof of a dark room whose gravity wanders: they fall onto the right wall, up to the ceiling and onto the back wall past slowly turning boards, until down is down again and they settle on the floor.',
+    'Drop the dice through the roof of a dark room whose gravity wanders: it slams them into all four walls and the ceiling past slowly turning boards, until down is down again and they settle on the floor.',
   iconSvg:
     '<rect x="4" y="4" width="16" height="16" rx="1" /><path d="M8 16h3v-3h3v-3h3" /><path d="M7 8l2-2 2 2" /><circle cx="16" cy="16" r="1" />',
 

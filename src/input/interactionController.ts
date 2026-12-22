@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BaseShapeKind } from '../math/polyhedra';
 import { getCoarseRaycastGeometry } from '../scene/diceMeshes';
-import type { StageInputZones, StageLauncher } from '../stages/stageTypes';
+import type { ShakerRelease, StageInputZones, StageLauncher, StageTrigger, StagingShaker } from '../stages/stageTypes';
 
 export interface InteractionCallbacks {
   onAudioUnlock: () => void;
@@ -29,7 +29,21 @@ export interface InteractionCallbacks {
   onLaunchRelease: (power: number, aimRad: number) => void;
   /** The draw was interrupted (a second finger, a cancelled pointer): the arm springs back unfired. */
   onLaunchCancel: () => void;
+  /** The stage's trigger (the contraption's ball) was tapped. */
+  onTrigger: () => void;
+  /** The resting shaker (the cupped hands) was pressed: true when it was picked up. */
+  onShakerGrab: () => boolean;
+  /** The held shaker was let go: throw its dice with this hand motion. */
+  onShakerThrow: (release: ShakerRelease) => void;
 }
+
+/** Scene units/s of throw per screen height/s of pointer speed. */
+const SHAKER_THROW_GAIN = 6;
+const SHAKER_THROW_MAX = 20;
+/** Forward pointer speed (screen heights/s) that throws the dice while Shake Mode is on. */
+const SHAKER_FLICK_SPEED = 0.9;
+/** The hand's speed at release is measured over this long (ms). */
+const SHAKER_SAMPLE_MS = 100;
 
 /** Orbit radians per pixel dragged. */
 const ORBIT_RAD_PER_PX = 0.0065;
@@ -104,6 +118,13 @@ export class InteractionController {
   private launcher: StageLauncher | null = null;
   private launchDrag: { pointerId: number; start: THREE.Vector3; power: number; aim: number } | null = null;
   private launchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  /** The stage's tap-to-start part (the contraption's ball), and the press on it in progress. */
+  private trigger: StageTrigger | null = null;
+  private triggerPress: { pointerId: number; x: number; y: number } | null = null;
+  /** The stage's shaker when it can be taken hold of directly (the cupped hands). */
+  private shaker: StagingShaker | null = null;
+  /** `pickedUp`: this press lifted the shaker, so letting go throws; otherwise only a forward flick does. */
+  private shakerDrag: { pointerId: number; pickedUp: boolean; path: number; samples: { t: number; x: number; y: number }[] } | null = null;
   private grabPos = new THREE.Vector3();
   private velocityHistory: VelocitySample[] = [];
   private lastMoveMs = 0;
@@ -143,6 +164,59 @@ export class InteractionController {
     if (this.launchDrag) this.cancelLaunchDraw();
     this.launcher = launcher;
     if (launcher) this.launchPlane.constant = -launcher.grabCenter.y;
+  }
+
+  /** Switches the tap-to-start part and the hand-held shaker (or none) when the rolling stage changes. */
+  public setHandles(trigger: StageTrigger | null, shaker: StagingShaker | null): void {
+    this.triggerPress = null;
+    this.shakerDrag = null;
+    this.trigger = trigger;
+    this.shaker = shaker?.isGrabHit ? shaker : null;
+  }
+
+  private startShakerDrag(ev: PointerEvent, pickedUp: boolean): void {
+    this.updateNdc(ev.clientX, ev.clientY);
+    this.prevShakeNdc.copy(this.pointerNdc);
+    this.shakerDrag = { pointerId: ev.pointerId, pickedUp, path: 0, samples: [{ t: performance.now(), x: ev.clientX, y: ev.clientY }] };
+    this.domElement.style.cursor = 'grabbing';
+  }
+
+  private trackShakerDrag(ev: PointerEvent): void {
+    const drag = this.shakerDrag;
+    if (!drag || drag.pointerId !== ev.pointerId) return;
+    const last = drag.samples[drag.samples.length - 1]!;
+    drag.path += Math.hypot(ev.clientX - last.x, ev.clientY - last.y);
+    drag.samples.push({ t: performance.now(), x: ev.clientX, y: ev.clientY });
+    const cutoff = performance.now() - SHAKER_SAMPLE_MS;
+    while (drag.samples.length > 2 && drag.samples[1]!.t < cutoff) drag.samples.shift();
+  }
+
+  /**
+   * Lets go of the shaker. A press that never moved leaves it held up in Shake Mode (or, once it is
+   * up, counts as a tap to pour); a drag throws the dice with the pointer's speed and direction.
+   */
+  private endShakerDrag(ev: PointerEvent): boolean {
+    const drag = this.shakerDrag;
+    if (!drag || drag.pointerId !== ev.pointerId) return false;
+    this.shakerDrag = null;
+    this.shakeTouchStart = null;
+    if (!this.shakeModeActive) return true;
+    if (drag.path < TAP_SLOP_PX) {
+      if (!drag.pickedUp) this.tryPourAt(ev.clientX, ev.clientY);
+      return true;
+    }
+    const first = drag.samples[0]!;
+    // Up to now, so holding still before letting go counts as a gentle spill
+    const dt = Math.max(0.016, (performance.now() - first.t) / 1000);
+    const h = Math.max(1, this.cachedRect.height);
+    const forward = Math.max(0, first.y - ev.clientY) / h / dt;
+    const sideways = THREE.MathUtils.clamp((ev.clientX - first.x) / h / dt, -forward, forward);
+    if (!drag.pickedUp && forward < SHAKER_FLICK_SPEED) return true;
+    const velocity = new THREE.Vector3(sideways, 0, -forward).multiplyScalar(SHAKER_THROW_GAIN).clampLength(0, SHAKER_THROW_MAX);
+    velocity.y = 1.2 + velocity.length() * 0.1;
+    this.domElement.style.cursor = 'default';
+    this.callbacks.onShakerThrow({ velocity, spin: new THREE.Vector3(-forward * 2, 0, -sideways * 2) });
+    return true;
   }
 
   private projectOntoLaunchPlane(clientX: number, clientY: number, out: THREE.Vector3): boolean {
@@ -256,7 +330,14 @@ export class InteractionController {
       this.raycaster.setFromCamera(this.pointerNdc, this.camera);
       overLauncher = this.isRayOnLauncher(this.launcher);
     }
-    this.domElement.style.cursor = hovered || overLauncher ? 'grab' : 'default';
+    let overTrigger = false;
+    if (this.trigger || this.shaker) {
+      this.updateNdc(this.pendingHoverX, this.pendingHoverY);
+      this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+      overTrigger = !hovered && Boolean(this.trigger?.isHit(this.raycaster.ray));
+      overLauncher ||= Boolean(this.shaker?.isGrabHit!(this.raycaster.ray));
+    }
+    this.domElement.style.cursor = overTrigger ? 'pointer' : hovered || overLauncher ? 'grab' : 'default';
     if (hovered !== prev) {
       this.hoveredDieId = hovered;
       return true;
@@ -276,12 +357,12 @@ export class InteractionController {
     return this.raycaster.ray.intersectPlane(this.tablePlane, out) !== null;
   }
 
+  private isPourPoint(clientX: number, clientY: number): boolean {
+    return this.projectOntoTableFloor(clientX, clientY, this.intersectPoint) && this.zones.isPourTarget(this.intersectPoint);
+  }
+
   private tryPourAt(clientX: number, clientY: number): void {
-    if (this.projectOntoTableFloor(clientX, clientY, this.intersectPoint)) {
-      if (this.zones.isPourTarget(this.intersectPoint)) {
-        this.callbacks.onPourFromShakeMode();
-      }
-    }
+    if (this.isPourPoint(clientX, clientY)) this.callbacks.onPourFromShakeMode();
   }
 
   /** Distance, angle and midpoint of the first two touches, or null with fewer than two. */
@@ -323,6 +404,8 @@ export class InteractionController {
         this.pointerDownInfo = null;
         this.orbitDrag = null;
         this.shakeTouchStart = null;
+        this.triggerPress = null;
+        this.shakerDrag = null;
         if (this.launchDrag) this.cancelLaunchDraw();
         if (this.activeGrabDieId) {
           const dieId = this.activeGrabDieId;
@@ -334,6 +417,11 @@ export class InteractionController {
     }
 
     if (this.shakeModeActive) {
+      if (this.shaker && (isTouch || !this.isPourPoint(ev.clientX, ev.clientY))) {
+        // Hands held up: a drag rattles them and a forward flick throws; a tap still pours
+        this.startShakerDrag(ev, false);
+        return;
+      }
       if (isTouch) {
         // Touch: dragging shakes, so pour only on a tap (decided on pointerup)
         this.updateNdc(ev.clientX, ev.clientY);
@@ -348,7 +436,21 @@ export class InteractionController {
     // The launcher's bucket (dice and all) is the handle of its arm
     if (this.tryStartLaunchDraw(ev)) return;
 
+    // The cupped hands are picked up whole, dice and all
+    if (this.shaker) {
+      this.updateNdc(ev.clientX, ev.clientY);
+      this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+      if (this.shaker.isGrabHit!(this.raycaster.ray) && this.callbacks.onShakerGrab()) {
+        this.startShakerDrag(ev, true);
+        return;
+      }
+    }
+
     const hitDieId = this.raycastDie(ev.clientX, ev.clientY);
+    if (!hitDieId && this.trigger?.isHit(this.raycaster.ray)) {
+      this.triggerPress = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      return;
+    }
     if (!hitDieId) {
       // Empty space: a drag orbits the view
       this.orbitDrag = { pointerId: ev.pointerId, lastX: ev.clientX, lastY: ev.clientY, active: false };
@@ -412,6 +514,7 @@ export class InteractionController {
     this.updateNdc(ev.clientX, ev.clientY);
 
     if (this.shakeModeActive) {
+      this.trackShakerDrag(ev);
       const dx = this.pointerNdc.x - this.prevShakeNdc.x;
       const dy = this.pointerNdc.y - this.prevShakeNdc.y;
       this.prevShakeNdc.copy(this.pointerNdc);
@@ -478,6 +581,8 @@ export class InteractionController {
     this.activeTouches.delete(ev.pointerId);
     if (this.activeTouches.size < 2) this.pinchStartDist = 0;
     if (this.shakeTouchStart?.pointerId === ev.pointerId) this.shakeTouchStart = null;
+    if (this.triggerPress?.pointerId === ev.pointerId) this.triggerPress = null;
+    if (this.shakerDrag?.pointerId === ev.pointerId) this.shakerDrag = null;
     if (this.pointerDownInfo?.pointerId === ev.pointerId) this.pointerDownInfo = null;
     if (this.launchDrag?.pointerId === ev.pointerId) this.cancelLaunchDraw();
     if (this.activeGrabDieId) {
@@ -497,6 +602,14 @@ export class InteractionController {
       return;
     }
     if (wasPinching) return;
+
+    if (this.triggerPress?.pointerId === ev.pointerId) {
+      const moved = Math.hypot(ev.clientX - this.triggerPress.x, ev.clientY - this.triggerPress.y);
+      this.triggerPress = null;
+      if (moved < TAP_SLOP_PX) this.callbacks.onTrigger();
+      return;
+    }
+    if (this.endShakerDrag(ev)) return;
 
     if (this.launchDrag && this.launchDrag.pointerId === ev.pointerId) {
       const { power, aim } = this.launchDrag;

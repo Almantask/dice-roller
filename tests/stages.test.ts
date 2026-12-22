@@ -240,6 +240,27 @@ describe('Cupped hands (Iš Saujos)', () => {
   });
 });
 
+describe('Parts the player takes hold of', () => {
+  const rayAt = (x: number, y: number, z: number, stage: RollingStage) => {
+    const c = stage.camera.angled.pos;
+    const from = new THREE.Vector3(c.x, c.y, c.z);
+    return new THREE.Ray(from, new THREE.Vector3(x, y, z).sub(from).normalize());
+  };
+
+  it('starts the contraption from its brass ball, not from the hopper or the felt', () => {
+    const trigger = CHAIN_REACTION_STAGE.trigger!;
+    expect(trigger.isHit(rayAt(-15.2, 12.8, -4.2, CHAIN_REACTION_STAGE))).toBe(true);
+    expect(trigger.isHit(rayAt(-7, 7, 0, CHAIN_REACTION_STAGE))).toBe(false);
+    expect(trigger.isHit(rayAt(10, 0, 0, CHAIN_REACTION_STAGE))).toBe(false);
+  });
+
+  it('takes hold of the cupped hands, not of the table in front of them', () => {
+    const shaker = CUPPED_HANDS_STAGE.staging.shaker!;
+    expect(shaker.isGrabHit!(rayAt(0, 0.8, 4.6, CUPPED_HANDS_STAGE))).toBe(true);
+    expect(shaker.isGrabHit!(rayAt(0, 0, -5, CUPPED_HANDS_STAGE))).toBe(false);
+  });
+});
+
 describe('Slingshot (Laidynė)', () => {
   const stage = SLINGSHOT_STAGE;
   beforeAll(async () => {
@@ -282,8 +303,8 @@ describe('Slingshot (Laidynė)', () => {
       b.tracks.reduce((sum, t) => sum + Math.hypot(t.finalPosition.x, t.finalPosition.z), 0) / b.tracks.length;
     const maxDist = (b: ReturnType<typeof expectAllSettled>) =>
       Math.max(...b.tracks.map((t) => Math.hypot(t.finalPosition.x, t.finalPosition.z)));
-    expect(avgDist(shortBatch)).toBeLessThan(11);
-    expect(maxDist(fullBatch)).toBeGreaterThan(15);
+    expect(avgDist(shortBatch)).toBeLessThan(15);
+    expect(maxDist(fullBatch)).toBeGreaterThan(30);
   });
 
   it('holds the pouch drawn back at any aim, and back at rest after the shot', () => {
@@ -475,7 +496,7 @@ describe('Gravity slingshot (Žvaigždžių Svaidyklė)', () => {
     expect(batch.durationSec).toBeLessThanOrEqual(5);
   });
 
-  it('lands a full 30-die sled on the pad within 5 s with 1-4 loops per caught die and no backward flings', () => {
+  it('lands a full 30-die sled on the pad within 5 s with 2-4 loops per caught die and no backward flings', () => {
     const n = MAX_PHYSICAL_DICE;
     const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
       id: `g-cast-${i}`,
@@ -506,6 +527,23 @@ describe('Gravity slingshot (Žvaigždžių Svaidyklė)', () => {
       expect(maxZAfter - relZ).toBeLessThan(2.5);
     }
   }, 90_000);
+
+  it('spins up a die a planet holds about its own axis, and slows the spin on the pad', () => {
+    const accel = stage.physics.accelerationAt!;
+    const spin = stage.physics.angularAccelerationAt!;
+    const out = new THREE.Vector3();
+    const w = new THREE.Vector3(12, 16, 0);
+    const saule = SKY_BODIES[0]!;
+    stage.physics.resetFieldState!(2);
+    expect(spin(w, 0.5, out, 0)).toBe(false);
+    accel(new THREE.Vector3(saule.x + 2.2, STAR_LAYOUT.mapY + 0.4, saule.z), new THREE.Vector3(0, 0, -12), 0.8, out, 0);
+    expect(spin(w, 0.8, out, 0)).toBe(true);
+    expect(out.dot(w)).toBeGreaterThan(0);
+    expect(out.clone().cross(w).length()).toBeLessThan(1e-6);
+    accel(new THREE.Vector3(0, 0.4, -18), new THREE.Vector3(0, 0, -8), 3, out, 1);
+    expect(spin(w, 3, out, 1)).toBe(true);
+    expect(out.dot(w)).toBeLessThan(0);
+  });
 
   it('gives each planet its own gravity, holds a die on at most one planet, and brakes over the pad', () => {
     // Distinct gravity strengths per planet
@@ -566,6 +604,32 @@ describe('The unlit room (Tamsus Kambarys)', () => {
     }
   }, 60_000);
 
+  it('throws the dice against every wall and the ceiling', () => {
+    const n = 10;
+    const specs: DieThrowSpec[] = Array.from({ length: n }, (_, i) => ({
+      id: `room-walls-${i}`,
+      kind: KINDS[i % KINDS.length]!,
+      startPos: stage.castStartPositionInto(i, n, new THREE.Vector3()),
+      startVisualQuat: new THREE.Quaternion(),
+    }));
+    const batch = expectAllSettled(stage, specs);
+    const r = stage.restRegion;
+    const touched = [0, 0, 0, 0];
+    for (const t of batch.tracks) {
+      let [right, left, back, front] = [false, false, false, false];
+      for (let f = 0; f < t.frameCount; f++) {
+        const x = t.positions[f * 3]!;
+        const z = t.positions[f * 3 + 2]! - r.centerZ;
+        right ||= x > r.halfWidth - 0.8;
+        left ||= x < -r.halfWidth + 0.8;
+        back ||= z < -r.halfDepth + 0.8;
+        front ||= z > r.halfDepth - 0.8;
+      }
+      [right, left, back, front].forEach((hit, k) => (touched[k]! += hit ? 1 : 0));
+    }
+    for (const count of touched) expect(count).toBeGreaterThanOrEqual(n / 2);
+  }, 60_000);
+
   it('stands the boards back on edge after the drift, the same every replay', () => {
     expectScriptRestsAndReplays(stage);
   });
@@ -576,17 +640,26 @@ describe('The unlit room (Tamsus Kambarys)', () => {
     const p = new THREE.Vector3(0, 3, 0);
     const v = new THREE.Vector3();
     // Before the drift and from its end on, nothing is added to plain gravity
-    for (const t of [0, 1, 1.4, 5.6, 6, 9]) expect(accel(p, v, t, out)).toBe(false);
-    // On the right wall: the added field cancels down and pulls right at full strength
-    expect(accel(p, v, 2.25, out)).toBe(true);
-    expect(out.x).toBeCloseTo(25, 5);
-    expect(out.y).toBeCloseTo(25, 5);
-    // Up at the ceiling: twice gravity upwards added
-    accel(p, v, 3.25, out);
-    expect(out.y).toBeCloseTo(50, 5);
+    for (const t of [0, 1, 1.2, 6.5, 7, 9]) expect(accel(p, v, t, out)).toBe(false);
+    // Round all four walls in turn: the added field cancels down and pulls half as hard again as gravity
+    const walls: [number, number, number][] = [
+      [1.8, 37.5, 0],
+      [2.7, 0, -37.5],
+      [3.5, -37.5, 0],
+      [4.4, 0, 37.5],
+    ];
+    for (const [t, x, z] of walls) {
+      expect(accel(p, v, t, out)).toBe(true);
+      expect(out.x).toBeCloseTo(x, 5);
+      expect(out.y).toBeCloseTo(25, 5);
+      expect(out.z).toBeCloseTo(z, 5);
+    }
+    // Up at the ceiling: gravity cancelled and the full pull upwards added
+    accel(p, v, 5.2, out);
+    expect(out.y).toBeCloseTo(62.5, 5);
     // The same everywhere in the room at once
     const q = new THREE.Vector3();
-    accel(new THREE.Vector3(5, 8, -6), new THREE.Vector3(3, 0, 0), 3.25, q);
+    accel(new THREE.Vector3(5, 8, -6), new THREE.Vector3(3, 0, 0), 5.2, q);
     expect(q.equals(out)).toBe(true);
   });
 });

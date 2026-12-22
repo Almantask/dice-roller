@@ -4,6 +4,9 @@ test.describe('Core 3D Dice Rolling, Chronicle, Settings & Fairness E2E', () => 
   test('composes dice pools via steppers, presets, and formulas, casts real 3D rolls, and persists history', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('zemaiciu_kauliukai_graphics_v1', 'performance');
+    });
     await page.goto('/');
 
     // 1. WebGL canvas & starter 1d20 pool on default Oak Table stage
@@ -38,7 +41,7 @@ test.describe('Core 3D Dice Rolling, Chronicle, Settings & Fairness E2E', () => 
 
     // 4. Cast real 120 Hz physics roll and verify valid outcome & persistent Chronicle
     await page.locator('#btn-cast').click();
-    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 20_000 });
+    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 60_000 });
 
     const totalText = await page.locator('#result-banner .result-total-num').textContent();
     const totalNum = Number(totalText);

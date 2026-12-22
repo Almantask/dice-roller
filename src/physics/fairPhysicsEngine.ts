@@ -234,6 +234,7 @@ export function simulateFairRollBatch(
     // Scripted kinematic apparatus (no current stage uses one): posed from the same clock as playback
     const script = physics.kinematicScript;
     const accelerationAt = physics.accelerationAt?.bind(physics);
+    const angularAccelerationAt = physics.angularAccelerationAt?.bind(physics);
     // A field that keeps per-die state (a planet holding a die in orbit) starts every attempt afresh
     physics.resetFieldState?.(dieCount);
     const isPriorityImpact = physics.isPriorityImpact?.bind(physics);
@@ -326,6 +327,14 @@ export function simulateFairRollBatch(
           if (accelerationAt(TEMP_POS_B, TEMP_VEL, simTime, TEMP_ACC, i)) {
             const k = b.mass() * PHYSICS_DT;
             b.applyImpulse({ x: TEMP_ACC.x * k, y: TEMP_ACC.y * k, z: TEMP_ACC.z * k }, true);
+          }
+        }
+
+        if (angularAccelerationAt) {
+          TEMP_VEL.set(av.x, av.y, av.z);
+          if (angularAccelerationAt(TEMP_VEL, simTime, TEMP_ACC, i)) {
+            TEMP_VEL.addScaledVector(TEMP_ACC, PHYSICS_DT);
+            b.setAngvel(TEMP_VEL, true);
           }
         }
 

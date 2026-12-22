@@ -404,7 +404,9 @@ export class SceneManager {
   public setFollowFocusY(y: number | null): void {
     if (!this.stage.camera.follow) return;
     if (this.followFocusY === y) return;
+    const wasStarting = this.isPortraitStart();
     this.followFocusY = y;
+    if (this.isPortraitStart() !== wasStarting) this.updateCameraFraming();
     this.markSceneDirty();
   }
 
@@ -551,6 +553,8 @@ export class SceneManager {
       const o = rig.closeup.offset;
       this.baseTargetPos.set(fx + o.x, o.y, fz + o.z);
       this.cameraTargetLookAt.set(fx, rig.closeup.lookAtY, fz);
+    } else if (this.isPortraitStart()) {
+      this.applyCameraPose(rig.portraitStart!.pose, zoomPullback);
     } else {
       this.applyCameraPose(this.preset === 'overhead' ? rig.overhead : rig.angled, zoomPullback);
       if (this.preset === 'angled' && aspect < PORTRAIT_FOV_REF_ASPECT && !rig.frameAll) {
@@ -563,6 +567,13 @@ export class SceneManager {
         this.baseTargetPos.sub(this.cameraTargetLookAt).multiplyScalar(PORTRAIT_CLOSER).add(this.cameraTargetLookAt);
       }
     }
+  }
+
+  /** Whether a portrait phone still looks at the part of the stage that starts the roll. */
+  private isPortraitStart(): boolean {
+    const start = this.stage.camera.portraitStart;
+    if (!start || this.preset !== 'angled' || window.innerWidth / Math.max(1, window.innerHeight) >= PORTRAIT_FOV_REF_ASPECT) return false;
+    return this.followFocusY === null || this.followFocusY > start.untilY;
   }
 
   private readonly tempPortraitPos = new THREE.Vector3();

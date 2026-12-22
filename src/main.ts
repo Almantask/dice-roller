@@ -267,7 +267,10 @@ class SamogitianDiceApp {
           this.castAllDice('cast');
         }
       },
-      onToggleShakeMode: () => this.toggleShakeMode(),
+      onToggleShakeMode: () => {
+        this.requestMotionIfGated();
+        this.toggleShakeMode();
+      },
       onSetMaterialSkin: (skin) => this.setSkin(skin),
       onApplyMixedSkins: () => this.applyMixedArtisanSkins(),
       onToggleThemeMode: () => this.toggleThemeMode(),
@@ -314,10 +317,17 @@ class SamogitianDiceApp {
         onLaunchDraw: (power, aim) => this.launchDraw(power, aim),
         onLaunchRelease: (power, aim) => this.launchRelease(power, aim),
         onLaunchCancel: () => this.launchCancel(),
+        onTrigger: () => this.castAllDice('cast'),
+        onShakerGrab: () => this.grabShaker(),
+        onShakerThrow: (release) => {
+          this.requestMotionIfGated();
+          this.pourFromShakeMode(release);
+        },
       },
       this.stage.input
     );
     this.interaction.setLauncher(this.stage.launcher ?? null);
+    this.interaction.setHandles(this.stage.trigger ?? null, this.stage.staging.shaker ?? null);
 
     this.sceneManager.setDieFocusPicker((near, out) => this.nearestVisibleDie(near, out));
 
@@ -845,10 +855,18 @@ class SamogitianDiceApp {
   private hintAvailable(): boolean {
     if (this.activeRoll) return false;
     if (this.shakeModeActive) return true;
-    if (this.stage.launcher && this.launchDrawPower === null && this.dice.some((d) => d.location === 'tray')) {
-      return true;
-    }
+    if (this.stageHintAvailable()) return true;
     return this.motionHintState() !== null;
+  }
+
+  /** The stage has a part to take hold of or tap (a launcher, the hands, the contraption's ball) and dice waiting. */
+  private stageHintAvailable(): boolean {
+    if (this.activeRoll || this.shakeModeActive || this.launchDrawPower !== null) return false;
+    const hands = Boolean(this.stage.staging.shaker?.isGrabHit);
+    if (!this.stage.launcher && !this.stage.trigger && !hands) return false;
+    // On a phone the motion hint already says how to pick the hands up
+    if (hands && this.motionHintState() !== null) return false;
+    return this.dice.some((d) => d.location === 'tray');
   }
 
   /** The player did something: restart the idle wait, or put away a hint that is showing for good. */
@@ -911,6 +929,7 @@ class SamogitianDiceApp {
     this.interaction.setStageZones(next.input);
     this.launchDrawPower = null;
     this.interaction.setLauncher(next.launcher ?? null);
+    this.interaction.setHandles(next.trigger ?? null, next.staging.shaker ?? null);
 
     for (const d of this.dice) d.location = 'tray';
     this.relayoutTraySlots(); // Snaps every die straight into its new slot
@@ -952,9 +971,15 @@ class SamogitianDiceApp {
     const shaker = this.stage.staging.shaker;
     if (!shaker) return; // This stage's staging area has no Shake Mode
 
-    const participants = this.dice;
+    let participants = this.dice;
     if (participants.length === 0) return;
-    if (shaker.maxDice !== undefined && participants.length > shaker.maxDice) return; // Too many: Cast instead
+    const maxDice = shaker.maxDice ?? Infinity;
+    if (participants.length > maxDice) {
+      if (!shaker.overflowJoinsPour) return; // Too many: Cast instead
+      // Fill the hands; the rest wait beside them and are thrown along with them
+      if (participants.some((d) => d.location !== 'tray')) this.returnAllToTray();
+      participants = participants.filter((d) => d.traySlotIndex < maxDice);
+    }
 
     this.shakeModeActive = true;
     this.clearRollResult();
@@ -1021,7 +1046,33 @@ class SamogitianDiceApp {
       };
     });
 
-    this.beginRollExecution(shakingDice, specs, 'shaken', true);
+    // Dice that did not fit in the hands go with them
+    const waiting = shaker.overflowJoinsPour ? this.dice.filter((d) => d.location === 'tray') : [];
+    const total = shakingDice.length + waiting.length;
+    waiting.forEach((d, k) => {
+      const idx = shakingDice.length + k;
+      const pos = this.stage.castStartPositionInto(idx, total, new THREE.Vector3());
+      const lastShakeVel = shakingDice[k % shakingDice.length]!.lastShakeVel;
+      const { startPos, preferredVelocity } = shaker.pourThrow(idx, { pos, lastShakeVel }, release);
+      specs.push({ id: d.id, kind: d.kind, startPos, startVisualQuat: d.visualQuat.clone(), preferredVelocity });
+    });
+
+    this.beginRollExecution([...shakingDice, ...waiting], specs, 'shaken', true);
+  }
+
+  /** The cupped hands were pressed: gather any dice on the table into them and lift them to be shaken. */
+  private grabShaker(): boolean {
+    if (this.activeRoll || this.shakeModeActive || this.dice.some((d) => d.location === 'grabbed')) return false;
+    if (this.dice.some((d) => d.location === 'table')) this.returnAllToTray();
+    this.toggleShakeMode();
+    return this.shakeModeActive;
+  }
+
+  /** Where the browser gates the motion sensors behind a tap, any tap on the hands or Shake will do. */
+  private requestMotionIfGated(): void {
+    if (!this.motion.isReceiving && MotionCastController.isAvailable() && MotionCastController.needsPermission()) {
+      void this.motion.requestAccess();
+    }
   }
 
   // --- Phone motion: the phone is the tray ---
@@ -1603,14 +1654,9 @@ class SamogitianDiceApp {
       isRolling: Boolean(this.activeRoll),
       stageId: this.stage.id,
       stageHasShaker: Boolean(this.stage.staging.shaker),
-      shakeCapacity: this.stage.staging.shaker?.maxDice ?? null,
+      shakeCapacity: this.stage.staging.shaker?.overflowJoinsPour ? null : (this.stage.staging.shaker?.maxDice ?? null),
       showHints: this.hintsVisible(),
-      launcherHint:
-        this.hintsVisible() &&
-        Boolean(this.stage.launcher) &&
-        !this.activeRoll &&
-        this.launchDrawPower === null &&
-        this.dice.some((d) => d.location === 'tray'),
+      launcherHint: this.hintsVisible() && this.stageHintAvailable(),
       canSwitchStage: !this.activeRoll,
       cameraPreset: this.sceneManager.getCameraPreset(),
       entitlement: this.entitlements.getSnapshot(),

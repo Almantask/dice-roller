@@ -5,7 +5,7 @@ import type { LaunchShot } from '../stageTypes';
  * Geometry of Žvaigždžių Svaidyklė, the gravity slingshot: an astronomer's star table. A sprung
  * brass sled at the near end (+z) flings the dice across a lacquered star map, through a belt of
  * rocks, past three sky bodies — Saulė, Mėnulis and Aušrinė — each with its own gravity: a die that
- * comes within a body's reach is caught, swung round it one to four times and slung on, off the
+ * comes within a body's reach is caught, swung round it two to four times and slung on, off the
  * map's far edge and down onto a sunken landing pad (-z). Private to the stage.
  */
 export const STAR_LAYOUT = {
@@ -50,7 +50,7 @@ export interface SkyBody {
   /** Orbit radii, for the closest approach and for one at the edge of the reach. */
   orbitMin: number;
   orbitMax: number;
-  /** 0..1: scales the loops a body swings a die round (1 to 4, more for a closer, slower approach). */
+  /** 0..1: scales the loops a body swings a die round (2 to 4, more for a closer, slower approach). */
   strength: number;
   /** Orbit spin direction (+1 CCW, -1 CW seen from above), so dice round the same body never collide head-on. */
   spin: 1 | -1;
@@ -59,13 +59,13 @@ export interface SkyBody {
 }
 
 export const SKY_BODIES: readonly SkyBody[] = [
-  { id: 'saule', x: -3.0, z: -3.9, r: 1.1, gm: 2100, reach: 2.9, orbitMin: 2.05, orbitMax: 2.45, strength: 1.0, spin: 1, exitX: -4.8 },
-  { id: 'menulis', x: 3.2, z: -3.3, r: 0.8, gm: 1450, reach: 2.4, orbitMin: 1.65, orbitMax: 2.0, strength: 0.75, spin: -1, exitX: 4.8 },
-  { id: 'ausrine', x: 0.3, z: -8.2, r: 0.55, gm: 950, reach: 2.0, orbitMin: 1.4, orbitMax: 1.7, strength: 0.55, spin: 1, exitX: 0.0 },
+  { id: 'saule', x: -3.0, z: -3.9, r: 1.1, gm: 2900, reach: 3.4, orbitMin: 2.05, orbitMax: 2.45, strength: 1.0, spin: 1, exitX: -4.8 },
+  { id: 'menulis', x: 3.2, z: -3.3, r: 0.8, gm: 2050, reach: 2.9, orbitMin: 1.65, orbitMax: 2.0, strength: 0.75, spin: -1, exitX: 4.8 },
+  { id: 'ausrine', x: 0.3, z: -8.2, r: 0.55, gm: 1400, reach: 2.4, orbitMin: 1.4, orbitMax: 1.7, strength: 0.55, spin: 1, exitX: 0.0 },
 ];
 
 /** Most and fewest full loops a sky body swings a die round. */
-export const MIN_LOOPS = 1;
+export const MIN_LOOPS = 2;
 export const MAX_LOOPS = 4;
 
 /** Centre height of a sky body's sphere: sunk so a third of it is below the map. */

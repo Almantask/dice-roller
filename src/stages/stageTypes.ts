@@ -43,8 +43,16 @@ export interface RollingStage {
    */
   launcher?: StageLauncher;
 
+  /** A part of the apparatus the player taps to start the roll (the ball that sets off the contraption). */
+  trigger?: StageTrigger;
+
   /** Builds the stage's 3D scene. Only called in the browser. */
   buildVisuals(theme: ThemeMode, mode: GraphicsMode): StageVisuals;
+}
+
+/** A part of the stage that starts a roll of every die when tapped or clicked, just as Cast does. */
+export interface StageTrigger {
+  isHit(ray: THREE.Ray): boolean;
 }
 
 /** One shot of a launcher: how far its arm was drawn back and how it was drawn. */
@@ -168,6 +176,12 @@ export interface StagePhysics {
    */
   accelerationAt?(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number, out: THREE.Vector3, dieIndex?: number): boolean;
   /**
+   * An extra angular acceleration (a planet's tide spinning a die up), called like
+   * `accelerationAt` with the die's angular velocity. It must act along the die's own random spin
+   * axis or otherwise be independent of its faces, so it never favours one.
+   */
+  angularAccelerationAt?(angVel: THREE.Vector3, tSec: number, out: THREE.Vector3, dieIndex: number): boolean;
+  /**
    * Called before the first step of every simulation attempt (retries included) with the batch
    * size, so a field that keeps per-die state (a planet holding a die in orbit) starts afresh and
    * each attempt stays a deterministic function of its own start kinematics.
@@ -262,8 +276,18 @@ export interface StagingShaker {
   holdLift: number;
   maxOffsetX: number;
   maxOffsetZ: number;
-  /** Most dice the container holds; larger pools can only be cast. Defaults to no limit. */
+  /**
+   * Most dice the container holds; larger pools can only be cast, unless `overflowJoinsPour`.
+   * Defaults to no limit.
+   */
   maxDice?: number;
+  /** Dice beyond `maxDice` wait where they are staged while the rest are shaken, and are thrown with them. */
+  overflowJoinsPour?: boolean;
+  /**
+   * The container can be taken hold of directly: pressing where this ray test hits picks it up,
+   * moving the pointer rattles it, and letting go throws the dice the way the pointer was moving.
+   */
+  isGrabHit?(ray: THREE.Ray): boolean;
   /** Colliders attached to the kinematic container body, in its local frame. */
   buildContainerColliders(world: RAPIER.World, body: RAPIER.RigidBody): void;
   /** Starting position of the `i`-th die relative to the lifted container's floor centre. */
@@ -328,6 +352,12 @@ export interface StageCameraRig {
    * this weight (0..1), then stays on the settled dice. Omit for a fixed camera.
    */
   follow?: { weight: number };
+  /**
+   * On a portrait phone, too narrow for the whole stage: the pose of the angled view while the dice
+   * wait and until they have fallen below `untilY` (needs `follow`), so the part that starts the
+   * roll is on screen and in reach. From then on the usual portrait view shows where they land.
+   */
+  portraitStart?: { pose: CameraPose; untilY: number };
   /**
    * Frame-all follow camera: during playback (and once settled) the angled/overhead view moves so
    * every die stays in frame, looking along a fixed direction. Wins over `follow`.

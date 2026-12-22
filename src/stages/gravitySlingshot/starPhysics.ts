@@ -56,7 +56,7 @@ function buildStarColliders(world: RAPIER.World, obstacles: LockedDieObstacle[])
   buildLockedObstacleColliders(world, obstacles);
 }
 
-// ---- The sky bodies' gravity: catch, swing round 1 to 4 times, sling on ----
+// ---- The sky bodies' gravity: catch, swing round 2 to 4 times, sling on ----
 
 /** No body catches a die after this (seconds into the roll), so a late one isn't still looping at the end. */
 export const CATCH_UNTIL_SEC = 1.75;
@@ -64,7 +64,21 @@ export const CATCH_UNTIL_SEC = 1.75;
  * From this time a held die is let go the next time it faces its exit, whatever loops it has left;
  * so is one held longer than its loops should take (in a crowded orbit, knocked about by others).
  */
-export const HOLD_UNTIL_SEC = 2.65;
+export const HOLD_UNTIL_SEC = 2.4;
+/**
+ * Before any body has caught it a die already falls towards all of them: this share of each one's
+ * gravity, softened close in and capped, so its path visibly bends in from across the map.
+ */
+const FAR_PULL = 0.16;
+const FAR_SOFTEN_SQ = 6;
+const FAR_MAX_ACCEL = 45;
+/** Extra spin off the sled, and the spin (rad/s) a body's tide works a die it holds up to, about the die's own axis. */
+const ENTRY_SPIN_SCALE = 1.35;
+const TIDE_SPIN = 52;
+const TIDE_RATE = 9;
+const TIDE_MAX_ACCEL = 420;
+/** The velvet also brakes the spin (per second), so a die that comes down whirling still settles. */
+const PAD_SPIN_BRAKE = 4;
 const HOLD_SLACK = 1.3;
 const HOLD_DOWN = 30;
 const AIR_DOWN = 20;
@@ -109,10 +123,12 @@ export interface OrbitRecord {
   lastAngle: number;
   caughtAtSec: number;
   releasedAtSec: number;
+  /** Whether it is down on the landing pad. */
+  landed: boolean;
 }
 
 function freshRecord(): OrbitRecord {
-  return { body: -1, released: false, loops: 0, radius: 0, speed: 0, dir: 1, swept: 0, lastAngle: 0, caughtAtSec: -1, releasedAtSec: -1 };
+  return { body: -1, released: false, loops: 0, radius: 0, speed: 0, dir: 1, swept: 0, lastAngle: 0, caughtAtSec: -1, releasedAtSec: -1, landed: false };
 }
 
 let records: OrbitRecord[] = [];
@@ -132,7 +148,7 @@ export function orbitRecords(): readonly OrbitRecord[] {
 export function loopsFor(b: SkyBody, missDist: number, speed: number): number {
   const closeness = THREE.MathUtils.clamp(1 - missDist / b.reach, 0, 1);
   const slowness = THREE.MathUtils.clamp(Math.sqrt(13 / Math.max(speed, 1)), 0.75, 1.3);
-  return THREE.MathUtils.clamp(1 + Math.floor(b.strength * closeness * slowness * MAX_LOOPS), MIN_LOOPS, MAX_LOOPS);
+  return THREE.MathUtils.clamp(MIN_LOOPS + Math.floor(b.strength * closeness * slowness * MAX_LOOPS), MIN_LOOPS, MAX_LOOPS);
 }
 
 /**
@@ -223,6 +239,7 @@ function holdDie(rec: OrbitRecord, pos: THREE.Vector3, vel: THREE.Vector3, tSec:
 /**
  * The star table's fields, all horizontal and deterministic in position, velocity, time and the
  * die's own orbit record (reset at the start of every attempt):
+ * - every sky body pulls a free die from afar, bending its path in;
  * - a die that comes within a sky body's reach is caught by it, held on a fast orbit round it for
  *   its loops, then let go towards the pad; while a body holds a die the others have no effect on
  *   it, and once let go no body catches it again;
@@ -235,6 +252,8 @@ function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number
   out.set(0, 0, 0);
   if (pos.z <= L.ledgeZ) {
     if (pos.y > 1.8) return false;
+    const landing = dieIndex === undefined ? undefined : records[dieIndex];
+    if (landing) landing.landed = true;
     // Past the drop's foot the velvet brakes; slow dice at its foot are eased away from the drop's
     // face first, so none rests leaning on it and the later dice have room to land
     const fromLedge = L.ledgeZ - pos.z;
@@ -275,6 +294,22 @@ function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number
     if (best >= 0) catchDie(rec, best, pos, vel, tSec);
   }
   if (rec.body >= 0 && !rec.released && holdDie(rec, pos, vel, tSec, out)) return true;
+
+  if (rec.body < 0 && tSec < CATCH_UNTIL_SEC) {
+    let gx = 0;
+    let gz = 0;
+    for (const b of SKY_BODIES) {
+      const dx = b.x - pos.x;
+      const dz = b.z - pos.z;
+      const d = Math.max(1e-4, Math.hypot(dx, dz));
+      const g = (b.gm * FAR_PULL) / (d * d + FAR_SOFTEN_SQ);
+      gx += (dx / d) * g;
+      gz += (dz / d) * g;
+    }
+    const k = Math.min(1, FAR_MAX_ACCEL / Math.max(1e-4, Math.hypot(gx, gz)));
+    out.x += gx * k;
+    out.z += gz * k;
+  }
 
   const speed = Math.hypot(vel.x, vel.z);
   // Down the line to the pad: fully once slung off a body or once the bodies stop catching; before
@@ -346,7 +381,7 @@ function starEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _n: numbe
     linVel.x *= drawCryptoRange(0.94, 1.06);
     linVel.z *= drawCryptoRange(0.94, 1.06);
     linVel.y = THREE.MathUtils.clamp(linVel.y, -1, 4);
-    return { pos, linVel, angVel: randomEntrySpin(spec), entryDelaySec: indexInBatch * 0.04 };
+    return { pos, linVel, angVel: randomEntrySpin(spec).multiplyScalar(ENTRY_SPIN_SCALE), entryDelaySec: indexInBatch * 0.04 };
   }
   const shot = spec.launch ?? DEFAULT_SHOT;
   const power = THREE.MathUtils.clamp(shot.power, 0, 1);
@@ -366,7 +401,7 @@ function starEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _n: numbe
   linVel.y = speed * Math.sin(elevation);
   linVel.addScaledVector(side, offsetSide * 0.3 + drawCryptoRange(-0.35, 0.35));
 
-  return { pos, linVel, angVel: randomEntrySpin(spec), entryDelaySec: shotReleaseSec(shot) };
+  return { pos, linVel, angVel: randomEntrySpin(spec).multiplyScalar(ENTRY_SPIN_SCALE), entryDelaySec: shotReleaseSec(shot) };
 }
 
 export const STAR_PHYSICS: StagePhysics = {
@@ -375,6 +410,19 @@ export const STAR_PHYSICS: StagePhysics = {
   buildColliders: buildStarColliders,
   entryKinematics: starEntryKinematics,
   accelerationAt: starAccelerationAt,
+  /** A sky body's tide spins a die it holds up about whatever axis it already turns on; the pad's velvet slows it. */
+  angularAccelerationAt(angVel, _tSec, out, dieIndex) {
+    const rec = records[dieIndex];
+    if (rec?.landed) {
+      out.copy(angVel).multiplyScalar(-PAD_SPIN_BRAKE);
+      return true;
+    }
+    if (!rec || rec.body < 0 || rec.released) return false;
+    const w = angVel.length();
+    if (w < 1 || w >= TIDE_SPIN) return false;
+    out.copy(angVel).multiplyScalar(Math.min(TIDE_MAX_ACCEL, TIDE_RATE * (TIDE_SPIN - w)) / w);
+    return true;
+  },
   resetFieldState(dieCount) {
     records = Array.from({ length: dieCount }, freshRecord);
   },

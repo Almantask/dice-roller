@@ -49,6 +49,10 @@ export const EN = {
   'shake.bannerTouch': 'Shake Mode — Drag your finger to rattle dice in the {container} · Tap the {stage} to Drop!',
   'shake.bannerMouse':
     'Shake Mode Active — Move mouse vigorously to rattle dice in the {container} · Click the {stage} or press Space to Drop!',
+  'hands.bannerTouch': 'Cupped Hands — Press the hands, rattle them with your finger, then flick up the table and let go · or shake your phone',
+  'hands.bannerMouse': 'Cupped Hands — Hold the mouse button on the hands, rattle them, then flick up the table and let go · Space casts',
+  'contraption.bannerTouch': 'Chain Reaction — Tap the brass ball at the top of its rail to set the machine off',
+  'contraption.bannerMouse': 'Chain Reaction — Click the brass ball at the top of its rail to set the machine off · Space does too',
   'launcher.bannerTouch': 'Trebuchet — Touch the sling pouch of dice, pull it back and let go to fire',
   'launcher.bannerMouse': 'Trebuchet — Grab the sling pouch of dice, pull it back and let go to fire · Space fires a medium shot',
   'starmap.bannerTouch': 'Gravity Slingshot — Pull the brass sled back, drag sideways to aim, and let go',

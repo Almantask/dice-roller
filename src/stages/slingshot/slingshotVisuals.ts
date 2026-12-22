@@ -86,7 +86,7 @@ function buildCurtainRingGeometry(postCount: number): THREE.BufferGeometry {
       const r = rBase + sagOut + ripple;
       const topScallop = v > 0.8 ? -betweenPosts * 0.14 * ((v - 0.8) / 0.2) : 0;
       positions.push(Math.cos(a) * r, y + topScallop, Math.sin(a) * r);
-      uvs.push(u * 12, v);
+      uvs.push(u * 26, v);
     }
   }
 
@@ -161,8 +161,8 @@ function addBand(
  */
 export function createSlingshotVisuals(initialTheme: ThemeMode = 'dark', initialMode: GraphicsMode = 'visuals'): StageVisuals {
   const oakTex = createBogOakPlankTextures(initialTheme, initialMode);
-  const sandTex = speckleTexture('#cdb48a', (r) => `rgba(${120 + r * 60},${95 + r * 50},${60 + r * 30},0.5)`, 5000, { repeat: [6, 6], seed: 3 });
-  const grassTex = speckleTexture('#4a5e32', (r) => `rgba(${50 + r * 40},${80 + r * 50},${30 + r * 20},0.6)`, 4000, { repeat: [12, 12], seed: 9 });
+  const sandTex = speckleTexture('#cdb48a', (r) => `rgba(${120 + r * 60},${95 + r * 50},${60 + r * 30},0.5)`, 5000, { repeat: [13, 13], seed: 3 });
+  const grassTex = speckleTexture('#4a5e32', (r) => `rgba(${50 + r * 40},${80 + r * 50},${30 + r * 20},0.6)`, 4000, { repeat: [24, 24], seed: 9 });
   const linenTex = linenTexture({ repeat: [1, 1] });
 
   const oakMat = new THREE.MeshStandardMaterial({ map: oakTex.map, roughness: 0.65 });
@@ -176,12 +176,12 @@ export function createSlingshotVisuals(initialTheme: ThemeMode = 'dark', initial
   const arena = new THREE.Group();
 
   // Ground: grass all round, banked circular sandy yard in the middle
-  const grass = addMesh(arena, new THREE.PlaneGeometry(160, 160), grassMat, 0, -0.04, 0, { cast: false });
+  const grass = addMesh(arena, new THREE.PlaneGeometry(320, 320), grassMat, 0, -0.04, 0, { cast: false });
   grass.rotation.x = -Math.PI / 2;
   addMesh(arena, buildSandYardGeometry(), sandMat, 0, 0, 0, { cast: false });
 
   // Ring of oak posts, top rail and hanging linen curtains around the yard
-  const postCount = 16;
+  const postCount = 32;
   const postR = L.yardRadius + 0.28;
   const postH = L.bankH + L.curtainH + 0.55;
   const railY = L.bankH + L.curtainH + 0.22;

@@ -56,12 +56,12 @@ const POUCH_STAGING: StagingArea = {
   },
 };
 
-/** An oak slingshot on a swivel: pull the pouch of dice out any way, let go, and they skim across a round sandy yard. */
+/** An oak slingshot on a swivel: pull the pouch of dice out any way, let go, and they sail across a wide sandy yard. */
 export const SLINGSHOT_STAGE: RollingStage = {
   id: 'slingshot',
   name: 'Slingshot',
   balticName: 'Laidynė',
-  description: 'Pull the leather pouch of an oak slingshot out any way you like and let go: the fork swings round and the dice whip across a round sandy yard into its linen curtains.',
+  description: 'Pull the leather pouch of an oak slingshot out any way you like and let go: the fork swings round and the dice sail far out across a wide sandy yard ringed by linen curtains.',
   iconSvg:
     '<path d="M12 21v-8" /><path d="M12 13L7 5M12 13l5-8" /><path d="M7 5l5 9 5-9" /><circle cx="12" cy="15.5" r="1.6" />',
 
@@ -85,7 +85,7 @@ export const SLINGSHOT_STAGE: RollingStage = {
   },
 
   camera: {
-    // Far enough back and high to see the whole round yard and pull the pouch in any direction
+    // Far enough back and high to see the fork's surroundings and pull the pouch in any direction
     angled: { pos: { x: 0, y: 24, z: 43 }, lookAt: { x: 0, y: 0, z: 2 }, pullback: { x: 0, y: 2.2, z: 2.6 } },
     overhead: { pos: { x: 0, y: 56, z: 6 }, lookAt: { x: 0, y: 0, z: 1 }, pullback: { x: 0, y: 2.4, z: 0 } },
     closeup: { offset: { x: 0.2, y: 9.6, z: 7.4 }, lookAtY: 0.3, defaultFocus: { x: 0, z: -8 } },
@@ -93,11 +93,11 @@ export const SLINGSHOT_STAGE: RollingStage = {
       angledDir: { x: 0, y: 0.55, z: 0.83 },
       overheadDir: { x: 0, y: 0.98, z: 0.2 },
       minDistance: 10,
-      maxDistance: 60,
+      maxDistance: 95,
       padding: 1.6,
     },
-    fogScale: 0.5,
-    far: 140,
+    fogScale: 0.35,
+    far: 240,
   },
 
   castStartPositionInto(i, n, out) {

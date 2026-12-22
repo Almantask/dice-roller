@@ -179,8 +179,7 @@ export const GARDEN_PHYSICS: StagePhysics = {
     if (!flowAt(pos.x, pos.z, flow)) {
       // Inside the basket: fill from the front back toward the weir (like a gentle pool eddy),
       // fanning dice across left/middle/right as they drop off the waterfall, then leaving them to settle
-      if (pos.z >= LEDGE_FRONT_Z && pos.z < L.basketFrontZ && pos.y < 1.5 && tSec < 6.4) {
-        const fromLedge = pos.z - LEDGE_FRONT_Z;
+      if (pos.z >= LEDGE_FRONT_Z && pos.z < L.basketFrontZ && pos.y < 3.5 && tSec < 6.4) {
         const u = THREE.MathUtils.clamp((tSec - 3.0) / 2.6, 0, 1);
         const mark = THREE.MathUtils.lerp(L.basketFrontZ - 1.3, LEDGE_FRONT_Z + 1.3, u);
         let az = 0;
@@ -189,15 +188,15 @@ export const GARDEN_PHYSICS: StagePhysics = {
         } else if (vel.z > 0) {
           az = -Math.min(8, 3.8 * vel.z);
         }
-        // Keep dice off the wicker side walls, and fan them across the full width while near the waterfall
+        // Keep dice off the wicker side walls, and fan them across the full width from the moment they drop off the waterfall
         let ax = 0;
         const edge = Math.abs(pos.x) - (L.basketHalfX - 1.1);
         if (edge > 0) {
           ax = -Math.sign(pos.x) * Math.min(6, 6 * edge);
-        } else if (fromLedge < 2.2 && dieIndex !== undefined) {
+        } else if (dieIndex !== undefined) {
           const laneX = ((dieIndex % 6) - 2.5) * 1.95;
           const dx = laneX - pos.x;
-          ax = THREE.MathUtils.clamp(dx * 2.5 - vel.x * 1.2, -9, 9) * (1 - fromLedge / 2.4);
+          ax = THREE.MathUtils.clamp(dx * 7 - vel.x * 3, -16, 16);
         }
         if (ax === 0 && az === 0) return false;
         out.set(ax, 0, az);

@@ -22,10 +22,10 @@ export const DEFAULT_SHOT: LaunchShot = { power: 0.55, windUpSec: 0.7, aimRad: 0
 
 const SAND = { friction: 0.42, restitution: 0.28 };
 /** The hanging linen soaks up a hard shot: dice drop at its foot instead of bouncing back. */
-const CURTAIN = { friction: 0.05, restitution: 0.4, slick: true, bouncy: true };
-const WALL_SEGMENTS = 32;
+const CURTAIN = { friction: 0.05, restitution: 0.3, slick: true, bouncy: true };
+const WALL_SEGMENTS = 48;
 /** Tall enough that the top of the heap never clips a lid as it leaves the pouch. */
-const WALL_HALF_H = 6.5;
+const WALL_HALF_H = 9;
 
 function buildSlingColliders(world: RAPIER.World, obstacles: LockedDieObstacle[]): void {
   const r = L.yardRadius;
@@ -102,12 +102,15 @@ function slingEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _batchSi
   shotDirInto(aim + drawCryptoRange(-0.025, 0.025), dir);
   side.set(-dir.z, 0, dir.x);
   const offsetSide = (pos.x - releasePos.x) * side.x + (pos.z - releasePos.z) * side.z;
+  // Dice at the front of the heap leave a little faster than those behind, so none runs into another
+  const offsetAlong = (pos.x - releasePos.x) * dir.x + (pos.z - releasePos.z) * dir.z;
   // The heap spreads out along the line too (more for a hard shot), so a full pouch does not pile up at the curtain
   const spread = 0.03 + 0.07 * power;
   const speed = launchSpeed(power) * drawCryptoRange(1 - spread, 1 + spread * 0.5) * Math.max(0.8, 1 - attempt * 0.03);
   const elevation = launchElevation(power) + drawCryptoRange(-0.04, 0.04);
   const linVel = dir.clone().multiplyScalar(speed * Math.cos(elevation));
   linVel.y = speed * Math.sin(elevation) + (pos.y - releasePos.y - 0.42) * 0.6;
+  linVel.addScaledVector(dir, offsetAlong * (0.5 + power));
   linVel.addScaledVector(side, offsetSide * 0.6 + drawCryptoRange(-0.3, 0.3) * (1 + 2 * power));
 
   return { pos, linVel, angVel: randomEntrySpin(spec), entryDelaySec: shotReleaseSec(shot) };
@@ -115,7 +118,7 @@ function slingEntryKinematics(spec: DieThrowSpec, indexInBatch: number, _batchSi
 
 export const SLING_PHYSICS: StagePhysics = {
   gravityY: -25.0,
-  maxSimSteps: 1020, // 8.5 s: draw and snap (~1 s), a flat flight (~1 s), rolling and settling
+  maxSimSteps: 1200, // 10 s: draw and snap (~1 s), a long flight (~1.2 s), rolling and settling
   buildColliders: buildSlingColliders,
   entryKinematics: slingEntryKinematics,
 

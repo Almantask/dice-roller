@@ -10,28 +10,28 @@ import type { LaunchShot } from '../stageTypes';
 export const SLING_LAYOUT = {
   /** The fork's swivel stands at the yard's centre (x = z = 0). */
   forkJointY: 1.7,
-  forkTipY: 4.1,
-  /** The fork is wider than the pouch, so the pouch can be seen hanging between its tips. */
-  forkHalfX: 2.6,
+  forkTipY: 5.4,
+  /** The fork is much wider than the pouch, so the whole heap flies out between its arms without touching them. */
+  forkHalfX: 3.9,
 
   /** The pouch's floor centre at rest, hanging just behind the fork (aim 0: behind is +z). */
   pouchRestX: 0,
-  pouchRestY: 3.3,
+  pouchRestY: 4.3,
   pouchRestZ: 0.9,
   /** Furthest the pouch can be pulled back (world units away from the fork): the rubber bands stretch a long way. */
   maxPull: 16,
-  /** How far past its rest point the pouch whips forward when it lets go. */
-  overshoot: 0.5,
+  /** How far past its rest point the pouch whips forward when it lets go: the whole heap is through the fork by then. */
+  overshoot: 2.2,
 
-  // The round sandy yard (floor y = 0), ringed by curtains: the pouch drawn fully stays inside it
-  yardRadius: 19.5,
+  // The round sandy yard (floor y = 0), ringed by curtains: wide enough for a full shot to fly and roll out in
+  yardRadius: 50,
   curtainH: 3.0,
   /**
    * The sand banks gently up towards the curtains: a hard shot runs up it and back, so a full pouch
    * spreads out instead of piling against the linen. Gentle enough that a die can rest on it flat.
    */
-  bankWidth: 4.5,
-  bankH: 0.62,
+  bankWidth: 7,
+  bankH: 0.95,
   /** The swivel's stone footing and the oak stem: dice that drop short land round them. */
   stoneRadius: 1.15,
   stoneH: 0.75,
@@ -46,14 +46,14 @@ export const FULL_DRAW_DRAG = L.maxPull * 1.25;
 
 /**
  * How fast a shot of `power` leaves the pouch (before the crypto jitter), and how steeply: a short
- * draw lobs the dice a few paces, a full draw sends them skimming flat across the whole yard into
- * the curtain on the far side.
+ * draw lobs the dice a few paces, a full draw sends them sailing right across the yard to the
+ * curtain on the far side.
  */
 export function launchSpeed(power: number): number {
-  return THREE.MathUtils.lerp(5, 18.5, THREE.MathUtils.clamp(power, 0, 1));
+  return THREE.MathUtils.lerp(5, 31, THREE.MathUtils.clamp(power, 0, 1));
 }
 export function launchElevation(power: number): number {
-  return THREE.MathUtils.lerp(0.5, 0.22, THREE.MathUtils.clamp(power, 0, 1));
+  return THREE.MathUtils.lerp(0.45, 0.34, THREE.MathUtils.clamp(power, 0, 1));
 }
 
 /** Radius where the sand starts to bank up towards the curtains. */

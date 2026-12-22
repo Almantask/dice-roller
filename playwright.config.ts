@@ -21,7 +21,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: process.env.CI ? 1 : 0,
-  timeout: 45_000,
+  // Software rendering plays a roll in slow motion (a frame never advances it more than 50 ms)
+  timeout: 240_000,
   expect: {
     timeout: 15_000,
   },

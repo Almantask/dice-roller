@@ -112,7 +112,7 @@ test.describe('Payments, 3-Cast Trial Gating & 3-Code Cross-Browser Unlock E2E',
 
     // 2. Rolling on free Oak Table + Antler Bone does NOT show trial pill or consume trial casts
     await page.locator('#btn-cast').click();
-    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 20_000 });
+    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 60_000 });
     await page.locator('#result-banner .result-close').click();
     await expect(page.locator('#hud-root')).not.toHaveClass(/\broll-focus\b/);
     await expect(page.locator('#trial-banner')).toHaveClass(/\bhidden\b/);
@@ -132,19 +132,19 @@ test.describe('Payments, 3-Cast Trial Gating & 3-Code Cross-Browser Unlock E2E',
     // 4. Execute 3 trial casts -> 2/3 -> 1/3 -> modal auto-opens & reverts to free starter
     // Trial Cast 1
     await page.locator('#btn-cast').click();
-    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 20_000 });
+    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 60_000 });
     await page.locator('#result-banner .result-close').click();
     await expect(page.locator('#trial-banner')).toContainText('2/3 free trial casts left');
 
     // Trial Cast 2
     await page.locator('#btn-cast').click();
-    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 20_000 });
+    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 60_000 });
     await page.locator('#result-banner .result-close').click();
     await expect(page.locator('#trial-banner')).toContainText('1/3 free trial casts left');
 
     // Trial Cast 3 — wait for post-roll HUD restore timer (2.5 s) which triggers revert + Supporter modal
     await page.locator('#btn-cast').click();
-    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 20_000 });
+    await expect(page.locator('#result-banner')).not.toHaveClass(/\bhidden\b/, { timeout: 60_000 });
     await expect(page.locator('#supporter-modal')).not.toHaveClass(/\bhidden\b/, { timeout: 10_000 });
     await expect(page.locator('#supporter-trial-notice')).toContainText('used all 3 free trial casts');
 

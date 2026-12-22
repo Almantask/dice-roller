@@ -2,8 +2,8 @@ import * as THREE from 'three';
 
 /**
  * Geometry of Tamsus Kambarys, the unlit room: a dark box with a glass roof and a glass front.
- * The dice drop in through a hatch in the roof; then the room's gravity drifts — onto the right
- * wall, up to the ceiling, onto the back wall — while three boards turn slowly in mid-air, and
+ * The dice drop in through a hatch in the roof; then the room's gravity drifts — round all
+ * four walls and up to the ceiling — while three boards turn slowly in mid-air, and
  * settles back to plain down so the dice come to rest on the floor. Private to the stage.
  */
 export const ROOM_LAYOUT = {
@@ -45,31 +45,48 @@ export const ROOM_LANES = 3;
 // ---- The drift: a fixed tour of the room's gravity, the same for every roll ----
 
 /** Gravity points down until this, then tours the room... */
-export const DRIFT_START = 1.4;
+export const DRIFT_START = 1.2;
 /** ...and is plain down again from here on: every die settles on true gravity. */
-export const DRIFT_END = 5.6;
+export const DRIFT_END = 6.5;
 /** The boards turn over this span, then stand still on edge again. */
 export const BOARDS_START = 1.2;
-export const BOARDS_END = 5.4;
+export const BOARDS_END = 6.2;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 const RIGHT = new THREE.Vector3(1, 0, 0);
+const LEFT = new THREE.Vector3(-1, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const BACK = new THREE.Vector3(0, 0, -1);
+const FRONT = new THREE.Vector3(0, 0, 1);
 /**
- * Down, tilted towards the front left: the dice the tour has gathered against the back right slide
- * out across the floor before down is plain down again, instead of heaping in that corner.
+ * Down, tilted towards the back: the dice the tour has gathered along the front slide out across
+ * the floor before down is plain down again, instead of heaping there.
  */
-const SPREAD = new THREE.Vector3(-0.24, -1, 0.31).normalize();
+const SPREAD = new THREE.Vector3(0, -1, -0.3).normalize();
 
-/** Keyframes of gravity's direction: [time, direction]; held between a key and the next one's ramp. */
+/**
+ * Keyframes of gravity's direction, held between a leg and the next: once round all four walls,
+ * then up to the ceiling and back down. No leg turns straight about, so each has one shortest way.
+ */
 const TOUR: readonly { from: number; to: number; a: THREE.Vector3; b: THREE.Vector3 }[] = [
-  { from: DRIFT_START, to: 2.1, a: DOWN, b: RIGHT },
-  { from: 2.4, to: 3.1, a: RIGHT, b: UP },
-  { from: 3.4, to: 4.0, a: UP, b: BACK },
-  { from: 4.3, to: 4.8, a: BACK, b: SPREAD },
-  { from: 5.0, to: DRIFT_END, a: SPREAD, b: DOWN },
+  { from: DRIFT_START, to: 1.6, a: DOWN, b: RIGHT },
+  { from: 2.1, to: 2.5, a: RIGHT, b: BACK },
+  { from: 2.9, to: 3.3, a: BACK, b: LEFT },
+  { from: 3.8, to: 4.2, a: LEFT, b: FRONT },
+  { from: 4.6, to: 5.0, a: FRONT, b: UP },
+  { from: 5.3, to: 5.9, a: UP, b: SPREAD },
+  { from: 6.1, to: DRIFT_END, a: SPREAD, b: DOWN },
 ];
+
+/** How much stronger than plain gravity the wandering pull is, so the dice slam into each wall. */
+const TOUR_PULL = 1.5;
+
+/** Strength of the room's gravity `t` seconds into a roll, as a multiple of plain gravity. */
+export function gravityPullAt(t: number): number {
+  const rise = THREE.MathUtils.smoothstep(t, DRIFT_START, 1.6);
+  const fall = THREE.MathUtils.smoothstep(t, 5.3, 5.9);
+  return 1 + (TOUR_PULL - 1) * rise * (1 - fall);
+}
 
 const qa = new THREE.Quaternion();
 
@@ -81,7 +98,7 @@ export function gravityDirInto(t: number, out: THREE.Vector3): THREE.Vector3 {
     if (t < leg.from) return out.copy(current);
     if (t < leg.to) {
       const u = THREE.MathUtils.smoothstep(t, leg.from, leg.to);
-      // Turn from a to b about their common perpendicular (they are always at right angles)
+      // Turn from a to b about their common perpendicular (never opposite, so it is well defined)
       qa.setFromUnitVectors(leg.a, leg.b);
       return out.copy(leg.a).applyQuaternion(new THREE.Quaternion().slerp(qa, u));
     }

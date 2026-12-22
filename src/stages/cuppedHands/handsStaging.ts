@@ -33,6 +33,12 @@ export function handsSlotPositionInto(i: number, n: number, out: THREE.Vector3):
   );
 }
 
+/** Around the resting hands and the dice in them: where a press takes hold of them. */
+const HANDS_BOX = new THREE.Box3(
+  new THREE.Vector3(L.handsX - L.cupRX, 0, L.handsZ - L.cupRZ),
+  new THREE.Vector3(L.handsX + L.cupRX, 1.7, L.handsZ + L.cupRZ)
+);
+
 /**
  * The cupped hands in Shake Mode: a lidded cavity (so a hard shake never spills early) that the
  * mouse or the phone rattles. A phone swing releases the dice over the fingertips with the hand's
@@ -47,6 +53,8 @@ export const SAUJA_SHAKER: StagingShaker = {
   maxOffsetX: 0.8,
   maxOffsetZ: 0.6,
   maxDice: PALM_SLOTS,
+  overflowJoinsPour: true,
+  isGrabHit: (ray) => ray.intersectsBox(HANDS_BOX),
 
   buildContainerColliders(world, body) {
     const wt = 0.22;

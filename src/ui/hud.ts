@@ -855,6 +855,10 @@ export class SamogitianHud {
         const prefix = stage.launcher.bannerKeyPrefix ?? 'launcher';
         const key = `${prefix}.${isCoarsePointer() ? 'bannerTouch' : 'bannerMouse'}` as MessageKey;
         this.shakeBannerEl.textContent = t(key);
+      } else if (stage.trigger) {
+        this.shakeBannerEl.textContent = t(isCoarsePointer() ? 'contraption.bannerTouch' : 'contraption.bannerMouse');
+      } else if (stage.staging.shaker?.isGrabHit) {
+        this.shakeBannerEl.textContent = t(isCoarsePointer() ? 'hands.bannerTouch' : 'hands.bannerMouse');
       } else {
         this.shakeBannerEl.textContent = t(isCoarsePointer() ? 'shake.bannerTouch' : 'shake.bannerMouse', {
           container,

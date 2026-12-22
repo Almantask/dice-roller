@@ -53,6 +53,10 @@ export const LT: Messages = {
   'shake.bannerMouse':
     'Purtymo režimas: {container} — smarkiai judinkite pelę, kad kauliukai barškėtų · Spustelėkite „{stage}“ arba paspauskite tarpą, kad išbertumėte!',
 
+  'hands.bannerTouch': 'Iš Saujos — palieskite rankas, pabarškinkite kauliukus pirštu, tada brūkštelėkite stalo link ir paleiskite · arba papurtykite telefoną',
+  'hands.bannerMouse': 'Iš Saujos — laikykite pelės mygtuką ant rankų, pabarškinkite, tada mostelėkite stalo link ir paleiskite · Tarpas meta iškart',
+  'contraption.bannerTouch': 'Grandininė Reakcija — bakstelėkite žalvarinį rutulį bėgelio viršuje, kad paleistumėte mechanizmą',
+  'contraption.bannerMouse': 'Grandininė Reakcija — spustelėkite žalvarinį rutulį bėgelio viršuje, kad paleistumėte mechanizmą · Tinka ir tarpas',
   'launcher.bannerTouch': 'Trebušetas — palieskite svaidyklės krepšį su kauliukais, patraukite jį atgal ir paleiskite, kad iššautumėte',
   'launcher.bannerMouse':
     'Trebušetas — nutempkite svaidyklės krepšį su kauliukais atgal ir paleiskite, kad iššautumėte · Tarpas iššauna vidutiniu šūviu',
@@ -219,9 +223,9 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
   pinball:
     'Patraukite spyruoklinį pinbolo stūmoklį norima jėga ir paleiskite – kauliukai šaus į viršų per arką ir atšokdami nuo gintarinių buferių nuriedės žemyn.',
   'cupped-hands':
-    'Pakratykite kauliukus sudėtose saujose ir mostelėkite pirmyn – jie išbyrės ilgu lininiu audeklu dengtu stalu.',
+    'Paimkite sudėtas saujas, pabarškinkite kauliukus pele, pirštu arba purtydami telefoną ir mostelėkite pirmyn – jie išbyrės ilgu lininiu audeklu dengtu stalu.',
   'slingshot':
-    'Patraukite ant sukiojamo stovo stovinčios ąžuolinės laidynės odinį krepšelį į bet kurią pusę ir paleiskite – šakė atsisuks ir kauliukai nušvilps apvaliu smėlėtu kiemu į linines užuolaidas.',
+    'Patraukite ant sukiojamo stovo stovinčios ąžuolinės laidynės odinį krepšelį į bet kurią pusę ir paleiskite – šakė atsisuks ir kauliukai nuskries toli per platų smėlėtą kiemą, apjuostą lininėmis užuolaidomis.',
   'garden-path':
     'Kauliukai nukrenta į šaltinį ant terasinio daržo kalnelio ir rieda per penkias terasas vingiuojančiu upeliu, krisdami per kriokliukus pro moliūgus, kopūstus ir po lieptu į pintą derliaus krepšį.',
   'kraken':
@@ -229,9 +233,9 @@ export const LT_STAGE_DESCRIPTIONS: Record<string, string> = {
   'gravity-slingshot':
     'Patraukite žalvarines rogutes ant astronomo žvaigždžių stalo ir paleiskite: kauliukai čiuožia žvaigždėlapiu, apskrieja Saulę, Mėnulį ar Aušrinę jų traukos pagauti ir nusileidžia aksominėje aikštelėje.',
   'unlit-room':
-    'Įmeskite kauliukus pro tamsaus kambario stogą, kuriame klaidžioja trauka: jie krenta ant dešinės sienos, pakyla iki lubų ir nukrenta ant galinės sienos pro lėtai besisukančias lentas, kol apačia vėl tampa apačia ir jie nurimsta ant grindų.',
+    'Įmeskite kauliukus pro tamsaus kambario stogą, kuriame klaidžioja trauka: ji sviedžia juos į visas keturias sienas ir į lubas pro lėtai besisukančias lentas, kol apačia vėl tampa apačia ir jie nurimsta ant grindų.',
   'chain-reaction':
-    'Paleiskite mechanizmą: žalvarinis rutulys nurieda bėgeliu, palenkia sūpuokles, nuverčia domino eilę ir užkabina svirtį, kuri atveria piltuvo dugną, o bėganti juosta nuneša kauliukus į vėduoklės pavidalo latakus ir ant gelumbės.',
+    'Bakstelėkite žalvarinį rutulį ir paleiskite mechanizmą: rutulys nurieda bėgeliu, palenkia sūpuokles, nuverčia domino eilę ir užkabina svirtį, kuri atveria piltuvo dugną, o bėganti juosta nuneša kauliukus į vėduoklės pavidalo latakus ir ant gelumbės.',
   cannon:
     'Užtaisykite kauliukus į geležinės bombardos žiotis, patraukite ją atgal, kad pakeltumėte ir stipriau užtaisytumėte, pasukite nusitaikyti ir paleiskite: dagtis sušnypščia, patranka trenkia, o kauliukai lanku nuskrieja į aptvertą kiemą.',
 };

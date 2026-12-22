@@ -20,6 +20,7 @@ import {
   ROOM_STAGGER_SEC,
   boardPoseInto,
   gravityDirInto,
+  gravityPullAt,
   isOnFloor,
 } from './layout';
 
@@ -27,8 +28,8 @@ const GRAVITY = 25.0;
 /** Slate floor: grips enough that the dice settle where gravity drops them. */
 const FLOOR: ColliderOpts = { friction: 0.3, restitution: 0.34 };
 /** Plaster walls and the glass roof and front: slick, so no die rests leaning on one for long. */
-const WALL: ColliderOpts = { friction: 0.15, restitution: 0.42, slick: true };
-const BOARD: ColliderOpts = { friction: 0.12, restitution: 0.4, slick: true };
+const WALL: ColliderOpts = { friction: 0.15, restitution: 0.68, slick: true };
+const BOARD: ColliderOpts = { friction: 0.12, restitution: 0.55, slick: true };
 
 /** The three boards: each a slab on its own kinematic body, turning about its axis. */
 export const ROOM_SCRIPT: StageKinematicScript = {
@@ -76,7 +77,7 @@ const dir = new THREE.Vector3();
 
 export const ROOM_PHYSICS: StagePhysics = {
   gravityY: -GRAVITY,
-  maxSimSteps: 1440, // 12 s: the drop (~1.3 s), the drift to 5.1 s, then settling on plain gravity
+  maxSimSteps: 1440, // 12 s: the drop (~1.3 s), the drift to 6.5 s, then settling on plain gravity
   buildColliders: buildRoomColliders,
   entryKinematics: roomEntryKinematics,
   kinematicScript: ROOM_SCRIPT,
@@ -85,9 +86,13 @@ export const ROOM_PHYSICS: StagePhysics = {
   accelerationAt(_pos, _vel, tSec, out) {
     if (tSec <= DRIFT_START || tSec >= DRIFT_END) return false;
     gravityDirInto(tSec, dir);
-    out.set(dir.x * GRAVITY, dir.y * GRAVITY + GRAVITY, dir.z * GRAVITY);
+    dir.multiplyScalar(GRAVITY * gravityPullAt(tSec));
+    out.set(dir.x, dir.y + GRAVITY, dir.z);
     return true;
   },
+
+  /** Every slam into a wall is heard, however many dice are in the room. */
+  isPriorityImpact: (surface) => surface === 'stone' || surface === 'bowl',
 
   clampStartPosition(pos) {
     pos.y = Math.min(Math.max(pos.y, 1), L.ceilingY - 0.6);
