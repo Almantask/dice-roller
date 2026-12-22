@@ -14,14 +14,22 @@ const FUSE_DIR = new THREE.Vector3(-0.45, 1, 0.3).normalize();
 const FUSE_LEN = 0.9;
 
 /** Effect timings (s after the shot fires). */
-const FLASH_SEC = 0.16;
-const SMOKE_LIFE = 2.6;
-const MUZZLE_SPARK_LIFE = 0.7;
+const FLASH_SEC = 0.28;
+const FIREBALL_SEC = 0.75;
+const SHOCK_SEC = 0.6;
+const SMOKE_LIFE = 3.4;
+const MUZZLE_SPARK_LIFE = 1.3;
 const FUSE_SPARK_LIFE = 0.32;
+/** The camera jolt: peak offset (world units) and how fast it dies away (s). */
+const SHAKE_AMP = 0.95;
+const SHAKE_FADE_SEC = 0.2;
 
-const SMOKE_COUNT = 44;
-const MUZZLE_SPARKS = 36;
+const SMOKE_COUNT = 110;
+/** Of the smoke, this many are dust rolling out along the ground from under the muzzle. */
+const DUST_COUNT = 40;
+const MUZZLE_SPARKS = 170;
 const FUSE_SPARKS = 40;
+const FIREBALLS = 16;
 
 /** A soft round puff (white, alpha falling off to the edge). */
 function puffTexture(): THREE.CanvasTexture {
@@ -313,6 +321,38 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
   tongue.visible = false;
   barrel.add(tongue);
 
+  // Fireball: a knot of fire bursting out of the mouth and rolling on (world frame)
+  const fireballs = Array.from({ length: FIREBALLS }, () => {
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
+    );
+    sprite.visible = false;
+    arena.add(sprite);
+    return sprite;
+  });
+  const fireHot = new THREE.Color('#fff2c4');
+  const fireMid = new THREE.Color('#ff8a1e');
+  const fireCold = new THREE.Color('#8a1c06');
+
+  // Shockwave: a ring racing out over the ground, and one bursting out round the mouth
+  const shockGeom = new THREE.RingGeometry(0.87, 1, 48);
+  const shockRing = (): THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial> => {
+    const ring = new THREE.Mesh(
+      shockGeom,
+      new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false })
+    );
+    ring.visible = false;
+    arena.add(ring);
+    return ring;
+  };
+  const groundShock = shockRing();
+  groundShock.rotation.x = -Math.PI / 2;
+  const mouthShock = shockRing();
+
+  // The blast lights the yard. Always in the scene (dark until it fires), so no shader recompiles
+  const blastLight = new THREE.PointLight('#ffae55', 0, 60, 1.6);
+  arena.add(blastLight);
+
   // Fuse sparks (barrel frame), drawn additively; a black spark is invisible
   const fuseSparkPos = new Float32Array(FUSE_SPARKS * 3);
   const fuseSparkCol = new Float32Array(FUSE_SPARKS * 3);
@@ -335,7 +375,7 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
   sparkGeom.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3));
   const sparks = new THREE.Points(
     sparkGeom,
-    new THREE.PointsMaterial({ map: glowTex, size: 0.32, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+    new THREE.PointsMaterial({ map: glowTex, size: 0.45, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
   );
   sparks.frustumCulled = false;
   sparks.visible = false;
@@ -356,18 +396,28 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
   // Fixed per-particle randomness (cosmetic only)
   const fx = seeded(77);
   const smokeSeed = Array.from({ length: SMOKE_COUNT }, (_, k) => ({
-    // The first few puff out of the touch-hole; the rest billow out of the mouth
-    vent: k < 5,
-    speed: 3 + fx() * 9,
-    spread: new THREE.Vector3(fx() - 0.5, fx() - 0.3, fx() - 0.5).multiplyScalar(2.4),
-    delay: fx() * 0.12,
-    shade: 0.82 + fx() * 0.18,
+    // The first few puff out of the touch-hole, the last are ground dust; the rest billow out of the mouth
+    vent: k < 6,
+    dust: k >= SMOKE_COUNT - DUST_COUNT,
+    ring: ((k - (SMOKE_COUNT - DUST_COUNT)) / DUST_COUNT) * Math.PI * 2 + fx() * 0.2,
+    speed: 4 + fx() * 16,
+    spread: new THREE.Vector3(fx() - 0.5, fx() - 0.3, fx() - 0.5).multiplyScalar(4.6),
+    delay: fx() * 0.14,
+    shade: 0.62 + fx() * 0.38,
   }));
   const sparkSeed = Array.from({ length: MUZZLE_SPARKS }, () => ({
-    speed: 7 + fx() * 14,
-    spread: new THREE.Vector3(fx() - 0.5, fx() - 0.5, fx() - 0.5).multiplyScalar(0.9),
-    life: MUZZLE_SPARK_LIFE * (0.45 + fx() * 0.55),
+    speed: 9 + fx() * 30,
+    spread: new THREE.Vector3(fx() - 0.5, fx() - 0.5, fx() - 0.5).multiplyScalar(1.7),
+    life: MUZZLE_SPARK_LIFE * (0.3 + fx() * 0.7),
   }));
+  const fireSeed = Array.from({ length: FIREBALLS }, (_, k) => ({
+    speed: k === 0 ? 0 : 3 + fx() * 11,
+    spread: new THREE.Vector3(fx() - 0.5, fx() - 0.4, fx() - 0.5).multiplyScalar(k === 0 ? 0 : 3.6),
+    size: k === 0 ? 8 : 2.6 + fx() * 3.4,
+    life: FIREBALL_SEC * (0.55 + fx() * 0.45),
+  }));
+  const calm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const shake = new THREE.Vector3();
   const fuseSeed = Array.from({ length: FUSE_SPARKS }, () => ({
     vel: new THREE.Vector3(fx() - 0.5, 0.6 + fx(), fx() - 0.5).multiplyScalar(2.6),
     life: FUSE_SPARK_LIFE * (0.5 + fx() * 0.5),
@@ -393,9 +443,18 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
     fuseSparks.visible = false;
     sparks.visible = false;
     smoke.visible = false;
+    hideBlast();
     fuse.visible = true;
     fuse.scale.set(1, FUSE_LEN, 1);
     fired = false;
+  };
+
+  const hideBlast = (): void => {
+    for (const f of fireballs) f.visible = false;
+    groundShock.visible = false;
+    mouthShock.visible = false;
+    blastLight.intensity = 0;
+    shake.set(0, 0, 0);
   };
 
   const onRollStart = (tracks: readonly SimulatedDieTrack[]): void => {
@@ -459,6 +518,7 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
       tongue.visible = false;
       sparks.visible = false;
       smoke.visible = false;
+      hideBlast();
       return;
     }
     const a = tSec - fireSec;
@@ -480,11 +540,51 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
     tongue.visible = flashOn;
     if (flashOn) {
       const f = 1 - a / FLASH_SEC;
-      flashGlow.scale.setScalar(5 + 4 * (1 - f));
+      flashGlow.scale.setScalar(11 + 11 * (1 - f));
       flashGlow.material.opacity = f;
-      tongue.scale.set(0.6 + 0.6 * (1 - f), 0.5 + 0.8 * (1 - f), 0.6 + 0.6 * (1 - f));
-      tongueMat.opacity = 0.85 * f;
+      tongue.scale.set(1.1 + 0.9 * (1 - f), 1 + 1.1 * (1 - f), 1.1 + 0.9 * (1 - f));
+      tongueMat.opacity = f;
     }
+
+    // Fireball: bursts out, swells and cools from white through orange to a dull red
+    for (let k = 0; k < FIREBALLS; k++) {
+      const sd = fireSeed[k]!;
+      const sprite = fireballs[k]!;
+      const u = a / sd.life;
+      sprite.visible = u < 1;
+      if (u >= 1) continue;
+      const out = sd.speed * (1 - Math.exp(-5 * a)) / 5;
+      const burst = 1 - Math.exp(-9 * a);
+      sprite.position.copy(muzzleWorld).addScaledVector(shotDir, out).addScaledVector(sd.spread, burst * 0.6);
+      sprite.position.y += 1.6 * a;
+      sprite.scale.setScalar(sd.size * (0.4 + 0.8 * burst + 0.4 * u));
+      if (u < 0.35) sprite.material.color.copy(fireHot).lerp(fireMid, u / 0.35);
+      else sprite.material.color.copy(fireMid).lerp(fireCold, (u - 0.35) / 0.65);
+      sprite.material.opacity = Math.pow(1 - u, 1.3);
+    }
+
+    // Shockwaves
+    const shocking = a < SHOCK_SEC;
+    groundShock.visible = shocking;
+    mouthShock.visible = shocking && a < SHOCK_SEC * 0.6;
+    if (shocking) {
+      const u = a / SHOCK_SEC;
+      const grow = 1 - Math.pow(1 - u, 3);
+      groundShock.position.set(muzzleWorld.x, 0.05, muzzleWorld.z);
+      groundShock.scale.setScalar(1 + 15 * grow);
+      groundShock.material.opacity = 0.5 * (1 - u);
+      mouthShock.position.copy(muzzleWorld);
+      mouthShock.quaternion.setFromUnitVectors(Z_AXIS, shotDir);
+      mouthShock.scale.setScalar(1.5 + 7 * grow);
+      mouthShock.material.opacity = 0.35 * Math.max(0, 1 - u / 0.6);
+    }
+
+    blastLight.position.copy(muzzleWorld);
+    blastLight.intensity = a < 0.8 ? 900 * Math.exp(-a / 0.16) * (1 - a / 0.8) : 0;
+
+    // The ground kicks: a hard jolt that rings out fast (read by the camera)
+    const jolt = calm || a > 1 ? 0 : SHAKE_AMP * Math.exp(-a / SHAKE_FADE_SEC) * (1 - a);
+    shake.set(Math.sin(a * 83) * jolt, Math.sin(a * 67 + 1.6) * jolt, Math.sin(a * 59 + 0.7) * jolt * 0.5);
 
     // Sparks out of the mouth
     let anySpark = false;
@@ -513,7 +613,7 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
     // Smoke: billows out of the mouth, slows, swells, rises and thins away
     if (a < SMOKE_LIFE) {
       smoke.visible = true;
-      smokeMat.size = 1.4 + 3.4 * Math.sqrt(a / SMOKE_LIFE);
+      smokeMat.size = 2 + 4.6 * Math.sqrt(a / SMOKE_LIFE);
       for (let k = 0; k < SMOKE_COUNT; k++) {
         const sd = smokeSeed[k]!;
         const age = a - sd.delay;
@@ -523,17 +623,24 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
           smokeCol[o4 + 3] = 0;
           continue;
         }
-        const from = sd.vent ? ventWorld : muzzleWorld;
-        const out = (sd.vent ? 0.4 : sd.speed) * (1 - Math.exp(-2.6 * age)) / 2.6;
         const puff = 1 - Math.exp(-1.8 * age);
-        smokePos[o3] = from.x + shotDir.x * out + sd.spread.x * puff;
-        smokePos[o3 + 1] = from.y + shotDir.y * out + sd.spread.y * puff + 0.55 * age;
-        smokePos[o3 + 2] = from.z + shotDir.z * out + sd.spread.z * puff;
+        if (sd.dust) {
+          const reach = (4 + sd.speed * 0.45) * (1 - Math.exp(-3 * age));
+          smokePos[o3] = muzzleWorld.x + Math.cos(sd.ring) * reach;
+          smokePos[o3 + 1] = 0.5 + 0.7 * age * sd.shade;
+          smokePos[o3 + 2] = muzzleWorld.z + Math.sin(sd.ring) * reach;
+        } else {
+          const from = sd.vent ? ventWorld : muzzleWorld;
+          const out = (sd.vent ? 0.4 : sd.speed) * (1 - Math.exp(-2.6 * age)) / 2.6;
+          smokePos[o3] = from.x + shotDir.x * out + sd.spread.x * puff;
+          smokePos[o3 + 1] = from.y + shotDir.y * out + sd.spread.y * puff + 0.55 * age;
+          smokePos[o3 + 2] = from.z + shotDir.z * out + sd.spread.z * puff;
+        }
         smokeCol[o4] = smokeTint.r * sd.shade;
         smokeCol[o4 + 1] = smokeTint.g * sd.shade;
         smokeCol[o4 + 2] = smokeTint.b * sd.shade;
         const life = age / (SMOKE_LIFE - sd.delay);
-        smokeCol[o4 + 3] = 0.62 * Math.pow(Math.max(0, 1 - life), 1.4) * Math.min(1, age / 0.04);
+        smokeCol[o4 + 3] = (sd.dust ? 0.45 : 0.66) * Math.pow(Math.max(0, 1 - life), 1.4) * Math.min(1, age / 0.04);
       }
       smokeGeom.attributes.position!.needsUpdate = true;
       smokeGeom.attributes.color!.needsUpdate = true;
@@ -557,5 +664,6 @@ export function createCannonVisuals(initialTheme: ThemeMode = 'dark', initialMod
     },
     poseKinematics,
     onRollStart,
+    cameraShake: () => shake,
   });
 }

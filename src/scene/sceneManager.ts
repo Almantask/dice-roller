@@ -576,6 +576,7 @@ export class SceneManager {
     return this.followFocusY === null || this.followFocusY > start.untilY;
   }
 
+  private readonly appliedShake = new THREE.Vector3();
   private readonly tempPortraitPos = new THREE.Vector3();
   private readonly tempPortraitLook = new THREE.Vector3();
 
@@ -590,6 +591,9 @@ export class SceneManager {
 
   public updateAndRender(dtSec: number, hasExternalMotion = false): boolean {
     this.elapsed += dtSec;
+
+    // Take back last frame's jolt, so the camera eases from where it really is
+    this.camera.position.sub(this.appliedShake);
 
     if (this.preset === 'closeup') {
       this.updateCameraFraming();
@@ -651,6 +655,14 @@ export class SceneManager {
       this.currentLookAt.lerp(this.tempLookAt, alpha);
       this.camera.lookAt(this.currentLookAt);
     }
+
+    const jolt = this.stageVisuals.cameraShake?.();
+    const shaking = jolt !== undefined && jolt.lengthSq() > 1e-8;
+    // One more render after the last jolt, to put the camera back
+    if (shaking || this.appliedShake.lengthSq() > 0) this.sceneDirty = true;
+    if (shaking) this.appliedShake.copy(jolt);
+    else this.appliedShake.set(0, 0, 0);
+    this.camera.position.add(this.appliedShake);
 
     const isPerf = this.graphicsMode === 'performance';
 

@@ -411,6 +411,11 @@ export interface StageVisuals {
    */
   onRollStart?(tracks: readonly SimulatedDieTrack[], rig?: RecordedRigTrack, impacts?: readonly CollisionImpactEvent[]): void;
   /**
+   * How far to knock the camera off its place this frame (an explosion's jolt), as of the last
+   * `poseKinematics`: zero once it has died away. Purely visual.
+   */
+  cameraShake?(): THREE.Vector3;
+  /**
    * Frees the stage's geometries and materials. The procedural textures are cached per module
    * (shared by every build) and are not disposed here.
    */

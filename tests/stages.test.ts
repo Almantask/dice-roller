@@ -822,12 +822,17 @@ describe('Cannon (Patranka)', () => {
   }, 60_000);
 
   it('sends a full charge further down the yard than a light charge', () => {
-    const light = expectAllSettled(stage, shotSpecs(8, 0.1, 0));
-    const heavy = expectAllSettled(stage, shotSpecs(8, 1, 0));
-    const avgX = (b: ReturnType<typeof expectAllSettled>) =>
-      b.tracks.reduce((sum, t) => sum + t.finalPosition.x, 0) / b.tracks.length;
-    expect(avgX(heavy)).toBeGreaterThan(avgX(light) + 4);
-  });
+    // The blast scatters each volley widely: compare the average of several
+    const volleys = 5;
+    const avgX = (power: number) => {
+      let sum = 0;
+      for (let v = 0; v < volleys; v++) {
+        for (const t of expectAllSettled(stage, shotSpecs(8, power, 0)).tracks) sum += t.finalPosition.x;
+      }
+      return sum / (volleys * 8);
+    };
+    expect(avgX(1)).toBeGreaterThan(avgX(0.1) + 4);
+  }, 30_000);
 
   it('raises and slews deterministically, recoils on fire, and returns to rest after the shot', () => {
     const l = stage.launcher!;

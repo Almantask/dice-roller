@@ -312,14 +312,15 @@ export class BalticAudioEngine {
   private boomNoiseBuffer: AudioBuffer | null = null;
 
   /**
-   * The bombard fires: a deep thump that drops in pitch, a low rumbling roar of filtered noise and
-   * a short crack on top, rolling away over about a second and a half.
+   * The bombard fires: a deep thump that drops in pitch over a sub-bass blow, a low rumbling roar of
+   * filtered noise, a sharp crack on top and a second rumble rolling back off the palisade, pushed
+   * hard into a limiter so it hits as loud as it can without clipping.
    */
   private playCannonBoom(x: number): void {
     const ctx = this.ctx!;
     const now = ctx.currentTime;
     if (!this.boomNoiseBuffer) {
-      const length = Math.floor(ctx.sampleRate * 1.8);
+      const length = Math.floor(ctx.sampleRate * 2.8);
       const buf = ctx.createBuffer(1, length, ctx.sampleRate);
       const data = buf.getChannelData(0);
       let brown = 0;
@@ -332,20 +333,41 @@ export class BalticAudioEngine {
     }
 
     const out = ctx.createGain();
-    out.gain.value = 0.9;
+    out.gain.value = 1.4;
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -8;
+    limiter.knee.value = 4;
+    limiter.ratio.value = 14;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.25;
     const panner = ctx.createStereoPanner();
     panner.pan.value = Math.max(-0.6, Math.min(0.6, x / 30));
-    out.connect(panner);
+    out.connect(limiter);
+    limiter.connect(panner);
     panner.connect(ctx.destination);
+
+    // The sub-bass blow
+    const sub = ctx.createOscillator();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(70, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 1.1);
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.exponentialRampToValueAtTime(0.9, now + 0.02);
+    subGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.3);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(now);
+    sub.stop(now + 1.35);
 
     // 1. The thump: a sine dropping from 120 Hz to 32 Hz
     const thump = ctx.createOscillator();
     thump.type = 'sine';
-    thump.frequency.setValueAtTime(120, now);
+    thump.frequency.setValueAtTime(160, now);
     thump.frequency.exponentialRampToValueAtTime(32, now + 0.5);
     const thumpGain = ctx.createGain();
     thumpGain.gain.setValueAtTime(0.0001, now);
-    thumpGain.gain.exponentialRampToValueAtTime(0.85, now + 0.012);
+    thumpGain.gain.exponentialRampToValueAtTime(1.3, now + 0.008);
     thumpGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.9);
     thump.connect(thumpGain);
     thumpGain.connect(out);
@@ -357,18 +379,21 @@ export class BalticAudioEngine {
     roar.buffer = this.boomNoiseBuffer;
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = 'lowpass';
-    lowpass.frequency.setValueAtTime(1400, now);
-    lowpass.frequency.exponentialRampToValueAtTime(160, now + 1.4);
+    lowpass.frequency.setValueAtTime(3200, now);
+    lowpass.frequency.exponentialRampToValueAtTime(130, now + 2.3);
     lowpass.Q.value = 0.7;
     const roarGain = ctx.createGain();
     roarGain.gain.setValueAtTime(0.0001, now);
-    roarGain.gain.exponentialRampToValueAtTime(0.7, now + 0.02);
-    roarGain.gain.exponentialRampToValueAtTime(0.0008, now + 1.7);
+    roarGain.gain.exponentialRampToValueAtTime(1.2, now + 0.012);
+    roarGain.gain.exponentialRampToValueAtTime(0.25, now + 0.45);
+    // The echo off the palisade
+    roarGain.gain.exponentialRampToValueAtTime(0.6, now + 0.55);
+    roarGain.gain.exponentialRampToValueAtTime(0.0008, now + 2.6);
     roar.connect(lowpass);
     lowpass.connect(roarGain);
     roarGain.connect(out);
     roar.start(now);
-    roar.stop(now + 1.75);
+    roar.stop(now + 2.7);
 
     // 3. The crack: a burst of bright noise at the very start
     const crack = ctx.createBufferSource();
@@ -377,7 +402,7 @@ export class BalticAudioEngine {
     highpass.type = 'highpass';
     highpass.frequency.value = 900;
     const crackGain = ctx.createGain();
-    crackGain.gain.setValueAtTime(0.45, now);
+    crackGain.gain.setValueAtTime(1.1, now);
     crackGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.11);
     crack.connect(highpass);
     highpass.connect(crackGain);
@@ -385,6 +410,7 @@ export class BalticAudioEngine {
     crack.start(now);
 
     roar.onended = () => {
+      limiter.disconnect();
       panner.disconnect();
     };
   }

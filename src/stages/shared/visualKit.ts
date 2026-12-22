@@ -199,6 +199,7 @@ export function simpleStageVisuals(
     mode: 'visuals' | 'performance';
     poseKinematics?: (tSec: number, n: number) => void;
     onRollStart?: (tracks: readonly SimulatedDieTrack[]) => void;
+    cameraShake?: () => THREE.Vector3;
   }
 ) {
   let theme = opts.theme;
@@ -220,6 +221,7 @@ export function simpleStageVisuals(
     },
     poseKinematics: opts.poseKinematics,
     onRollStart: opts.onRollStart,
+    cameraShake: opts.cameraShake,
     dispose() {
       arenaGroup.traverse((o) => disposeOf(o));
       staging.group.traverse((o) => disposeOf(o));

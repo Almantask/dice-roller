@@ -28,8 +28,13 @@ export const DEFAULT_SHOT: LaunchShot = { power: 0.5, windUpSec: 0.5, aimRad: 0 
  */
 export const LOAD_SPREAD = 1.75;
 
-/** Trodden courtyard earth: dice land with a dull thud and do not bounce far. */
-const EARTH = { friction: 0.45, restitution: 0.25 };
+/** Trodden courtyard earth: dice land with a thud, bounce and skitter on. */
+const EARTH = { friction: 0.4, restitution: 0.38 };
+/** How hard the blast throws the load apart: fan half-width, speed spread and outward kick. */
+const BLAST_CONE = 0.34;
+const BLAST_SPEED_SPREAD = 0.42;
+const BLAST_RADIAL = 2.6;
+
 /** Log palisade round the yard. */
 const PALISADE = { friction: 0.35, restitution: 0.3 };
 /** Well above the highest arc (a full charge climbs to about 11). */
@@ -98,10 +103,11 @@ const radial = new THREE.Vector3();
 /**
  * Every loaded die leaves the muzzle together when the bombard fires. It starts from its place in
  * the bore at that moment, the load spread out about its middle so no two dice overlap, and flies
- * along the barrel at the charge's muzzle speed. Each die gets a small fixed spread from its place
- * in the load (a sunflower fan across the bore, dice nearer the mouth a little faster, dice off the
- * axis drifting outwards) so the shot scatters evenly, plus crypto jitter in speed and angle and the
- * standard random-axis spin.
+ * out of the barrel at the charge's muzzle speed. The blast throws the load apart: each die gets a
+ * fixed share of a wide spread from its place in the load (a sunflower fan across the bore, wider
+ * sideways than up and down, some dice much faster than others, dice off the axis flung outwards)
+ * so the shot scatters all over the yard, plus crypto jitter in speed and angle and the standard
+ * random-axis spin.
  */
 function cannonEntryKinematics(spec: DieThrowSpec, indexInBatch: number, batchSize: number, attempt: number): EntryKinematics {
   if (!spec.launch && spec.preferredVelocity) return flickEntry(spec, indexInBatch);
@@ -126,22 +132,22 @@ function cannonEntryKinematics(spec: DieThrowSpec, indexInBatch: number, batchSi
   pos.y += drawCryptoRange(-0.04, 0.04);
   pos.z += drawCryptoRange(-0.04, 0.04);
 
-  // A fixed fan from the die's place in the batch: an even sunflower across a ~2.6° cone
+  // A fixed fan from the die's place in the batch: an even sunflower across a ~19° half cone
   const n = Math.max(1, batchSize);
-  const fanR = 0.045 * Math.sqrt((indexInBatch + 0.5) / n);
+  const fanR = BLAST_CONE * Math.sqrt((indexInBatch + 0.5) / n);
   const fanA = indexInBatch * GOLDEN_ANGLE;
   const dir = axis
     .clone()
-    .addScaledVector(side, Math.cos(fanA) * fanR + drawCryptoRange(-0.012, 0.012))
-    .addScaledVector(up, Math.sin(fanA) * fanR * 0.7 + drawCryptoRange(-0.012, 0.012))
+    .addScaledVector(side, Math.cos(fanA) * fanR + drawCryptoRange(-0.045, 0.045))
+    .addScaledVector(up, Math.sin(fanA) * fanR * 0.55 + drawCryptoRange(-0.03, 0.03))
     .normalize();
   const stagger = ((indexInBatch * 0.618034) % 1) - 0.5;
   const speed =
     muzzleSpeed(power) *
-    (1 + 0.04 * stagger + 0.012 * (along - mid)) *
-    drawCryptoRange(0.985, 1.015) *
+    (1 + BLAST_SPEED_SPREAD * stagger + 0.012 * (along - mid)) *
+    drawCryptoRange(0.96, 1.04) *
     Math.max(0.85, 1 - attempt * 0.015);
-  const linVel = dir.multiplyScalar(speed).addScaledVector(radial, 0.45);
+  const linVel = dir.multiplyScalar(speed).addScaledVector(radial, BLAST_RADIAL);
 
   return { pos, linVel, angVel: randomEntrySpin(spec), entryDelaySec: shotReleaseSec(shot) };
 }
