@@ -213,7 +213,8 @@ function holdDie(rec: OrbitRecord, pos: THREE.Vector3, vel: THREE.Vector3, tSec:
   const loopsDone = rec.swept >= Math.PI * 2 * rec.loops - 0.55;
   const loopSec = (Math.PI * 2 * rec.radius) / rec.speed;
   const overdue = tSec - rec.caughtAtSec > rec.loops * loopSec * HOLD_SLACK + 0.25;
-  if (loopsDone || overdue || tSec >= HOLD_UNTIL_SEC) {
+  const readyToExit = loopsDone || overdue || tSec >= HOLD_UNTIL_SEC;
+  if (readyToExit) {
     const [hx, hz] = exitHeading(b);
     const speed = Math.hypot(vel.x, vel.z);
     const aligned = speed > 1 && (vel.x * hx + vel.z * hz) / speed >= EXIT_ALIGN_COS;
@@ -226,8 +227,12 @@ function holdDie(rec: OrbitRecord, pos: THREE.Vector3, vel: THREE.Vector3, tSec:
       return false;
     }
   }
+  // Over the final half-loop, widen the orbit to the outer edge of the ring so the exiting die
+  // peels off outside the still-orbiting dice instead of getting boxed in and dragged round.
+  const peelingOut = readyToExit || rec.swept >= Math.PI * 2 * rec.loops - Math.PI;
+  const targetRadius = peelingOut ? b.orbitMax + 0.4 : rec.radius;
   const vtClamped = THREE.MathUtils.clamp(vt, 0, rec.speed * 1.25);
-  const ar = THREE.MathUtils.clamp(-(vtClamped * vtClamped) / Math.max(r, 0.8) - ORBIT_SPRING * (r - rec.radius) - ORBIT_DAMP * vr, -550, 220);
+  const ar = THREE.MathUtils.clamp(-(vtClamped * vtClamped) / Math.max(r, 0.8) - ORBIT_SPRING * (r - targetRadius) - ORBIT_DAMP * vr, -550, 320);
   const at = THREE.MathUtils.clamp(ORBIT_SPIN_UP * (rec.speed - vt), -260, 260);
   out.x = ar * ux + at * tx;
   out.z = ar * uz + at * tz;
@@ -318,8 +323,33 @@ function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number
   if (lineWeight > 0) {
     let hx: number;
     let hz: number;
+    let targetSpeed = CRUISE_SPEED;
+    let fightingBack = rec.released && vel.z > 0.5;
     if (rec.released) {
-      [hx, hz] = exitHeading(SKY_BODIES[rec.body]!);
+      const b = SKY_BODIES[rec.body]!;
+      const dx = pos.x - b.x;
+      const dz = pos.z - b.z;
+      const clearingBody = pos.z > b.z - b.orbitMax - 0.6 && Math.hypot(dx, dz) < b.reach + 0.8;
+      if (clearingBody) {
+        // Exit cleanly past the orbiting ring on the release side (b.spin) without braking inside
+        // the ring or cutting back across the planet's top towards the backward-moving side.
+        const sideOut = b.spin * 0.25;
+        const d = Math.hypot(sideOut, -1);
+        hx = sideOut / d;
+        hz = -1 / d;
+        targetSpeed = Math.max(CRUISE_SPEED, Math.min(24, -vel.z));
+        if (vel.x * b.spin < -2) fightingBack = true;
+        // If held dice are actively pinning/sweeping the released die back across the planet's top,
+        // pop it briefly above the flat orbiting ring so it breaks free instead of being dragged round.
+        if ((vel.x * b.spin < -4 || vel.z > 0) && pos.y < L.mapY + 1.8 && vel.y < 9) {
+          out.y = Math.max(out.y, Math.min(220, (9 - vel.y) * 50));
+        }
+      } else {
+        [hx, hz] = exitHeading(b);
+        if (vel.z > 2 && pos.y < L.mapY + 1.8 && vel.y < 9) {
+          out.y = Math.max(out.y, Math.min(220, (9 - vel.y) * 50));
+        }
+      }
     } else {
       // Uncaught dice keep their own lane down to the pad instead of crowding the centre
       hx = Math.abs(pos.x) > L.halfX - 2.0 ? -Math.sign(pos.x) * 0.25 : 0;
@@ -328,10 +358,10 @@ function starAccelerationAt(pos: THREE.Vector3, vel: THREE.Vector3, tSec: number
       hx /= d;
       hz /= d;
     }
-    let ax = LINE_RATE * (hx * CRUISE_SPEED - vel.x);
-    let az = LINE_RATE * (hz * CRUISE_SPEED - vel.z);
+    let ax = LINE_RATE * (hx * targetSpeed - vel.x);
+    let az = LINE_RATE * (hz * targetSpeed - vel.z);
     const a = Math.hypot(ax, az);
-    const cap = LINE_MAX_ACCEL * lineWeight;
+    const cap = (fightingBack ? LINE_MAX_ACCEL * 2.5 : LINE_MAX_ACCEL) * lineWeight;
     if (a > cap) {
       ax *= cap / a;
       az *= cap / a;

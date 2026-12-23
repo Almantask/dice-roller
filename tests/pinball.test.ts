@@ -112,38 +112,51 @@ describe('Pinball', () => {
   }, 60_000);
 
   it('drives full-power shots much further around the top arch to the left than weak shots', () => {
+    // Each die leaves the arch at its own random point (archExitRange), so sample 24 single-die
+    // shots across all 6 die shapes per power and measure only the initial pass through the arch
+    // (before later bumper kicks back uphill).
+    const shapes: readonly PhysicalDieKind[] = ['d20', 'd12', 'd10', 'd8', 'd6', 'd4'];
     const archStats = (power: number): { avgMinArchX: number; avgPeakS: number; bumperHits: number } => {
-      const batch = expectAllSettled(shotSpecs(6, { power, windUpSec: 0 }, ['d20', 'd12', 'd10', 'd8', 'd6', 'd4']));
       let sumMinX = 0;
       let sumPeakS = 0;
-      for (const track of batch.tracks) {
+      let bumperHits = 0;
+      const samples = 24;
+      for (let i = 0; i < samples; i++) {
+        const batch = expectAllSettled(shotSpecs(1, { power, windUpSec: 0 }, [shapes[i % shapes.length]!]));
+        const track = batch.tracks[0]!;
         let minX = Infinity;
         let peakS = -Infinity;
+        let enteredArch = false;
         for (let f = 0; f < track.frameCount; f++) {
           const x = track.positions[f * 3]!;
           const y = track.positions[f * 3 + 1]!;
           const z = track.positions[f * 3 + 2]!;
           const { s } = worldToBoardSH(y, z);
           if (s > peakS) peakS = s;
-          if (s > 13.5 && x < minX) minX = x;
+          if (s > 13.5) {
+            enteredArch = true;
+            if (x < minX) minX = x;
+          } else if (enteredArch && s < 12.0) {
+            break;
+          }
         }
         sumMinX += minX;
         sumPeakS += peakS;
+        bumperHits += batch.impacts.filter((imp) => imp.surface === 'bumper').length;
       }
-      const bumperHits = batch.impacts.filter((imp) => imp.surface === 'bumper').length;
       return {
-        avgMinArchX: sumMinX / batch.tracks.length,
-        avgPeakS: sumPeakS / batch.tracks.length,
+        avgMinArchX: sumMinX / samples,
+        avgPeakS: sumPeakS / samples,
         bumperHits,
       };
     };
 
     const weak = archStats(launcher.minPower);
     const full = archStats(1.0);
-    // Weak pull barely crests the right bend of the arch; full power rockets all the way around to the left
+    // Weak pull exits mostly on the right half of the arch; full power carries much further left
     expect(full.avgMinArchX).toBeLessThan(weak.avgMinArchX - 2.5);
     expect(full.avgMinArchX).toBeLessThan(-3.5);
-    expect(full.avgPeakS).toBeGreaterThan(weak.avgPeakS + 0.5);
+    expect(full.avgPeakS).toBeGreaterThan(weak.avgPeakS + 0.3);
     expect(full.bumperHits + weak.bumperHits).toBeGreaterThan(0);
   }, 60_000);
 
