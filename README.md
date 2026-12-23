@@ -25,6 +25,7 @@ A 3D rigid-body physics Dungeons & Dragons polyhedral dice roller themed around 
   - Automatically saved in `localStorage` with per-type breakdowns, **Load Pool** / **Re-Roll** shortcuts, Markdown export, and inspectable CSPRNG hex proofs.
 - **Samogitian Craft Skins, Light/Dark Modes & Procedural Baltic Audio**:
   - 8 realistic PBR craft skins (**Antler Bone**, **Baltic Amber**, **Royal White Amber**, **Bog Iron**, **Silver & Niello**, **Sacred Oak**, **Žaltys Stone**, and **Crimson Horn**) with per-die customization and a one-click **Mixed Set** mode.
+  - 5 mythic skins drawn by their own shaders: **Gabija's Embers** (basalt over breathing lava), **Perkūnas' Storm** (lightning inside dark glass), **Northern Lights** (an aurora and stars deep in ice), **Serpent King** (gold-rimmed scales that change colour with the view), and **Jūratė's Pearl** (mother-of-pearl). The first three move and light the table in Best Visuals, and hold still in Performance mode and under reduced motion.
   - Full **Dark Mode (*Nakties Aukuras*)** and **Light Mode (*Saulėta Alka*)** switching both the HUD and 3D lighting/tabletop textures.
   - Procedural Web Audio foley for every knock and bounce.
 
@@ -71,7 +72,7 @@ Android only installs a new APK as an update, keeping the roll history, when all
 ### Early Supporter Pack (Google Play Billing + 3 Web Codes)
 
 - **Starter Tier (Free):** `Antler Bone` (*Briedžio Ragas*) + the platform's default stage (`Open Table` on Android, `Oak Table` on Web), plus **3 free trial casts** across all other craft skins, `Mixed Set`, and rolling stages.
-- **Early Supporter Pack (`early_supporter_pack`, $1.99 on Google Play):** Unlocks all 8 Samogitian craft materials, `Mixed Set`, and every rolling stage via native Google Play Billing (`BillingPlugin.java`), and mints **3 single-use Web unlock codes** (`ZK-XXXX-XXXX-XXXX`) verified by offline Ed25519 receipts via [`workers/license-api/`](workers/license-api/README.md).
+- **Early Supporter Pack (`early_supporter_pack`, $1.99 on Google Play):** Unlocks all 13 dice skins, `Mixed Set`, and every rolling stage via native Google Play Billing (`BillingPlugin.java`), and mints **3 single-use Web unlock codes** (`ZK-XXXX-XXXX-XXXX`) verified by offline Ed25519 receipts via [`workers/license-api/`](workers/license-api/README.md).
 - **Dev vs Prod Configuration (`VITE_REQUIRE_UNLOCK`):** Controlled by `VITE_REQUIRE_UNLOCK` (`.env.development` sets `false` so `npm run dev`, `npm run build:dev`, and local `npm run android:build` unlock all stages and skins; `.env.production` and the GitHub Pages / Google Play release workflows set `true` so production releases enforce unlock gating).
 
 ## CI/CD Pipeline

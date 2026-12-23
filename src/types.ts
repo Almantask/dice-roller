@@ -14,7 +14,12 @@ export type DiceMaterialSkin =
   | 'silver'
   | 'oak'
   | 'jade_stone'
-  | 'crimson_horn';
+  | 'crimson_horn'
+  | 'gabija_ember'
+  | 'perkunas_storm'
+  | 'northern_lights'
+  | 'serpent_king'
+  | 'jurate_pearl';
 
 export interface DiceSkinInfo {
   id: DiceMaterialSkin;
@@ -71,6 +76,38 @@ export const DICE_SKIN_CATALOG: readonly DiceSkinInfo[] = [
     name: 'Crimson Horn',
     balticName: 'Dažytas Ragas',
     swatchCss: 'radial-gradient(circle at 34% 32%, #9e2c25, #360b09 74%, #f0c265)',
+  },
+  {
+    id: 'gabija_ember',
+    name: "Gabija's Embers",
+    balticName: 'Gabijos Žarijos',
+    swatchCss:
+      'conic-gradient(from 40deg at 46% 52%, #1a1210 0 14%, #ff8a1f 17%, #1a1210 21% 43%, #ffc04d 47%, #1a1210 52% 74%, #ff5a12 78%, #1a1210 83%)',
+  },
+  {
+    id: 'perkunas_storm',
+    name: "Perkūnas' Storm",
+    balticName: 'Perkūno Žaibai',
+    swatchCss:
+      'linear-gradient(118deg, transparent 43%, #e8f0ff 47% 52%, transparent 57%), radial-gradient(circle at 40% 40%, #5a6cff, #1a1c5e 60%, #080818)',
+  },
+  {
+    id: 'northern_lights',
+    name: 'Northern Lights',
+    balticName: 'Šiaurės Pašvaistė',
+    swatchCss: 'linear-gradient(160deg, #071326 12%, #b13fe0 34%, #1fa8e0 52%, #2ff09a 70%, #06141c 92%)',
+  },
+  {
+    id: 'serpent_king',
+    name: 'Serpent King',
+    balticName: 'Žalčių Karalius',
+    swatchCss: 'conic-gradient(from 210deg, #0fae78, #1b8fd0, #7a45d8, #d8a63c, #0fae78)',
+  },
+  {
+    id: 'jurate_pearl',
+    name: "Jūratė's Pearl",
+    balticName: 'Jūratės Perlas',
+    swatchCss: 'radial-gradient(circle at 34% 30%, #ffffff 12%, #f6d9e6 38%, #bfe3ee 62%, #cfc3ea 82%, #e9dcc4)',
   },
 ];
 

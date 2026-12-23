@@ -6,7 +6,9 @@ import {
   ATLAS_TOTAL_ROWS,
   getContactShadowTexture,
   getDiePbrTextures,
+  getSpillLightTexture,
 } from './proceduralTextures';
+import { createMythicMaterial, getSkinSpill, isMythicSkin } from './mythicSkins';
 
 const GEOMETRY_CACHE = new Map<string, THREE.BufferGeometry>();
 const COARSE_HULL_CACHE = new Map<BaseShapeKind, THREE.BufferGeometry>();
@@ -280,6 +282,16 @@ export function getDieMaterial(
   if (cached) return cached;
 
   const pbr = getDiePbrTextures(kind, skin, mode);
+
+  if (isMythicSkin(skin)) {
+    const mythic = createMythicMaterial(
+      skin,
+      { map: pbr.albedoMap, normalMap: pbr.normalMap, ormMap: pbr.ormMap },
+      mode
+    );
+    MATERIAL_CACHE.set(key, mythic);
+    return mythic;
+  }
 
   // Performance Mode: fast single-pass MeshStandardMaterial (no clearcoat, sheen, or transmission 2nd pass!)
   if (mode === 'performance') {
@@ -560,11 +572,17 @@ export interface DieVisualInstance {
   mesh: THREE.Mesh;
   amberInclusions: THREE.Group;
   contactShadow: THREE.Mesh;
+  /** Pool of light a glowing skin casts on the table; strength 0 for skins that do not glow. */
+  spillLight: THREE.Mesh;
+  spillStrength: number;
   hoverRing: THREE.Mesh;
 }
 
 const CONTACT_PLANE_GEOM = new THREE.PlaneGeometry(1.38, 1.38);
 CONTACT_PLANE_GEOM.rotateX(-Math.PI / 2);
+
+const SPILL_PLANE_GEOM = new THREE.PlaneGeometry(2.7, 2.7);
+SPILL_PLANE_GEOM.rotateX(-Math.PI / 2);
 
 const RING_GEOM = new THREE.RingGeometry(0.64, 0.77, 32);
 RING_GEOM.rotateX(-Math.PI / 2);
@@ -601,6 +619,17 @@ export function createDieVisualInstance(
   contactShadow.position.y = -0.36;
   root.add(contactShadow);
 
+  const spillMat = new THREE.MeshBasicMaterial({
+    map: getSpillLightTexture(),
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const spillLight = new THREE.Mesh(SPILL_PLANE_GEOM, spillMat);
+  spillLight.visible = false;
+  root.add(spillLight);
+
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xe6a23c,
     transparent: true,
@@ -613,7 +642,7 @@ export function createDieVisualInstance(
   hoverRing.visible = false;
   root.add(hoverRing);
 
-  return {
+  const instance: DieVisualInstance = {
     id,
     kind,
     shape,
@@ -622,8 +651,18 @@ export function createDieVisualInstance(
     mesh,
     amberInclusions,
     contactShadow,
+    spillLight,
+    spillStrength: 0,
     hoverRing,
   };
+  applySpillLight(instance, skin);
+  return instance;
+}
+
+function applySpillLight(instance: DieVisualInstance, skin: DiceMaterialSkin): void {
+  const spill = getSkinSpill(skin);
+  instance.spillStrength = spill?.strength ?? 0;
+  if (spill) (instance.spillLight.material as THREE.MeshBasicMaterial).color.set(spill.color);
 }
 
 export function updateDieVisualSkin(
@@ -633,6 +672,7 @@ export function updateDieVisualSkin(
 ): void {
   instance.mesh.material = getDieMaterial(instance.kind, skin, mode);
   instance.amberInclusions.visible = mode === 'visuals' && skin === 'amber';
+  applySpillLight(instance, skin);
 }
 
 export function updateDieVisualQuality(
@@ -651,5 +691,6 @@ export function updateDieVisualQuality(
 
 export function disposeDieVisualInstance(instance: DieVisualInstance): void {
   (instance.contactShadow.material as THREE.Material).dispose();
+  (instance.spillLight.material as THREE.Material).dispose();
   (instance.hoverRing.material as THREE.Material).dispose();
 }

@@ -158,7 +158,7 @@ export const LT: Messages = {
   'supporter.trialEndedNotice':
     'Išnaudojote visus {total} nemokamus bandomuosius metimus. Atrakinkite ankstyvojo rėmėjo rinkinį, kad galėtumėte neribotai mesti visomis medžiagomis ir įrenginiais.',
   'supporter.perkSkins':
-    'Visos 8 žemaitiškos medžiagos (Baltijos gintaras, karališkasis gintaras, sidabras, pelkių geležis, šventasis ąžuolas, žalčio akmuo, dažytas ragas, briedžio ragas) ir mišrus rinkinys',
+    'Visos 13 kauliukų išvaizdų: 8 žemaitiškos medžiagos ir 5 gyvi mitai (Gabijos žarijos, Perkūno žaibai, šiaurės pašvaistė, žalčių karalius, Jūratės perlas) bei mišrus rinkinys',
   'supporter.perkStages':
     'Visos 3D fizikinės metimo vietos (pilies bokštas, trebušetas, pinbolas, mechanizmai, kambariai, takai ir visi platformos stalai)',
   'supporter.perkCodes':

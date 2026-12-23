@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { faceIndexToValue } from '../crypto/csprng';
 import { getPolyhedronDef } from '../math/polyhedra';
 import type { DiceMaterialSkin, GraphicsMode, PhysicalDieKind, ThemeMode } from '../types';
+import { MYTHIC_ENGRAVING, MYTHIC_FLAT_COLORS, isMythicSkin, paintMythicSurface } from './mythicSkins';
 
 export const ATLAS_COLS = 5;
 export const ATLAS_FACE_ROWS = 4; // Rows 0..3 hold up to 20 polyhedral faces
@@ -274,7 +275,9 @@ function paintBaseSurfaceMaterial(
   ormCtx.rect(x, y, w, h);
   ormCtx.clip();
 
-  if (skin === 'bone') {
+  if (isMythicSkin(skin)) {
+    paintMythicSurface(albedoCtx, heightCtx, ormCtx, x, y, w, h, skin, rand, isBevelStrip);
+  } else if (skin === 'bone') {
     // Aged Samogitian elk antler: creamy center with subtle warm marrow patina toward edges
     if (isBevelStrip) {
       albedoCtx.fillStyle = '#ede0c8';
@@ -701,6 +704,17 @@ interface EngraveStyle {
 }
 
 function getEngraveStyle(skin: DiceMaterialSkin, variant: 'normal' | 'crit20' | 'crit1'): EngraveStyle {
+  if (isMythicSkin(skin)) {
+    const e = MYTHIC_ENGRAVING[skin];
+    return {
+      albedoFill: e[variant],
+      albedoHalo: e.halo,
+      ormFill: e.ormFill,
+      chiselOuterDepth: 'rgb(128, 128, 128)',
+      chiselInnerDepth: 'rgb(84, 84, 84)',
+      opaqueInlay: false,
+    };
+  }
   if (skin === 'bone') {
     return {
       albedoFill: variant === 'crit20' ? '#8c1f15' : variant === 'crit1' ? '#2e3640' : '#20130b',
@@ -796,6 +810,7 @@ interface CachedSkinBaseSurfaces {
 }
 
 function getSkinFlatBaseColors(skin: DiceMaterialSkin): { albedo: string; height: string; orm: string } {
+  if (isMythicSkin(skin)) return MYTHIC_FLAT_COLORS[skin];
   switch (skin) {
     case 'bone':
       return { albedo: '#dfd0b4', height: 'rgb(190,190,190)', orm: 'rgb(255,84,0)' };
@@ -1555,4 +1570,24 @@ export function getContactShadowTexture(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   CONTACT_AO_TEX = tex;
   return tex;
+}
+
+let SPILL_LIGHT_TEX: THREE.CanvasTexture | null = null;
+
+/** Soft round falloff for the light a glowing die casts on the table (tinted by its material). */
+export function getSpillLightTexture(): THREE.CanvasTexture {
+  if (SPILL_LIGHT_TEX) return SPILL_LIGHT_TEX;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 63);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.3, 'rgba(255, 255, 255, 0.62)');
+  grad.addColorStop(0.62, 'rgba(255, 255, 255, 0.18)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  SPILL_LIGHT_TEX = new THREE.CanvasTexture(canvas);
+  return SPILL_LIGHT_TEX;
 }

@@ -149,7 +149,7 @@ export const EN = {
   'supporter.trialEndedNotice':
     'You have used all {total} free trial casts. Unlock the Early Supporter Pack to keep rolling with every craft material and contraption.',
   'supporter.perkSkins':
-    'All 8 Samogitian craft materials (Baltic Amber, Royal White Amber, Silver & Niello, Bog Iron, Sacred Oak, Žaltys Stone, Crimson Horn, Antler Bone) + Mixed Set',
+    'All 13 dice skins: 8 Samogitian craft materials and 5 living myths (Gabija\'s Embers, Perkūnas\' Storm, Northern Lights, Serpent King, Jūratė\'s Pearl) + Mixed Set',
   'supporter.perkStages':
     'Every 3D physics rolling stage (the Dice Tower, Trebuchet, Pinball, the contraptions, rooms and runs, and all platform tables)',
   'supporter.perkCodes':

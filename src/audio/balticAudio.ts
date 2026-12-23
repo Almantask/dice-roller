@@ -182,16 +182,27 @@ export class BalticAudioEngine {
     const skinMult =
       skin === 'iron' || skin === 'silver'
         ? 1.36
-        : skin === 'jade_stone'
+        : skin === 'jade_stone' || skin === 'jurate_pearl'
           ? 1.30
-          : skin === 'amber' || skin === 'white_amber'
-            ? 1.24
-            : skin === 'oak'
-              ? 0.82
-              : 1.05;
+          : skin === 'perkunas_storm' || skin === 'northern_lights'
+            ? 1.42 // Glass and ice
+            : skin === 'amber' || skin === 'white_amber'
+              ? 1.24
+              : skin === 'gabija_ember'
+                ? 0.92 // Dull clinker
+                : skin === 'oak'
+                  ? 0.82
+                  : 1.05;
     filter.frequency.value = baseFreq * pitchScale * skinMult;
     const isResonant =
-      skin === 'amber' || skin === 'white_amber' || skin === 'iron' || skin === 'silver' || skin === 'jade_stone';
+      skin === 'amber' ||
+      skin === 'white_amber' ||
+      skin === 'iron' ||
+      skin === 'silver' ||
+      skin === 'jade_stone' ||
+      skin === 'jurate_pearl' ||
+      skin === 'perkunas_storm' ||
+      skin === 'northern_lights';
     filter.Q.value =
       event.surface === 'water'
         ? 0.6

@@ -29,6 +29,7 @@ import {
   updateDieVisualQuality,
   updateDieVisualSkin,
 } from './scene/diceMeshes';
+import { advanceMythicSkins } from './scene/mythicSkins';
 import { SceneManager } from './scene/sceneManager';
 import { AVAILABLE_STAGES, DEFAULT_STAGE, getStage } from './stages/registry';
 import {
@@ -579,15 +580,16 @@ class SamogitianDiceApp {
     }
     this.revertedPreviewSelection = null;
     this.useMixedSkinsForNewDice = true;
+    // Eight skins at most per die type: each one is another set of textures in memory
     const altCycle: DiceMaterialSkin[] = [
-      'amber',
-      'iron',
-      'bone',
+      'gabija_ember',
       'silver',
-      'jade_stone',
-      'white_amber',
+      'northern_lights',
       'oak',
-      'crimson_horn',
+      'jurate_pearl',
+      'perkunas_storm',
+      'amber',
+      'serpent_king',
     ];
     const seenPerOrigin = new Map<PoolDieType, number>();
     const pairSkins = new Map<string, DiceMaterialSkin>();
@@ -1865,6 +1867,8 @@ class SamogitianDiceApp {
     const hoveredId = this.interaction.hoveredDieId;
     const isVisuals = this.graphicsMode === 'visuals';
     const rideArm = Boolean(this.stage.launcher);
+    // Best Visuals draws every frame, so the living skins can move; Performance shows them still
+    if (isVisuals) advanceMythicSkins(dtSec);
 
     for (let i = 0; i < this.dice.length; i++) {
       const d = this.dice[i]!;
@@ -1910,6 +1914,7 @@ class SamogitianDiceApp {
       const contactMat = d.visual.contactShadow.material as THREE.MeshBasicMaterial;
       if (!isVisuals || d.location === 'shaking' || !d.visual.root.visible || ridesArm) {
         d.visual.contactShadow.visible = false;
+        d.visual.spillLight.visible = false;
       } else {
         const floorY =
           d.location === 'tray'
@@ -1927,6 +1932,16 @@ class SamogitianDiceApp {
           d.visual.contactShadow.scale.set(s, 1, s);
         } else {
           d.visual.contactShadow.visible = false;
+        }
+
+        // A glowing skin lights the table around it, wider and fainter the higher the die is
+        const spill = d.visual.spillStrength * Math.exp(-clearance * 0.8);
+        d.visual.spillLight.visible = spill > 0.01;
+        if (d.visual.spillLight.visible) {
+          (d.visual.spillLight.material as THREE.MeshBasicMaterial).opacity = spill;
+          d.visual.spillLight.position.y = floorY - d.pos.y + 0.009;
+          const s = 1.0 + Math.min(1.2, clearance * 0.45);
+          d.visual.spillLight.scale.set(s, 1, s);
         }
       }
 
